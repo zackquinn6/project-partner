@@ -8,17 +8,27 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { TOOLS_LIBRARY_CATEGORIES } from '@/utils/toolCatalogCategory';
+import { MATERIALS_LIBRARY_CATEGORIES } from '@/utils/materialCatalogCategory';
 import { SHARED_ITEM_TYPE_LABEL } from '@/components/RemovalRequestsWindow';
 import { toast } from 'sonner';
 
 const TOOLIO_RENTALS_ORIGIN = 'https://rent.toolio.us';
 
 const FIELD_HELP = {
-  type: 'Tools are reusable equipment; materials are consumables. Wrong type puts the item in the wrong library and step lists.',
-  category: 'Shelf grouping in the Tools or Materials library. Pick where admins and DIYers will look for it.',
+  type: 'Tool = reusable equipment kept and reused. Material = something bought for the job and installed or used up. Wrong type puts it in the wrong library.',
+  toolCategory:
+    'PPE: worn for safety (gloves, glasses, chaps). Hand Tool: non-powered (hammer, wrench). Power Tool: plugged-in or battery-powered. Other: stands, accessories, and anything that does not fit those three.',
+  materialCategory:
+    'Consumables: used up on the job (tape, adhesive, sandpaper, bags of fasteners). Components: lasting parts that stay in the finished work (outlet, wax ring, transition strip). PPE: safety gear worn while working.',
   specialty:
-    'Common tools show first in the toolbox picker; Typical and Specialized stay further down. Use Common for items most projects expect to have on hand.',
+    'Common: already in most homes or needed on almost every job (hammer, tape measure) - these appear first in the toolbox picker. Typical: standard for a project type and often rented (circular saw, caulk gun). Specialized: trade-specific or rarely owned (wet saw, specialty PPE).',
 } as const;
+
+const SPECIALTY_OPTIONS: { value: string; label: string; hint: string }[] = [
+  { value: '1', label: 'Common', hint: 'Most homes already have it, or nearly every job needs it' },
+  { value: '2', label: 'Typical', hint: 'Normal for this project type; often rented or borrowed' },
+  { value: '3', label: 'Specialized', hint: 'Trade-specific or rarely kept at home' },
+];
 
 type ProposalEntity = 'tool' | 'material' | 'project' | 'tool_variation' | 'material_variation';
 type ProposalKind = 'inventory_core' | 'project' | 'inventory_variant';
@@ -37,8 +47,6 @@ type Proposal = {
 };
 
 type TermOption = { public_key: string; name: string };
-
-const SPECIALTY_LABEL: Record<string, string> = { '1': 'Common', '2': 'Typical', '3': 'Specialized' };
 
 /** Products need category (and specialty for tools) before they can be added. */
 function needsReviewFields(proposal: Proposal): boolean {
@@ -82,19 +90,12 @@ function FieldLabel({ htmlFor, label, help }: { htmlFor?: string; label: string;
             <HelpCircle className="h-3.5 w-3.5" />
           </button>
         </TooltipTrigger>
-        <TooltipContent side="top" sideOffset={6} className="z-[250] max-w-xs text-xs">
+        <TooltipContent side="top" sideOffset={6} className="z-[250] max-w-sm text-xs leading-snug">
           {help}
         </TooltipContent>
       </Tooltip>
     </div>
   );
-}
-
-/** Materials categories in use today; materials have no fixed list in the database. */
-async function loadMaterialCategories(): Promise<string[]> {
-  const { data, error } = await (supabase.from('materials' as any) as any).select('category');
-  if (error) throw error;
-  return [...new Set(((data ?? []) as { category: string | null }[]).map((r) => r.category).filter((c): c is string => !!c))].sort();
 }
 
 async function loadExistingTerms(proposal: Proposal): Promise<TermOption[]> {
@@ -153,7 +154,6 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
   const [specialty, setSpecialty] = useState('');
   const [existingKey, setExistingKey] = useState('');
   const [existingTerms, setExistingTerms] = useState<TermOption[]>([]);
-  const [materialCategories, setMaterialCategories] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -183,9 +183,7 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
     setSpecialty('');
     setExistingKey('');
     try {
-      const [terms, materials] = await Promise.all([loadExistingTerms(proposal), loadMaterialCategories()]);
-      setExistingTerms(terms);
-      setMaterialCategories(materials);
+      setExistingTerms(await loadExistingTerms(proposal));
     } catch (error) {
       toast.error(`Could not load items: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -298,7 +296,8 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
 
   const isProduct = active?.toolio_item_kind === 'inventory_core';
   const isVariant = active?.toolio_item_kind === 'inventory_variant';
-  const categories = entity === 'tool' ? [...TOOLS_LIBRARY_CATEGORIES] : materialCategories;
+  const categories = entity === 'tool' ? [...TOOLS_LIBRARY_CATEGORIES] : [...MATERIALS_LIBRARY_CATEGORIES];
+  const categoryHelp = entity === 'tool' ? FIELD_HELP.toolCategory : FIELD_HELP.materialCategory;
   const kindLabel = isVariant ? 'variation' : isProduct ? 'product' : 'project';
 
   return (
@@ -383,7 +382,7 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <FieldLabel label="Category" help={FIELD_HELP.category} />
+                    <FieldLabel label="Category" help={categoryHelp} />
                     <Select value={category} onValueChange={setCategory}>
                       <SelectTrigger><SelectValue placeholder="Choose..." /></SelectTrigger>
                       <SelectContent className="z-[240]">
@@ -399,8 +398,13 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
                       <Select value={specialty} onValueChange={setSpecialty}>
                         <SelectTrigger><SelectValue placeholder="Choose..." /></SelectTrigger>
                         <SelectContent className="z-[240]">
-                          {Object.entries(SPECIALTY_LABEL).map(([value, label]) => (
-                            <SelectItem key={value} value={value}>{label}</SelectItem>
+                          {SPECIALTY_OPTIONS.map((opt) => (
+                            <SelectItem key={opt.value} value={opt.value} textValue={opt.label}>
+                              <span className="flex flex-col items-start gap-0.5 py-0.5">
+                                <span>{opt.label}</span>
+                                <span className="text-xs font-normal text-muted-foreground">{opt.hint}</span>
+                              </span>
+                            </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
