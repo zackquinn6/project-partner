@@ -3,15 +3,60 @@ import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supa
 import { getRequiredSecret, verifyAdmin } from "../_shared/auth.ts";
 
 /**
- * Shared login with Toolio. Contract: docs/PROJECT_PARTNER_INTEGRATION.md ("Shared login").
+ * Shared login with Toolio, plus rental handoff minting.
+ * Contract: docs/PROJECT_PARTNER_INTEGRATION.md ("Shared login", "Run rental attribution").
  *
  * - `status` (signed-in user): whether a Toolio account with the caller's confirmed email exists and is
  *   linked, so the app can offer to link. Only ever asks about the caller's own email.
  * - `admin_links`, `admin_link { user_id, toolio_email }`, `admin_unlink { user_id }` (admins): view and
  *   change links, including accounts whose emails differ. A link is the account's `custom:toolio` identity.
+ * - `create_rental_handoff { project_run_id }` (signed-in owner): opaque token + Toolio deep link that
+ *   attributes a later rental order back to this run.
  *
  * Toolio answers through project-partner-link with the shared sync token.
  */
+
+const TOOLIO_RENTALS_ORIGIN = "https://rent.toolio.us";
+const HANDOFF_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+
+function opaqueToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function toolioHandoffUrl(familyPublicKey: string | null, token: string): string {
+  const path = familyPublicKey
+    ? `/projects/${encodeURIComponent(familyPublicKey)}`
+    : "/";
+  const url = new URL(path, TOOLIO_RENTALS_ORIGIN);
+  url.searchParams.set("pp_handoff", token);
+  return url.toString();
+}
+
+async function resolveFamilyPublicKey(db: SupabaseClient, projectId: string | null): Promise<string | null> {
+  if (!projectId) return null;
+  const { data, error } = await db
+    .from("projects")
+    .select("id, parent_project_id, public_key")
+    .eq("id", projectId)
+    .maybeSingle();
+  if (error) throw new RequestError(500, error.message);
+  if (!data) return null;
+  const rootId = (data.parent_project_id as string | null) ?? (data.id as string);
+  if (rootId === data.id) {
+    const key = data.public_key;
+    return typeof key === "string" && key.trim() !== "" ? key : null;
+  }
+  const { data: root, error: rootError } = await db
+    .from("projects")
+    .select("public_key")
+    .eq("id", rootId)
+    .maybeSingle();
+  if (rootError) throw new RequestError(500, rootError.message);
+  const key = root?.public_key;
+  return typeof key === "string" && key.trim() !== "" ? key : null;
+}
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -77,6 +122,44 @@ serve(async (req) => {
       const answer = await askToolio("account_exists", { email: user.email });
       if (typeof answer.exists !== "boolean") throw new RequestError(502, "Toolio could not be reached");
       return respond(200, { linked: false, toolio_account: answer.exists, email: user.email });
+    }
+
+    if (body.action === "create_rental_handoff") {
+      const token = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim() ?? "";
+      if (token === "") return respond(401, { error: "Unauthorized" });
+      const { data: authData, error: authError } = await db.auth.getUser(token);
+      if (authError || !authData.user) return respond(401, { error: "Unauthorized" });
+      const user = authData.user;
+      const projectRunId = requireString(body, "project_run_id");
+
+      const { data: run, error: runError } = await db
+        .from("project_runs")
+        .select("id, user_id, project_id")
+        .eq("id", projectRunId)
+        .maybeSingle();
+      if (runError) throw new RequestError(500, runError.message);
+      if (!run) throw new RequestError(404, "Project run not found");
+      if (run.user_id !== user.id) throw new RequestError(403, "Not your project run");
+
+      const familyPublicKey = await resolveFamilyPublicKey(db, run.project_id as string | null);
+      const handoffToken = opaqueToken();
+      const expiresAt = new Date(Date.now() + HANDOFF_TTL_MS).toISOString();
+
+      const { error: insertError } = await db.from("project_run_toolio_handoffs").insert({
+        token: handoffToken,
+        project_run_id: projectRunId,
+        user_id: user.id,
+        family_public_key: familyPublicKey,
+        expires_at: expiresAt,
+      });
+      if (insertError) throw new RequestError(500, insertError.message);
+
+      return respond(200, {
+        token: handoffToken,
+        url: toolioHandoffUrl(familyPublicKey, handoffToken),
+        family_public_key: familyPublicKey,
+        expires_at: expiresAt,
+      });
     }
 
     if (body.action === "admin_links" || body.action === "admin_link" || body.action === "admin_unlink") {

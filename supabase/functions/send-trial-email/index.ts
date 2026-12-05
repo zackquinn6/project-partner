@@ -32,7 +32,7 @@ serve(async (req) => {
     // Only consider rows with trial_end_date set (trial was started; not in beta at signup)
     const msSelect = "id, user_id, trial_end_date, email_sent_1day_before, email_sent_on_expiry, last_trial_notification_date";
 
-    // 1) 6th day: reminder email (1 day before trial ends) – positive
+    // 1) 6th day: reminder email (1 day before trial ends) - positive
     const { data: dayBeforeRows } = await supabaseClient
       .from("membership_status")
       .select(msSelect)
@@ -53,13 +53,13 @@ serve(async (req) => {
         if (!email) continue;
 
         await resend.emails.send({
-          from: "Toolio <onboarding@resend.dev>",
+          from: "Project Partner <onboarding@resend.dev>",
           to: [email],
-          subject: "One more day of your free trial – we hope you're enjoying it",
+          subject: "One more day of your free trial - we hope you're enjoying it",
           html: `
             <h1>You've got one more day of your free trial</h1>
             <p>Hi there!</p>
-            <p>Your 7-day free trial of Toolio ends tomorrow. We really hope you've enjoyed using the app to move your project forward.</p>
+            <p>Your 7-day free trial of Project Partner ends tomorrow. We really hope you've enjoyed using the app to move your project forward.</p>
             <p>If you'd like to keep full access to the Project Catalog and Project Workflows, you can subscribe for just $25/year. You'll also keep access to:</p>
             <ul>
               <li>Home Maintenance Tracking</li>
@@ -68,8 +68,8 @@ serve(async (req) => {
               <li>Profile Management</li>
             </ul>
             <p>We'd love to have you continue. Subscribe when you're ready:</p>
-            <p><a href="${baseUrl()}" style="background: #4F46E5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">Continue with Toolio</a></p>
-            <p>Thanks for trying Toolio – we're here to help you get the project done.</p>
+            <p><a href="${baseUrl()}" style="background: #4F46E5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">Continue with Project Partner</a></p>
+            <p>Thanks for trying Project Partner - we're here to help you get the project done.</p>
           `,
         });
 
@@ -81,7 +81,7 @@ serve(async (req) => {
       }
     }
 
-    // 2) Expired trials – positive tone
+    // 2) Expired trials - positive tone
     const { data: expiredRows } = await supabaseClient
       .from("membership_status")
       .select(msSelect)
@@ -101,16 +101,16 @@ serve(async (req) => {
         if (!email) continue;
 
         await resend.emails.send({
-          from: "Toolio <onboarding@resend.dev>",
+          from: "Project Partner <onboarding@resend.dev>",
           to: [email],
-          subject: "Your trial has ended – we hope to see you back",
+          subject: "Your trial has ended - we hope to see you back",
           html: `
             <h1>Your free trial has ended</h1>
             <p>Hi there!</p>
-            <p>Your 7-day free trial of Toolio has ended. We hope it was useful for your project.</p>
+            <p>Your 7-day free trial of Project Partner has ended. We hope it was useful for your project.</p>
             <p>You still have access to our free features: Home Maintenance, Task Manager, My Tools, and Profile Management. Whenever you're ready to unlock the full Project Catalog and Workflows, subscribe for $25/year.</p>
-            <p><a href="${baseUrl()}" style="background: #4F46E5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">Return to Toolio</a></p>
-            <p>Thank you for using Toolio – we're rooting for your project.</p>
+            <p><a href="${baseUrl()}" style="background: #4F46E5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">Return to Project Partner</a></p>
+            <p>Thank you for using Project Partner - we're rooting for your project.</p>
           `,
         });
 
@@ -145,15 +145,15 @@ serve(async (req) => {
         const daysLeft = endDate ? Math.max(0, Math.ceil((endDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000))) : 0;
 
         await resend.emails.send({
-          from: "Toolio <onboarding@resend.dev>",
+          from: "Project Partner <onboarding@resend.dev>",
           to: [email],
           subject: `You have ${daysLeft} day${daysLeft !== 1 ? "s" : ""} left in your free trial`,
           html: `
             <h1>Your trial is going strong</h1>
             <p>Hi there!</p>
-            <p>You have ${daysLeft} day${daysLeft !== 1 ? "s" : ""} left in your free trial. We hope you're finding Toolio helpful for your project.</p>
-            <p>Use this time to explore the Project Catalog and workflows – we're here to help you get things done. If you have any questions, just reach out.</p>
-            <p><a href="${baseUrl()}" style="background: #4F46E5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">Open Toolio</a></p>
+            <p>You have ${daysLeft} day${daysLeft !== 1 ? "s" : ""} left in your free trial. We hope you're finding Project Partner helpful for your project.</p>
+            <p>Use this time to explore the Project Catalog and workflows - we're here to help you get things done. If you have any questions, just reach out.</p>
+            <p><a href="${baseUrl()}" style="background: #4F46E5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; display: inline-block;">Open Project Partner</a></p>
             <p>We're glad you're here.</p>
           `,
         });

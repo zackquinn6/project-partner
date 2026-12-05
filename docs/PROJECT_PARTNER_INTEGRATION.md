@@ -133,15 +133,28 @@ Library rows are `tools` (with `tool_variations.core_item_id`) and `materials` (
 | `request_removal` | `key`, `reason`, `replacement_key?`, `requested_by_email` | 201 with the request (Toolio's decision `approve`). 409 when an open request for the key exists. |
 | `decide_removal` | `request_id`, `decision` (`approve` or `reject`), `decided_by_email` | 200 with the request. On approval of a Project Partner request, completes the removal in the same transaction; 409 with the blocking references when the term has references and no replacement. |
 | `cancel_removal` | `request_id`, `requested_by_email` | 200; only the requesting app can cancel an open request. |
+| `register_rental_order` | `handoff_token`, `toolio_order_id`, `status` (`placed` \| `fulfilled` \| `cancelled`), `placed_at`, `raw_summary?` | 201 on first insert, 200 on idempotent update. Links the Toolio order to the PP run from the handoff. 404 unknown token; 410 expired. |
 
 - `seq` is not gapless (rolled-back transactions skip values), so consumers apply events in order and never treat a gap as an error. The settle window keeps an event from appearing after a later `seq` has already been read.
 - Every event carries the full current row, so applying an event twice is harmless.
+
+## Run rental attribution
+
+Partnered offerings stay separate: Project Partner plans and executes; Toolio owns checkout, inventory, delivery, and order records. Attribution links a Toolio rental **order** to a Project Partner `project_run` so admins can report executions vs runs served by Toolio.
+
+- **Not shared DB / not cart sync.** PP stores only handoff tokens and order attribution rows (`project_run_toolio_handoffs`, `project_run_toolio_orders`), plus optional minimal `raw_summary`. No order line-item mirror.
+- **Deep links.** PP opens `https://rent.toolio.us/projects/{family_public_key}?pp_handoff={token}` when the run's family is keyed; otherwise `https://rent.toolio.us/?pp_handoff={token}`. Family key comes from the catalog root (`projects.parent_project_id ?? id` → `public_key`). Unkeyed families do not pretend a catalog match.
+- **Handoff minting.** Authenticated run owner calls existing edge `toolio-account` action `create_rental_handoff` with `{ project_run_id }`. Returns `{ token, url, family_public_key, expires_at }` (14-day TTL). No new edge function folders.
+- **Order register (Toolio → PP).** Toolio must accept `pp_handoff` on project/rental URLs, persist it through checkout, and on place / status change call `project-partner-vocab` action `register_rental_order` with the sync token. First successful `placed` or `fulfilled` sets `consumed_at` on the handoff. Retries by `toolio_order_id` are idempotent.
+- **Metrics.** Admin RPC `toolio_served_run_stats(p_from, p_to)`: **executions** = count of `project_runs` with `created_at` in range; **served_by_toolio** = distinct runs in that set with ≥1 order status in (`placed`, `fulfilled`). Shown on the Admin panel.
+- **Constraint:** add only new *actions* on `toolio-account` and `project-partner-vocab`; do not add a new edge function.
 
 ## Toolio side (summary)
 
 - Mirror tables `pp_vocab_terms`, `pp_vocab_projects` (families and categories, by `kind`), `pp_vocab_project_terms`, `pp_vocab_aliases`, `pp_vocab_removal_requests`, `pp_vocab_term_proposals`, `pp_vocab_sync_state`.
 - Link column `pp_vocab_key` on `projects` (guided projects link to families, groupings to categories) and on `inventory_items` cores; `pp_vocab_pending` marks items waiting for a proposed term. Every core and project is linked or waiting.
 - Edge function `project-partner-link` with actions `sync`, `refresh_proposals`, `release_term`, `decide_removal`, `cancel_removal`, `snapshot_reload`.
+- **Run attribution (Toolio):** accept `pp_handoff` on `/projects/{key}` and `/rentals/{key}` (and home), keep it through checkout, call PP `register_rental_order` on place and later status changes.
 - Details: Toolio `docs/PROJECT_PARTNER_INTEGRATION.md`.
 
 ## Shared login

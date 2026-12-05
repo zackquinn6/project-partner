@@ -19,6 +19,12 @@ export interface Task {
    * when this step is allowed to start.
    */
   materialLeadTimeDays?: number;
+  /** Tile flywheel: hours to add for P80 protection (instead of flat % buffer when set). */
+  percentileContingencyHours?: number;
+  sokLevel?: 'low' | 'medium' | 'high';
+  p50Hours?: number;
+  p80Hours?: number;
+  empiricalWeight?: number;
 }
 
 export interface TimeSlot {

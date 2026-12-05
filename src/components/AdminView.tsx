@@ -4,6 +4,7 @@ import { useUserRole } from '@/hooks/useUserRole';
 import { useProjectOwner } from '@/hooks/useProjectOwner';
 import { UnifiedProjectManagement } from '@/components/UnifiedProjectManagement';
 import { ProjectAnalyticsWindow } from '@/components/ProjectAnalyticsWindow';
+import { TileFlywheelAdminWindow } from '@/components/TileFlywheelAdminWindow';
 import { UsersSecurityWindow } from '@/components/UsersSecurityWindow';
 import { ToolsMaterialsWindow } from '@/components/ToolsMaterialsWindow';
 import { RemovalRequestsWindow } from '@/components/RemovalRequestsWindow';
@@ -27,6 +28,7 @@ import {
   GraduationCap,
   Loader2,
   Trash2,
+  Gauge,
   type LucideIcon,
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
@@ -39,6 +41,7 @@ import { BetaModeToggle } from './BetaModeToggle';
 import { PartnerAppToggles } from './PartnerAppToggles';
 import { AiFeatureToggles } from '@/components/admin/AiFeatureToggles';
 import { PublicSiteSettingsCard } from '@/components/admin/PublicSiteSettingsCard';
+import { ToolioServedStatsCard } from '@/components/admin/ToolioServedStatsCard';
 import { AppManager } from './AppManager';
 import { ProjectSkillAssessmentsAdmin } from '@/components/ProjectSkillAssessmentsAdmin';
 import { Card as SettingCard, CardHeader as SettingCardHeader, CardTitle as SettingCardTitle, CardDescription as SettingCardDescription, CardContent as SettingCardContent } from '@/components/ui/card';
@@ -200,6 +203,7 @@ export const AdminView: React.FC = () => {
 
   const [enhancedProjectManagementOpen, setEnhancedProjectManagementOpen] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  const [tileFlywheelOpen, setTileFlywheelOpen] = useState(false);
   const [usersSecurityOpen, setUsersSecurityOpen] = useState(false);
   const [toolsMaterialsOpen, setToolsMaterialsOpen] = useState(false);
   const [removalRequestsOpen, setRemovalRequestsOpen] = useState(false);
@@ -287,6 +291,15 @@ export const AdminView: React.FC = () => {
       actionLabel: 'Open Analytics',
       icon: BarChart3,
       onOpen: () => setAnalyticsOpen(true),
+    },
+    {
+      id: 'tile-flywheel',
+      requireFullAdmin: false,
+      title: 'Tile Execution Flywheel',
+      description: 'P50/P80, strength of knowledge, and actuarial learning proposals for Tile',
+      actionLabel: 'Open Tile Flywheel',
+      icon: Gauge,
+      onOpen: () => setTileFlywheelOpen(true),
     },
     {
       id: 'users-security',
@@ -450,6 +463,9 @@ export const AdminView: React.FC = () => {
               <div className="md:px-6 md:py-5 md:[&>div]:rounded-none md:[&>div]:border-0 md:[&>div]:shadow-none">
                 <PublicSiteSettingsCard />
               </div>
+              <div className="md:px-6 md:py-5 md:[&>div]:rounded-none md:[&>div]:border-0 md:[&>div]:shadow-none">
+                <ToolioServedStatsCard />
+              </div>
             </div>
           </section>
         )}
@@ -485,6 +501,7 @@ export const AdminView: React.FC = () => {
         </Dialog>
 
         <ProjectAnalyticsWindow open={analyticsOpen} onOpenChange={setAnalyticsOpen} />
+        <TileFlywheelAdminWindow open={tileFlywheelOpen} onOpenChange={setTileFlywheelOpen} />
         
         <UsersSecurityWindow open={usersSecurityOpen} onOpenChange={setUsersSecurityOpen} />
         

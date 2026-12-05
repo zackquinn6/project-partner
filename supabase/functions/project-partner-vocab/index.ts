@@ -3,7 +3,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { getRequiredSecret } from "../_shared/auth.ts";
 
 /**
- * Shared vocabulary API for Toolio (server to server). Contract: docs/PROJECT_PARTNER_INTEGRATION.md.
+ * Shared vocabulary API for Toolio (server to server), plus rental order attribution.
+ * Contract: docs/PROJECT_PARTNER_INTEGRATION.md.
  * Auth: x-toolio-sync-token must equal the TOOLIO_SYNC_TOKEN secret. Body: { action, ...input }.
  */
 
@@ -129,10 +130,21 @@ serve(async (req) => {
 
       case "propose_term": {
         const entity = requireString(input, "entity");
-        if (!["tool", "material", "project"].includes(entity)) return respond(400, { error: "entity must be tool, material, or project" });
+        if (!["tool", "material", "project", "tool_variation", "material_variation"].includes(entity)) {
+          return respond(400, { error: "entity must be tool, material, project, tool_variation, or material_variation" });
+        }
         const itemKind = requireString(input, "toolio_item_kind");
-        if (!["inventory_core", "project"].includes(itemKind)) return respond(400, { error: "toolio_item_kind must be inventory_core or project" });
-        const { data, error } = await db.rpc("vocab_propose_term", {
+        if (!["inventory_core", "project", "inventory_variant"].includes(itemKind)) {
+          return respond(400, { error: "toolio_item_kind must be inventory_core, project, or inventory_variant" });
+        }
+        const parentKey = optionalString(input, "parent_key");
+        if (itemKind === "inventory_variant" && !parentKey) {
+          return respond(400, { error: "parent_key is required for inventory_variant" });
+        }
+        if (itemKind !== "inventory_variant" && parentKey) {
+          return respond(400, { error: "parent_key is only valid for inventory_variant" });
+        }
+        const rpcArgs: Record<string, unknown> = {
           p_entity: entity,
           p_key: requireString(input, "key"),
           p_name: requireString(input, "name"),
@@ -140,7 +152,9 @@ serve(async (req) => {
           p_item_kind: itemKind,
           p_item_id: requireString(input, "toolio_item_id"),
           p_requested_by: requireString(input, "requested_by"),
-        });
+        };
+        if (parentKey) rpcArgs.p_parent_key = parentKey;
+        const { data, error } = await db.rpc("vocab_propose_term", rpcArgs);
         if (error) return respond(statusForDbError(error.code), { error: error.message });
         return respond(201, data);
       }
@@ -184,6 +198,102 @@ serve(async (req) => {
         const { error } = await db.rpc("toolio_unlink_account", { p_user_id: link.user_id });
         if (error) return respond(statusForDbError(error.code), { error: error.message });
         return respond(200, { linked: false });
+      }
+
+      // Run rental attribution: Toolio registers an order against a PP handoff token.
+      case "register_rental_order": {
+        const handoffToken = requireString(input, "handoff_token");
+        const toolioOrderId = requireString(input, "toolio_order_id");
+        const status = requireString(input, "status");
+        if (status !== "placed" && status !== "fulfilled" && status !== "cancelled") {
+          return respond(400, { error: "status must be placed, fulfilled, or cancelled" });
+        }
+        const placedAtRaw = input.placed_at;
+        if (typeof placedAtRaw !== "string" || !placedAtRaw.trim()) {
+          return respond(400, { error: "placed_at is required" });
+        }
+        const placedAt = new Date(placedAtRaw);
+        if (Number.isNaN(placedAt.getTime())) return respond(400, { error: "placed_at must be an ISO timestamp" });
+
+        const { data: handoff, error: handoffError } = await db
+          .from("project_run_toolio_handoffs")
+          .select("id, project_run_id, expires_at, consumed_at")
+          .eq("token", handoffToken)
+          .maybeSingle();
+        if (handoffError) return respond(400, { error: handoffError.message });
+        if (!handoff) return respond(404, { error: "Unknown handoff token" });
+        if (new Date(handoff.expires_at as string).getTime() < Date.now()) {
+          return respond(410, { error: "Handoff token expired" });
+        }
+
+        const rawSummary = input.raw_summary;
+        const summary =
+          rawSummary === undefined || rawSummary === null
+            ? null
+            : typeof rawSummary === "object" && !Array.isArray(rawSummary)
+              ? rawSummary
+              : null;
+        if (rawSummary !== undefined && rawSummary !== null && summary === null) {
+          return respond(400, { error: "raw_summary must be an object when provided" });
+        }
+
+        const nowIso = new Date().toISOString();
+        const { data: existing, error: existingError } = await db
+          .from("project_run_toolio_orders")
+          .select("id")
+          .eq("toolio_order_id", toolioOrderId)
+          .maybeSingle();
+        if (existingError) return respond(400, { error: existingError.message });
+
+        if (existing) {
+          const updatePayload: Record<string, unknown> = {
+            status,
+            updated_at: nowIso,
+            handoff_id: handoff.id,
+            project_run_id: handoff.project_run_id,
+          };
+          if (summary !== null) updatePayload.raw_summary = summary;
+          const { data: updated, error: updateError } = await db
+            .from("project_run_toolio_orders")
+            .update(updatePayload)
+            .eq("id", existing.id)
+            .select("id, project_run_id, toolio_order_id, status, placed_at, updated_at")
+            .single();
+          if (updateError) return respond(400, { error: updateError.message });
+          if (!handoff.consumed_at && (status === "placed" || status === "fulfilled")) {
+            await db
+              .from("project_run_toolio_handoffs")
+              .update({ consumed_at: nowIso })
+              .eq("id", handoff.id)
+              .is("consumed_at", null);
+          }
+          return respond(200, updated);
+        }
+
+        const { data: inserted, error: insertError } = await db
+          .from("project_run_toolio_orders")
+          .insert({
+            project_run_id: handoff.project_run_id,
+            toolio_order_id: toolioOrderId,
+            handoff_id: handoff.id,
+            status,
+            placed_at: placedAt.toISOString(),
+            updated_at: nowIso,
+            raw_summary: summary,
+          })
+          .select("id, project_run_id, toolio_order_id, status, placed_at, updated_at")
+          .single();
+        if (insertError) return respond(statusForDbError(insertError.code), { error: insertError.message });
+
+        if (status === "placed" || status === "fulfilled") {
+          await db
+            .from("project_run_toolio_handoffs")
+            .update({ consumed_at: nowIso })
+            .eq("id", handoff.id)
+            .is("consumed_at", null);
+        }
+
+        return respond(201, inserted);
       }
 
       default:

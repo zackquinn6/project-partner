@@ -17,6 +17,8 @@ interface ScheduleSensitivityProps {
   availableHoursPerWeek: number;
   targetDate: string;
   tasks: Task[];
+  /** When true (Tile flywheel), show P50/P80 + SoK from task fields instead of only heuristic ranges. */
+  tileFlywheelActive?: boolean;
 }
 
 type SensitivityView = 'decision' | 'task';
@@ -46,9 +48,24 @@ export const ScheduleSensitivity: React.FC<ScheduleSensitivityProps> = ({
   planningMode,
   availableHoursPerWeek,
   targetDate,
-  tasks
+  tasks,
+  tileFlywheelActive = false,
 }) => {
   const [view, setView] = React.useState<SensitivityView>('decision');
+
+  const tilePercentileInsight = React.useMemo(() => {
+    if (!tileFlywheelActive) return null;
+    const withData = tasks.filter((t) => t.p50Hours != null && t.p80Hours != null);
+    if (withData.length === 0) return null;
+    const p50Sum = withData.reduce((s, t) => s + (t.p50Hours || 0), 0);
+    const p80Sum = withData.reduce((s, t) => s + (t.p80Hours || 0), 0);
+    const lowSok = withData.filter((t) => t.sokLevel === 'low').length;
+    const medSok = withData.filter((t) => t.sokLevel === 'medium').length;
+    const highSok = withData.filter((t) => t.sokLevel === 'high').length;
+    const avgWeight =
+      withData.reduce((s, t) => s + (t.empiricalWeight || 0), 0) / withData.length;
+    return { p50Sum, p80Sum, lowSok, medSok, highSok, avgWeight, n: withData.length };
+  }, [tileFlywheelActive, tasks]);
 
   // Calculate Schedule Decision Sensitivity
   const decisionSensitivity = useMemo<DecisionSensitivityData[]>(() => {
@@ -255,6 +272,28 @@ export const ScheduleSensitivity: React.FC<ScheduleSensitivityProps> = ({
         </DialogHeader>
 
         <div className="space-y-6 mt-4">
+          {tilePercentileInsight && (
+            <Card>
+              <CardContent className="pt-4 text-sm space-y-1">
+                <p className="font-medium">Tile statistical plan (field actuals)</p>
+                <p>
+                  P50 total {tilePercentileInsight.p50Sum.toFixed(1)}h · P80 total{' '}
+                  {tilePercentileInsight.p80Sum.toFixed(1)}h · contingency{' '}
+                  {(tilePercentileInsight.p80Sum - tilePercentileInsight.p50Sum).toFixed(1)}h
+                </p>
+                <p className="text-muted-foreground">
+                  SoK on {tilePercentileInsight.n} steps: {tilePercentileInsight.highSok} high,{' '}
+                  {tilePercentileInsight.medSok} medium, {tilePercentileInsight.lowSok} low · avg
+                  empirical weight {(tilePercentileInsight.avgWeight * 100).toFixed(0)}%
+                </p>
+                <p className="text-muted-foreground text-xs">
+                  Low SoK keeps wider L-H bands and more contingency; high SoK fades flat buffers toward
+                  actuals.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+
           {/* View Toggle */}
           <RadioGroup value={view} onValueChange={(value) => setView(value as SensitivityView)}>
             <div className="flex gap-4">

@@ -841,6 +841,39 @@ export function UnifiedProjectManagement({
         
         return;
       }
+
+      // Tile flywheel: surface SoK / open actuarial proposals before production publish
+      const { isTileFlywheelProject } = await import('@/utils/tileFlywheelScope');
+      if (isTileFlywheelProject(projectToValidate)) {
+        const familyId = projectToValidate.parent_project_id || projectToValidate.id;
+        const {
+          loadTileFlywheelHealth,
+          listTileLearningProposals,
+          tilePublishEvidenceGate,
+          auditTileDurationPriors,
+        } = await import('@/utils/tileDurationFlywheel');
+        const [stats, openProposals] = await Promise.all([
+          loadTileFlywheelHealth(familyId),
+          listTileLearningProposals(familyId),
+        ]);
+        const gate = tilePublishEvidenceGate(stats);
+        const openCount = openProposals.filter((p) => p.status === 'open').length;
+        const priorAudit = auditTileDurationPriors(projectToValidate);
+        if (!priorAudit.ok) {
+          const proceedPriors = window.confirm(
+            `Tile content priors incomplete: ${priorAudit.missingTimeEstimation.length} missing timeEstimation, ${priorAudit.zeroBandSteps.length} zero bands.\n\nReview in Admin → Tile Execution Flywheel (Content priors). Publish anyway?`
+          );
+          if (!proceedPriors) return;
+        }
+        if (openCount > 0) {
+          const proceed = window.confirm(
+            `Tile has ${openCount} open learning proposal(s). Review them in Admin → Tile Execution Flywheel before publishing.\n\nPublish anyway?`
+          );
+          if (!proceed) return;
+        } else if (gate.reasons.length > 0) {
+          toast.message(gate.reasons.join(' '));
+        }
+      }
     }
 
     try {

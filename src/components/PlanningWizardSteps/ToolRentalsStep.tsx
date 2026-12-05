@@ -47,7 +47,7 @@ export const ToolRentalsStep: React.FC<ToolRentalsStepProps> = ({
             <div className={PLANNING_WIZARD_STEP_ACTION_SLOT_CLASSNAME}>
               <div className={PLANNING_WIZARD_STEP_BUTTON_WRAP_CLASSNAME}>
                 <p className={PLANNING_WIZARD_STEP_DESCRIPTION_CLASSNAME}>
-                  Create an account to align your project to the tool rental period
+                  Opens Toolio for this run so a Boston rental order can be tied back to the execution
                 </p>
                 <PlanningToolOpenCardButton toolId="tool_rentals" onClick={handleOpen} />
               </div>

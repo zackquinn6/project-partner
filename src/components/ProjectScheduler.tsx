@@ -48,6 +48,14 @@ import { collectMemberBlackoutDates, toEngineWorker } from '@/utils/buildWorkerA
 import { usHolidaysInRange } from '@/utils/usHolidays';
 import { PlanningToolWindowHeaderActions } from '@/components/PlanningWizardSteps/PlanningToolWindowHeaderActions';
 import { PlanningToolContextBanner } from '@/components/PlanningWizardSteps/PlanningToolContextBanner';
+import { isTileFlywheelEnabled } from '@/utils/tileFlywheelScope';
+import {
+  blendStepDuration,
+  loadTileStepStats,
+  recordTileScheduleEstimateSnapshot,
+  type StepEstimateSnapshot,
+} from '@/utils/tileDurationFlywheel';
+import type { EmpiricalDurationStats } from '@/utils/durationStatistics';
 import {
   PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME,
   PLANNING_TOOL_WINDOW_HEADER_CLASSNAME,
@@ -223,6 +231,26 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
 
   // Schedule sensitivity dialog state
   const [showSensitivity, setShowSensitivity] = useState(false);
+
+  /** Tile flywheel empirical stats keyed by template step id (empty for non-Tile). */
+  const [tileStepStats, setTileStepStats] = useState<Map<string, EmpiricalDurationStats>>(new Map());
+  const tileFlywheelOn = isTileFlywheelEnabled(projectRun, project);
+
+  useEffect(() => {
+    if (!open || !tileFlywheelOn) {
+      setTileStepStats(new Map());
+      return;
+    }
+    const templateId = projectRun?.projectId || project?.id;
+    if (!templateId) return;
+    let cancelled = false;
+    void loadTileStepStats(templateId).then((map) => {
+      if (!cancelled) setTileStepStats(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, tileFlywheelOn, projectRun?.projectId, project?.id]);
 
   // Space priority state with sizing values
   const [spaces, setSpaces] = useState<Array<{ 
@@ -729,20 +757,31 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
                 }
               }
               
-              // Select time estimate based on schedule tempo
-              // fast_track uses low (10th percentile), steady uses medium (50th percentile), extended uses high (90th percentile)
-              const selectedTimeEstimate = scheduleTempo === 'fast_track' ? adjustedLow :
-                                          scheduleTempo === 'extended' ? adjustedHigh :
-                                          adjustedMed;
+              const theoretical = { low: adjustedLow, medium: adjustedMed, high: adjustedHigh };
+              const flywheel = tileFlywheelOn
+                ? blendStepDuration(theoretical, tileStepStats, step.id, scheduleTempo)
+                : null;
+              const selectedTimeEstimate = flywheel
+                ? flywheel.selectedHours
+                : scheduleTempo === 'fast_track'
+                  ? adjustedLow
+                  : scheduleTempo === 'extended'
+                    ? adjustedHigh
+                    : adjustedMed;
               
               tasks.push({
                 id: `${operation.id}-step-${index}-space-${space.id}`,
                 title: `${step.step} - ${space.space_name}`,
                 estimatedHours: selectedTimeEstimate,
-                minContiguousHours: Math.min(adjustedMed, 2),
+                minContiguousHours: Math.min(flywheel?.plan.buckets.medium ?? adjustedMed, 2),
                 dependencies,
                 tags: [`space:${space.id}`, `priority:${spacePriority}`, `phase:${phase.id}`, `workers:${workersNeeded}`],
-                confidence: 0.7,
+                confidence: flywheel?.plan.confidence ?? 0.7,
+                percentileContingencyHours: flywheel?.contingencyHours,
+                sokLevel: flywheel?.plan.sok.level,
+                p50Hours: flywheel?.plan.p50,
+                p80Hours: flywheel?.plan.p80,
+                empiricalWeight: flywheel?.plan.sok.weight,
                 phaseId: phase.id,
                 operationId: operation.id,
                 stepId: step.id,
@@ -754,7 +793,9 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
                   workersNeeded,
                   isFixedStep,
                   phaseScalingUnit,
-                  isIncorporatedPhase
+                  isIncorporatedPhase,
+                  theoretical,
+                  flywheelPlan: flywheel?.plan,
                 }
               } as Task & { 
                 metadata?: { 
@@ -764,6 +805,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
                   isFixedStep: boolean;
                   phaseScalingUnit: string;
                   isIncorporatedPhase: boolean;
+                  theoretical?: { low: number; medium: number; high: number };
+                  flywheelPlan?: ReturnType<typeof blendStepDuration>['plan'];
                 };
                 stepId?: string;
               });
@@ -801,20 +844,31 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
               dependencies.push(`${operation.id}-step-${index - 1}`);
             }
             
-            // Select time estimate based on schedule tempo
-            // fast_track uses low (10th percentile), steady uses medium (50th percentile), extended uses high (90th percentile)
-            const selectedTimeEstimate = scheduleTempo === 'fast_track' ? adjustedLow :
-                                        scheduleTempo === 'extended' ? adjustedHigh :
-                                        adjustedMed;
+            const theoretical = { low: adjustedLow, medium: adjustedMed, high: adjustedHigh };
+            const flywheel = tileFlywheelOn
+              ? blendStepDuration(theoretical, tileStepStats, step.id, scheduleTempo)
+              : null;
+            const selectedTimeEstimate = flywheel
+              ? flywheel.selectedHours
+              : scheduleTempo === 'fast_track'
+                ? adjustedLow
+                : scheduleTempo === 'extended'
+                  ? adjustedHigh
+                  : adjustedMed;
             
             tasks.push({
               id: `${operation.id}-step-${index}`,
               title: step.step,
               estimatedHours: selectedTimeEstimate,
-              minContiguousHours: Math.min(adjustedMed, 2),
+              minContiguousHours: Math.min(flywheel?.plan.buckets.medium ?? adjustedMed, 2),
               dependencies,
               tags: [`phase:${phase.id}`, `workers:${workersNeeded}`],
-              confidence: 0.7,
+              confidence: flywheel?.plan.confidence ?? 0.7,
+              percentileContingencyHours: flywheel?.contingencyHours,
+              sokLevel: flywheel?.plan.sok.level,
+              p50Hours: flywheel?.plan.p50,
+              p80Hours: flywheel?.plan.p80,
+              empiricalWeight: flywheel?.plan.sok.weight,
               phaseId: phase.id,
               operationId: operation.id,
               stepId: step.id,
@@ -823,7 +877,9 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
                 workersNeeded,
                 isFixedStep,
                 phaseScalingUnit,
-                isIncorporatedPhase
+                isIncorporatedPhase,
+                theoretical,
+                flywheelPlan: flywheel?.plan,
               }
             } as Task & {
               metadata?: {
@@ -831,6 +887,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
                 isFixedStep: boolean;
                 phaseScalingUnit: string;
                 isIncorporatedPhase: boolean;
+                theoretical?: { low: number; medium: number; high: number };
+                flywheelPlan?: ReturnType<typeof blendStepDuration>['plan'];
               };
               stepId?: string;
             });
@@ -874,6 +932,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     scheduleOptimizationMethod,
     scheduleTempo,
     effectiveSchedulingPrerequisites,
+    tileFlywheelOn,
+    tileStepStats,
   ]);
 
   // Calculate available hours per week from team members
@@ -1332,6 +1392,45 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
         }
       };
       await updateProjectRun(updatedProjectRun);
+
+      if (tileFlywheelOn) {
+        const estimates: StepEstimateSnapshot[] = schedulingTasks
+          .filter((t) => (t as Task & { stepId?: string }).stepId)
+          .map((t) => {
+            const task = t as Task & {
+              stepId?: string;
+              metadata?: {
+                theoretical?: { low: number; medium: number; high: number };
+                flywheelPlan?: ReturnType<typeof blendStepDuration>['plan'];
+              };
+            };
+            const theoretical = task.metadata?.theoretical ?? {
+              low: task.estimatedHours,
+              medium: task.estimatedHours,
+              high: task.estimatedHours,
+            };
+            const plan =
+              task.metadata?.flywheelPlan ??
+              blendStepDuration(theoretical, tileStepStats, task.stepId, scheduleTempo).plan;
+            return {
+              stepId: task.stepId!,
+              taskId: task.id,
+              theoretical,
+              blended: plan,
+              selectedHours: task.estimatedHours,
+              contingencyHours: task.percentileContingencyHours ?? 0,
+              tempo: scheduleTempo,
+            };
+          });
+        void recordTileScheduleEstimateSnapshot({
+          projectRun,
+          project,
+          tempo: scheduleTempo,
+          estimates,
+          source: 'manual',
+        });
+      }
+
       await recordProjectScheduleRevision({
         projectRunId: projectRun.id,
         scheduleEvents,
@@ -2310,6 +2409,19 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
         focusMemberId={availabilityAiFocusMemberId}
       />
     )}
+
+    <ScheduleSensitivity
+      open={showSensitivity}
+      onOpenChange={setShowSensitivity}
+      schedulingResult={schedulingResult}
+      riskTolerance={riskTolerance}
+      scheduleTempo={scheduleTempo}
+      planningMode={planningMode}
+      availableHoursPerWeek={availableHoursPerWeek}
+      targetDate={targetDate}
+      tasks={schedulingTasks}
+      tileFlywheelActive={tileFlywheelOn}
+    />
     </>
   );
 };

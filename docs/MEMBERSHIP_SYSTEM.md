@@ -1,7 +1,7 @@
 # Membership System Documentation
 
 ## Overview
-The Toolio membership system provides a flexible tiered access model with a 7-day free trial and annual subscription at $25/year.
+The Project Partner membership system provides a flexible tiered access model with a 7-day free trial and annual subscription at $25/year.
 
 ## Membership Tiers
 
@@ -167,16 +167,16 @@ Automatically shown when non-members try to access:
 ## Email Notifications
 
 ### Trial Expiring (1 Day Before)
-- **Subject**: "Your Toolio Trial Ends Tomorrow"
+- **Subject**: "Your Project Partner Trial Ends Tomorrow"
 - **Content**: Reminder with subscribe CTA
 
 ### Trial Expired
-- **Subject**: "Your Toolio Trial Has Ended"
+- **Subject**: "Your Project Partner Trial Has Ended"
 - **Content**: Free features list + subscribe CTA
 
 ### Configuration
 Emails sent via Resend API:
-- **From**: "Toolio <onboarding@resend.dev>"
+- **From**: "Project Partner <onboarding@resend.dev>"
 - **Secret**: `RESEND_API_KEY` in Supabase
 
 ## Stripe Configuration

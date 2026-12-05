@@ -6,10 +6,11 @@
  * compared to the authored occurrence, so an author can see where the template's own numbers
  * disagree with reality.
  *
- * No threshold table converts a report rate into an occurrence score, because one does not
- * exist as data. What is reported instead is the contradiction a reader can act on without
- * one: something happened on a step whose analysis says it essentially never happens, or
- * happened on a step nobody scored.
+ * Tile flywheel adds SoK-gated actuarial proposals (`tile_learning_proposals`, kind
+ * `occurrence`) from rework/completion rates once sample size clears the floor. This module
+ * still surfaces contradictions for authors; proposals are reviewed in Admin → Tile Execution
+ * Flywheel. Accepting a proposal is the write path into PFMEA occurrence - not an automatic
+ * overwrite here.
  */
 
 import { supabase } from '@/integrations/supabase/client';

@@ -17,7 +17,10 @@ import {
 import { SHARED_ITEM_TYPE_LABEL } from '@/components/RemovalRequestsWindow';
 import { toast } from 'sonner';
 
-const TOOLIO_RENTALS_ORIGIN = 'https://rent.toolio.us';
+import {
+  toolioProjectUrl as buildToolioProjectUrl,
+  toolioRentalUrl as buildToolioRentalUrl,
+} from '@/utils/toolioDeepLinks';
 
 const FIELD_HELP = {
   type: 'Tool = reusable equipment kept and reused. Material = something bought for the job and installed or used up. Wrong type puts it in the wrong library.',
@@ -89,13 +92,13 @@ async function classifyProposal(proposal: Proposal): Promise<VocabProposalCatego
   return fallback;
 }
 
-function toolioRentalUrl(proposal: Proposal): string | null {
+function toolioProposalUrl(proposal: Proposal): string | null {
   if (!proposal.proposed_key) return null;
   if (proposal.toolio_item_kind === 'inventory_core' || proposal.toolio_item_kind === 'inventory_variant') {
-    return `${TOOLIO_RENTALS_ORIGIN}/rentals/${encodeURIComponent(proposal.proposed_key)}`;
+    return buildToolioRentalUrl(proposal.proposed_key);
   }
   if (proposal.toolio_item_kind === 'project') {
-    return `${TOOLIO_RENTALS_ORIGIN}/projects/${encodeURIComponent(proposal.proposed_key)}`;
+    return buildToolioProjectUrl(proposal.proposed_key);
   }
   return null;
 }
@@ -392,14 +395,14 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
                   Toolio added this {kindLabel} and found no shared item with the same name
                   {active?.proposed_parent_key ? ` under ${active.proposed_parent_key}` : ''}.
                 </DialogDescription>
-                {active && toolioRentalUrl(active) ? (
+                {active && toolioProposalUrl(active) ? (
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     className="shrink-0"
                     onClick={() => {
-                      const url = toolioRentalUrl(active);
+                      const url = toolioProposalUrl(active);
                       if (url) openToolioProductPopup(url);
                     }}
                   >

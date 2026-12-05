@@ -66,8 +66,8 @@ export function ToolioLinkPrompt() {
         <DialogHeader>
           <DialogTitle>Link your Toolio account</DialogTitle>
           <DialogDescription>
-            You have a Toolio account with {email}. Link it to sign in to Project Partner with Toolio. Your Project Partner
-            projects stay as they are.
+            You have a Toolio account with {email}. Linking shares sign-in across Project Partner and Toolio; each app
+            keeps its own projects and orders.
           </DialogDescription>
         </DialogHeader>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}

@@ -14,6 +14,12 @@ import {
 import { parseCustomizationDecisions } from '@/utils/customizationDecisions';
 import { finishDateFromScheduleEventsBlob } from '@/utils/estimatedFinishDate';
 import { recordProjectScheduleRevision, type ScheduleRevisionSource } from '@/utils/recordProjectScheduleRevision';
+import { isTileFlywheelEnabled } from '@/utils/tileFlywheelScope';
+import {
+  blendStepDuration,
+  loadTileStepStats,
+  recordTileScheduleEstimateSnapshot,
+} from '@/utils/tileDurationFlywheel';
 
 /**
  * Checks if a schedule needs to be regenerated (older than 1 day)
@@ -106,10 +112,85 @@ export async function autoRegenerateSchedule(
       };
     });
     
+    const tileFlywheelOn = isTileFlywheelEnabled(projectRun, project);
+    const tileStats = tileFlywheelOn ? await loadTileStepStats(templateProjectId) : new Map();
+
+    // Mid-run pace: ratio of actual/planned from completed steps this run (capped).
+    let paceMultiplier = 1;
+    if (tileFlywheelOn) {
+      const { data: runtimeRows } = await supabase
+        .from('user_projects_runtime')
+        .select('started_at, ended_at')
+        .eq('project_run_id', projectRun.id)
+        .not('started_at', 'is', null)
+        .not('ended_at', 'is', null);
+      const durations = (runtimeRows || [])
+        .map((r) => {
+          const s = r.started_at ? new Date(r.started_at).getTime() : NaN;
+          const e = r.ended_at ? new Date(r.ended_at).getTime() : NaN;
+          if (!Number.isFinite(s) || !Number.isFinite(e) || e <= s) return null;
+          return (e - s) / (1000 * 60 * 60);
+        })
+        .filter((h): h is number => h != null && h > 0 && h < 72);
+      if (durations.length >= 2) {
+        const median = [...durations].sort((a, b) => a - b)[Math.floor(durations.length / 2)];
+        // Soft signal only: stretch remaining work when this run is slow (0.85-1.35).
+        paceMultiplier = Math.min(1.35, Math.max(0.85, 1 + (median - 2) * 0.05));
+      }
+    }
+
     // Build tasks from remaining steps (parity with ProjectScheduler)
     const tasks: SchedulingTask[] = [];
     const spacesByPriority = [...spaces].sort((a, b) => (a.priority || 999) - (b.priority || 999));
     const multiSpace = spacesByPriority.length > 1;
+    const flywheelSnapshots: {
+      stepId: string;
+      taskId: string;
+      theoretical: { low: number; medium: number; high: number };
+      blended: ReturnType<typeof blendStepDuration>['plan'];
+      selectedHours: number;
+      contingencyHours: number;
+      tempo: string;
+    }[] = [];
+
+    const pushFlywheelTask = (
+      task: SchedulingTask,
+      theoretical: { low: number; medium: number; high: number },
+      stepId: string
+    ) => {
+      if (!tileFlywheelOn) {
+        tasks.push(task);
+        return;
+      }
+      const { plan, selectedHours, contingencyHours } = blendStepDuration(
+        theoretical,
+        tileStats,
+        stepId,
+        scheduleTempo
+      );
+      const pacedHours = selectedHours * paceMultiplier;
+      const pacedContingency = contingencyHours * paceMultiplier;
+      tasks.push({
+        ...task,
+        estimatedHours: pacedHours,
+        confidence: plan.confidence,
+        percentileContingencyHours: pacedContingency,
+        sokLevel: plan.sok.level,
+        p50Hours: plan.p50 * paceMultiplier,
+        p80Hours: plan.p80 * paceMultiplier,
+        empiricalWeight: plan.sok.weight,
+        minContiguousHours: Math.min(plan.buckets.medium * paceMultiplier, 2),
+      });
+      flywheelSnapshots.push({
+        stepId,
+        taskId: task.id,
+        theoretical,
+        blended: plan,
+        selectedHours: pacedHours,
+        contingencyHours: pacedContingency,
+        tempo: scheduleTempo,
+      });
+    };
 
     workflowPhases.forEach(phase => {
       phase.operations.forEach(operation => {
@@ -165,23 +246,27 @@ export async function autoRegenerateSchedule(
                 );
               }
 
-              tasks.push({
-                id: `${operation.id}-step-${stepIndex}-space-${space.id}`,
-                title: `${step.step} - ${space.space_name}`,
-                estimatedHours: selectedTimeEstimate,
-                minContiguousHours: Math.min(adjustedMed, 2),
-                dependencies,
-                tags: [`space:${space.id}`, `priority:${spacePriority}`, `phase:${phase.id}`, `workers:${step.workersNeeded || 1}`],
-                confidence: 0.7,
-                phaseId: phase.id,
-                operationId: operation.id,
-                stepId: step.id,
-                metadata: {
-                  spaceId: space.id,
-                  spacePriority,
-                  workersNeeded: step.workersNeeded || 1
-                }
-              } as SchedulingTask);
+              pushFlywheelTask(
+                {
+                  id: `${operation.id}-step-${stepIndex}-space-${space.id}`,
+                  title: `${step.step} - ${space.space_name}`,
+                  estimatedHours: selectedTimeEstimate,
+                  minContiguousHours: Math.min(adjustedMed, 2),
+                  dependencies,
+                  tags: [`space:${space.id}`, `priority:${spacePriority}`, `phase:${phase.id}`, `workers:${step.workersNeeded || 1}`],
+                  confidence: 0.7,
+                  phaseId: phase.id,
+                  operationId: operation.id,
+                  stepId: step.id,
+                  metadata: {
+                    spaceId: space.id,
+                    spacePriority,
+                    workersNeeded: step.workersNeeded || 1
+                  }
+                } as SchedulingTask,
+                { low: adjustedLow, medium: adjustedMed, high: adjustedHigh },
+                step.id
+              );
             });
             return;
           }
@@ -210,22 +295,26 @@ export async function autoRegenerateSchedule(
             dependencies.push(`${operation.id}-step-${stepIndex - 1}`);
           }
 
-          tasks.push({
-            id: `${operation.id}-step-${stepIndex}`,
-            title: step.step,
-            estimatedHours: selectedTimeEstimate,
-            minContiguousHours: Math.min(adjustedMed, 2),
-            dependencies,
-            tags: [`phase:${phase.id}`, `workers:${step.workersNeeded || 1}`],
-            confidence: 0.7,
-            phaseId: phase.id,
-            operationId: operation.id,
-            stepId: step.id,
-            metadata: {
-              workersNeeded: step.workersNeeded || 1,
-              ...(space ? { spaceId: space.id, spacePriority: space.priority || 1 } : {})
-            }
-          } as SchedulingTask);
+          pushFlywheelTask(
+            {
+              id: `${operation.id}-step-${stepIndex}`,
+              title: step.step,
+              estimatedHours: selectedTimeEstimate,
+              minContiguousHours: Math.min(adjustedMed, 2),
+              dependencies,
+              tags: [`phase:${phase.id}`, `workers:${step.workersNeeded || 1}`],
+              confidence: 0.7,
+              phaseId: phase.id,
+              operationId: operation.id,
+              stepId: step.id,
+              metadata: {
+                workersNeeded: step.workersNeeded || 1,
+                ...(space ? { spaceId: space.id, spacePriority: space.priority || 1 } : {})
+              }
+            } as SchedulingTask,
+            { low: adjustedLow, medium: adjustedMed, high: adjustedHigh },
+            step.id
+          );
         });
       });
     });
@@ -389,11 +478,21 @@ export async function autoRegenerateSchedule(
 
     await recordProjectScheduleRevision({
       projectRunId: projectRun.id,
-      scheduleEvents,
+      scheduleEvents: regeneratedScheduleEvents,
       source: revisionSource,
       currentFirstScheduleFinishAt: projectRun.firstScheduleFinishAt,
       planningCompletedAt: projectRun.planningCompletedAt,
     });
+
+    if (tileFlywheelOn && flywheelSnapshots.length > 0) {
+      void recordTileScheduleEstimateSnapshot({
+        projectRun,
+        project,
+        tempo: scheduleTempo,
+        estimates: flywheelSnapshots,
+        source: revisionSource === 'slip' ? 'slip' : 'auto_regen',
+      });
+    }
     
     // Dispatch refresh event
     window.dispatchEvent(new CustomEvent('project-scheduler-updated', {

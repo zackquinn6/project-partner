@@ -197,6 +197,19 @@ export class SchedulingEngine {
     }[scheduleTempo] || 1.0;
 
     return tasks.map(task => {
+      // Tile flywheel: P80-P50 (or tempo-scaled) contingency replaces flat % buffers when present.
+      if (
+        task.percentileContingencyHours != null &&
+        Number.isFinite(task.percentileContingencyHours) &&
+        task.percentileContingencyHours >= 0
+      ) {
+        const contingency = task.percentileContingencyHours * tempoMultiplier;
+        return {
+          ...task,
+          estimatedHours: task.estimatedHours + contingency,
+        };
+      }
+
       const confidence = task.confidence ?? 0.7;
       let bufferPercent = 0;
 

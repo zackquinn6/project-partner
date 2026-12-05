@@ -36,6 +36,8 @@ import {
   type MaterialRiskLevel as QtyRiskLevel,
 } from "@/utils/materialQuantity";
 import { useAuth } from "@/contexts/AuthContext";
+import { openToolioForProjectRun } from "@/utils/toolioHandoff";
+
 interface OrderingWindowProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -88,8 +90,9 @@ const SHOPPING_SITES: ShoppingSite[] = [{
   color: "bg-warning-soft hover:bg-warning-soft text-warning-soft-foreground"
 }, {
   name: "Toolio.us",
-  url: "https://toolio.us",
-  color: "bg-success hover:bg-success text-success-foreground"
+  url: "https://rent.toolio.us",
+  color: "bg-success hover:bg-success text-success-foreground",
+  toolio: true as const,
 }];
 export function OrderingWindow({
   open,
@@ -108,6 +111,27 @@ export function OrderingWindow({
     currentProjectRun,
   } = useProject();
   const { user } = useAuth();
+  const [openingToolio, setOpeningToolio] = useState(false);
+
+  const handleShoppingSite = async (site: (typeof SHOPPING_SITES)[number]) => {
+    if (!("toolio" in site) || !site.toolio) {
+      window.open(site.url, "_blank");
+      return;
+    }
+    const run = projectRun ?? currentProjectRun;
+    setOpeningToolio(true);
+    try {
+      await openToolioForProjectRun({
+        projectRunId: run?.id,
+        projectId: run?.projectId ?? project?.id,
+      });
+    } catch (err) {
+      console.error("Toolio handoff failed:", err);
+      toast.error(err instanceof Error ? err.message : "Could not open Toolio");
+    } finally {
+      setOpeningToolio(false);
+    }
+  };
   const [resolvedOwnedTools, setResolvedOwnedTools] = useState<OwnedToolRecord[]>([]);
   const [orderedTools, setOrderedTools] = useState<Set<string>>(new Set());
   const [orderedMaterials, setOrderedMaterials] = useState<Set<string>>(new Set());
@@ -734,7 +758,7 @@ export function OrderingWindow({
                 <div>
                   <h4 className="font-medium text-xs mb-2">Quick links</h4>
                   <div className="flex flex-wrap gap-1.5">
-                    {SHOPPING_SITES.map(site => <Button key={site.name} onClick={() => window.open(site.url, '_blank')} size="sm" className={`text-xs px-2 py-1 h-auto ${site.color}`}>
+                    {SHOPPING_SITES.map(site => <Button key={site.name} onClick={() => void handleShoppingSite(site)} size="sm" disabled={Boolean(("toolio" in site) && site.toolio && openingToolio)} className={`text-xs px-2 py-1 h-auto ${site.color}`}>
                         <ExternalLink className="w-2.5 h-2.5 mr-1" />
                         {site.name}
                       </Button>)}

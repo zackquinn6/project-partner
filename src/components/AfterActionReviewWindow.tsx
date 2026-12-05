@@ -13,6 +13,16 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { reportUserFacingError } from '@/utils/errorReporting';
 import type { ProjectRun } from '@/interfaces/ProjectRun';
+import { isTileFlywheelEnabled } from '@/utils/tileFlywheelScope';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+
+const LEARNING_TAG_OPTIONS = [
+  { id: 'schedule_miss', label: 'Schedule miss' },
+  { id: 'quality_miss', label: 'Quality miss' },
+  { id: 'missing_tool', label: 'Missing tool' },
+  { id: 'unclear_instructions', label: 'Unclear instructions' },
+] as const;
 
 type AARRow = {
   id: string;
@@ -21,6 +31,7 @@ type AARRow = {
   experience: string;
   reasons: string;
   changes: string;
+  learning_tags?: string[];
   created_at: string;
   updated_at: string;
 };
@@ -51,8 +62,10 @@ export function AfterActionReviewWindow({
   const [experience, setExperience] = useState('');
   const [reasons, setReasons] = useState('');
   const [changes, setChanges] = useState('');
+  const [learningTags, setLearningTags] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const tileAarTags = isTileFlywheelEnabled(projectRun ?? { name: '', category: [] });
 
   const loadRows = useCallback(async () => {
     if (!projectRun?.id) {
@@ -102,20 +115,26 @@ export function AfterActionReviewWindow({
       setExperience('');
       setReasons('');
       setChanges('');
+      setLearningTags([]);
       return;
     }
     setIntent(current.intent);
     setExperience(current.experience);
     setReasons(current.reasons);
     setChanges(current.changes);
+    setLearningTags(current.learning_tags ?? []);
   }, [current?.id, open]);
+
+  const tagsEqual =
+    (current?.learning_tags ?? []).slice().sort().join(',') === learningTags.slice().sort().join(',');
 
   const isDirty =
     current !== null &&
     (intent !== current.intent ||
       experience !== current.experience ||
       reasons !== current.reasons ||
-      changes !== current.changes);
+      changes !== current.changes ||
+      !tagsEqual);
 
   const saveCurrent = async () => {
     if (!projectRun?.id || !current) return;
@@ -128,6 +147,7 @@ export function AfterActionReviewWindow({
         experience,
         reasons,
         changes,
+        learning_tags: learningTags,
         updated_at: updatedAt,
       })
       .eq('id', current.id);
@@ -148,7 +168,7 @@ export function AfterActionReviewWindow({
     setRows((prev) =>
       prev.map((r) =>
         r.id === current.id
-          ? { ...r, intent, experience, reasons, changes, updated_at: updatedAt }
+          ? { ...r, intent, experience, reasons, changes, learning_tags: learningTags, updated_at: updatedAt }
           : r
       )
     );
@@ -330,6 +350,32 @@ export function AfterActionReviewWindow({
               </div>
             ) : (
               <>
+                {tileAarTags && current && (
+                  <div className="flex flex-wrap gap-3 rounded border p-3">
+                    <p className="w-full text-xs text-muted-foreground">
+                      Tile learning tags (feed actuarial rates when enough samples exist)
+                    </p>
+                    {LEARNING_TAG_OPTIONS.map((opt) => {
+                      const checked = learningTags.includes(opt.id);
+                      return (
+                        <div key={opt.id} className="flex items-center gap-2">
+                          <Checkbox
+                            id={`aar-tag-${opt.id}`}
+                            checked={checked}
+                            onCheckedChange={(v) => {
+                              setLearningTags((prev) =>
+                                v === true ? [...prev, opt.id] : prev.filter((t) => t !== opt.id)
+                              );
+                            }}
+                          />
+                          <Label htmlFor={`aar-tag-${opt.id}`} className="text-sm font-normal">
+                            {opt.label}
+                          </Label>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
                 <div className="hidden min-h-0 flex-1 grid-cols-2 grid-rows-2 gap-3 md:grid md:gap-4">
                   {quadrant('What was supposed to happen?', intent, setIntent)}
                   {quadrant('What did happen?', experience, setExperience)}
