@@ -1,13 +1,24 @@
 import { useCallback, useEffect, useState, type MutableRefObject } from 'react';
+import { HelpCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { TOOLS_LIBRARY_CATEGORIES } from '@/utils/toolCatalogCategory';
 import { SHARED_ITEM_TYPE_LABEL } from '@/components/RemovalRequestsWindow';
 import { toast } from 'sonner';
+
+const TOOLIO_APP_ORIGIN = 'https://app.toolio.us';
+
+const FIELD_HELP = {
+  type: 'Tools are reusable equipment; materials are consumables. Wrong type puts the item in the wrong library and step lists.',
+  category: 'Shelf grouping in the Tools or Materials library. Pick where admins and DIYers will look for it.',
+  specialty:
+    'Common tools show first in the toolbox picker; Typical and Specialized stay further down. Use Common for items most projects expect to have on hand.',
+} as const;
 
 type ProposalEntity = 'tool' | 'material' | 'project' | 'tool_variation' | 'material_variation';
 type ProposalKind = 'inventory_core' | 'project' | 'inventory_variant';
@@ -32,6 +43,51 @@ const SPECIALTY_LABEL: Record<string, string> = { '1': 'Common', '2': 'Typical',
 /** Products need category (and specialty for tools) before they can be added. */
 function needsReviewFields(proposal: Proposal): boolean {
   return proposal.toolio_item_kind === 'inventory_core';
+}
+
+function toolioCatalogUrl(proposal: Proposal): string | null {
+  if (!proposal.proposed_key) return null;
+  if (proposal.toolio_item_kind === 'project') {
+    return `${TOOLIO_APP_ORIGIN}/projects/${encodeURIComponent(proposal.proposed_key)}`;
+  }
+  if (proposal.toolio_item_kind === 'inventory_core' || proposal.toolio_item_kind === 'inventory_variant') {
+    return `${TOOLIO_APP_ORIGIN}/catalog/products/${encodeURIComponent(proposal.proposed_key)}`;
+  }
+  return null;
+}
+
+function openToolioProductPopup(url: string) {
+  const width = Math.min(1100, Math.max(720, window.screen.availWidth - 80));
+  const height = Math.min(900, Math.max(640, window.screen.availHeight - 80));
+  const left = Math.max(0, Math.round((window.screen.availWidth - width) / 2));
+  const top = Math.max(0, Math.round((window.screen.availHeight - height) / 2));
+  const features = `popup=yes,noopener,noreferrer,width=${width},height=${height},left=${left},top=${top}`;
+  const win = window.open(url, 'toolio-product-detail', features);
+  if (!win) {
+    toast.error('Allow popups to open the Toolio product page');
+  }
+}
+
+function FieldLabel({ htmlFor, label, help }: { htmlFor?: string; label: string; help: string }) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <Label htmlFor={htmlFor}>{label}</Label>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+            aria-label={`${label} help`}
+          >
+            <HelpCircle className="h-3.5 w-3.5" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={6} className="z-[250] max-w-xs text-xs">
+          {help}
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  );
 }
 
 /** Materials categories in use today; materials have no fixed list in the database. */
@@ -278,84 +334,104 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
 
       <Dialog open={!!active} onOpenChange={(o) => !o && setActive(null)}>
         <DialogContent className="z-[230] sm:max-w-lg" overlayClassName="z-[220] md:top-16">
-          <DialogHeader>
-            <DialogTitle>{active?.proposed_name}</DialogTitle>
-            <DialogDescription>
-              Toolio added this {kindLabel} and found no shared item with the same name
-              {active?.proposed_parent_key ? ` under ${active.proposed_parent_key}` : ''}.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="flex gap-2">
-              <Button size="sm" variant={mode === 'approve' ? 'default' : 'outline'} onClick={() => setMode('approve')}>
-                Add as new item
-              </Button>
-              <Button size="sm" variant={mode === 'map' ? 'default' : 'outline'} onClick={() => setMode('map')}>
-                Use existing item
-              </Button>
-            </div>
-            {mode === 'approve' && isProduct ? (
-              <>
-                <div className="space-y-2">
-                  <Label>Type</Label>
-                  <Select value={entity} onValueChange={(v) => { setEntity(v as 'tool' | 'material'); setCategory(''); }}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent className="z-[240]">
-                      <SelectItem value="tool">Tool</SelectItem>
-                      <SelectItem value="material">Material</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>Category</Label>
-                  <Select value={category} onValueChange={setCategory}>
-                    <SelectTrigger><SelectValue placeholder="Choose..." /></SelectTrigger>
-                    <SelectContent className="z-[240]">
-                      {categories.map((c) => (
-                        <SelectItem key={c} value={c}>{c}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                {entity === 'tool' ? (
+          <TooltipProvider delayDuration={150}>
+            <DialogHeader>
+              <DialogTitle>{active?.proposed_name}</DialogTitle>
+              {active?.description ? (
+                <p className="text-sm text-muted-foreground">{active.description}</p>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <DialogDescription className="flex-1">
+                  Toolio added this {kindLabel} and found no shared item with the same name
+                  {active?.proposed_parent_key ? ` under ${active.proposed_parent_key}` : ''}.
+                </DialogDescription>
+                {active && toolioCatalogUrl(active) ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="shrink-0"
+                    onClick={() => {
+                      const url = toolioCatalogUrl(active);
+                      if (url) openToolioProductPopup(url);
+                    }}
+                  >
+                    See more details
+                  </Button>
+                ) : null}
+              </div>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="flex gap-2">
+                <Button size="sm" variant={mode === 'approve' ? 'default' : 'outline'} onClick={() => setMode('approve')}>
+                  Add as new item
+                </Button>
+                <Button size="sm" variant={mode === 'map' ? 'default' : 'outline'} onClick={() => setMode('map')}>
+                  Use existing item
+                </Button>
+              </div>
+              {mode === 'approve' && isProduct ? (
+                <>
                   <div className="space-y-2">
-                    <Label>Specialty scale</Label>
-                    <Select value={specialty} onValueChange={setSpecialty}>
+                    <FieldLabel label="Type" help={FIELD_HELP.type} />
+                    <Select value={entity} onValueChange={(v) => { setEntity(v as 'tool' | 'material'); setCategory(''); }}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent className="z-[240]">
+                        <SelectItem value="tool">Tool</SelectItem>
+                        <SelectItem value="material">Material</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <FieldLabel label="Category" help={FIELD_HELP.category} />
+                    <Select value={category} onValueChange={setCategory}>
                       <SelectTrigger><SelectValue placeholder="Choose..." /></SelectTrigger>
                       <SelectContent className="z-[240]">
-                        {Object.entries(SPECIALTY_LABEL).map(([value, label]) => (
-                          <SelectItem key={value} value={value}>{label}</SelectItem>
+                        {categories.map((c) => (
+                          <SelectItem key={c} value={c}>{c}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                   </div>
-                ) : null}
-              </>
-            ) : null}
-            {mode === 'approve' && isVariant ? (
-              <p className="text-sm text-muted-foreground">
-                Creates a variation under parent key {active?.proposed_parent_key}.
-              </p>
-            ) : null}
-            {mode === 'map' ? (
-              <div className="space-y-2">
-                <Label>Existing item</Label>
-                <Select value={existingKey} onValueChange={setExistingKey}>
-                  <SelectTrigger><SelectValue placeholder="Choose..." /></SelectTrigger>
-                  <SelectContent className="z-[240] max-h-72">
-                    {existingTerms.map((t) => (
-                      <SelectItem key={t.public_key} value={t.public_key}>{t.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : null}
-            {active?.description ? <p className="text-xs text-muted-foreground">{active.description}</p> : null}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setActive(null)} disabled={busy}>Cancel</Button>
-            <Button onClick={decide} disabled={busy}>{mode === 'approve' ? 'Add item' : 'Use this item'}</Button>
-          </DialogFooter>
+                  {entity === 'tool' ? (
+                    <div className="space-y-2">
+                      <FieldLabel label="Specialty scale" help={FIELD_HELP.specialty} />
+                      <Select value={specialty} onValueChange={setSpecialty}>
+                        <SelectTrigger><SelectValue placeholder="Choose..." /></SelectTrigger>
+                        <SelectContent className="z-[240]">
+                          {Object.entries(SPECIALTY_LABEL).map(([value, label]) => (
+                            <SelectItem key={value} value={value}>{label}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
+              {mode === 'approve' && isVariant ? (
+                <p className="text-sm text-muted-foreground">
+                  Creates a variation under parent key {active?.proposed_parent_key}.
+                </p>
+              ) : null}
+              {mode === 'map' ? (
+                <div className="space-y-2">
+                  <Label>Existing item</Label>
+                  <Select value={existingKey} onValueChange={setExistingKey}>
+                    <SelectTrigger><SelectValue placeholder="Choose..." /></SelectTrigger>
+                    <SelectContent className="z-[240] max-h-72">
+                      {existingTerms.map((t) => (
+                        <SelectItem key={t.public_key} value={t.public_key}>{t.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setActive(null)} disabled={busy}>Cancel</Button>
+              <Button onClick={decide} disabled={busy}>{mode === 'approve' ? 'Add item' : 'Use this item'}</Button>
+            </DialogFooter>
+          </TooltipProvider>
         </DialogContent>
       </Dialog>
     </div>
