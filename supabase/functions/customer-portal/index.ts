@@ -55,7 +55,7 @@ serve(async (req) => {
     if (subscriptionRow?.stripe_customer_id) {
       customerId = subscriptionRow.stripe_customer_id;
       logStep("Found Stripe customer from subscription record", { customerId });
-    } else {
+    } else if (user.email_confirmed_at) {
       const customers = await stripe.customers.list({ email: user.email, limit: 1 });
       if (customers.data.length > 0) {
         customerId = customers.data[0].id;

@@ -149,7 +149,7 @@ serve(async (req) => {
         .join('');
 
 
-      const personName = escapeHtml(clamp(notification?.personName, 120)) || 'there';
+      const personName = 'there';
       const senderEmail = escapeHtml(clamp(user.email ?? '', 254)) || 'your project manager';
 
       const htmlContent = `

@@ -94,7 +94,6 @@ const handler = async (req: Request): Promise<Response> => {
 
     console.log("[MaintenanceReminder] Step 1: Validated request", {
       type: validatedData.type,
-      email: validatedData.email,
       userName: validatedData.userName,
     });
 
@@ -185,7 +184,6 @@ const handler = async (req: Request): Promise<Response> => {
 
     console.log("[MaintenanceReminder] Step 2: Calling Resend API", {
       from: "Project Partner <onboarding@resend.dev>",
-      to: validatedData.email,
       subject,
     });
     // Note: Resend sandbox (onboarding@resend.dev) only delivers to the email that signed up for Resend. Add/verify your domain for other recipients.

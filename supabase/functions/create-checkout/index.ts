@@ -42,6 +42,7 @@ serve(async (req) => {
 
     const stripe = new Stripe(stripeKey, { apiVersion: "2025-08-27.basil" });
 
+    if (!user.email_confirmed_at) throw new Error("Please verify your email before subscribing");
     const customers = await stripe.customers.list({ email: user.email, limit: 1 });
     let customerId;
 

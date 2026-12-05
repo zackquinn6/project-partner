@@ -107,7 +107,9 @@ serve(async (req) => {
     }
 
     const stripe = new Stripe(stripeKey, { apiVersion: "2025-08-27.basil" });
-    const customers = await stripe.customers.list({ email: user.email, limit: 1 });
+    const customers = user.email_confirmed_at
+      ? await stripe.customers.list({ email: user.email, limit: 1 })
+      : { data: [] as Stripe.Customer[] };
     
     if (customers.data.length === 0) {
       logStep("No customer found, checking trial status");
