@@ -277,7 +277,7 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
       )}
 
       <Dialog open={!!active} onOpenChange={(o) => !o && setActive(null)}>
-        <DialogContent className="sm:max-w-lg" overlayClassName="z-[220]">
+        <DialogContent className="z-[230] sm:max-w-lg" overlayClassName="z-[220] md:top-16">
           <DialogHeader>
             <DialogTitle>{active?.proposed_name}</DialogTitle>
             <DialogDescription>
