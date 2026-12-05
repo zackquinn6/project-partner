@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { HelpCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -9,6 +9,11 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { TOOLS_LIBRARY_CATEGORIES } from '@/utils/toolCatalogCategory';
 import { MATERIALS_LIBRARY_CATEGORIES } from '@/utils/materialCatalogCategory';
+import {
+  inferVocabProposalCategorization,
+  isVocabProposalCategorization,
+  type VocabProposalCategorization,
+} from '@/utils/vocabProposalCategorization';
 import { SHARED_ITEM_TYPE_LABEL } from '@/components/RemovalRequestsWindow';
 import { toast } from 'sonner';
 
@@ -48,9 +53,40 @@ type Proposal = {
 
 type TermOption = { public_key: string; name: string };
 
-/** Products need category (and specialty for tools) before they can be added. */
-function needsReviewFields(proposal: Proposal): boolean {
-  return proposal.toolio_item_kind === 'inventory_core';
+function applyCategorizationToForm(
+  categorization: VocabProposalCategorization,
+  setEntity: (v: 'tool' | 'material') => void,
+  setCategory: (v: string) => void,
+  setSpecialty: (v: string) => void,
+) {
+  setEntity(categorization.entity);
+  setCategory(categorization.category);
+  setSpecialty(categorization.specialty_scale == null ? '' : String(categorization.specialty_scale));
+}
+
+/** AI classification with heuristic fallback. */
+async function classifyProposal(proposal: Proposal): Promise<VocabProposalCategorization> {
+  const fallback = inferVocabProposalCategorization(
+    proposal.proposed_name,
+    proposal.description,
+    proposal.entity,
+  );
+  try {
+    const { data, error } = await supabase.functions.invoke('classify-vocab-proposal', {
+      body: {
+        name: proposal.proposed_name,
+        description: proposal.description,
+        proposed_entity: proposal.entity,
+      },
+    });
+    if (error) throw error;
+    if (isVocabProposalCategorization(data)) {
+      return { ...data, source: 'ai' };
+    }
+  } catch {
+    // Fall through to heuristic when the edge function is undeployed or fails.
+  }
+  return fallback;
 }
 
 function toolioRentalUrl(proposal: Proposal): string | null {
@@ -154,8 +190,12 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
   const [specialty, setSpecialty] = useState('');
   const [existingKey, setExistingKey] = useState('');
   const [existingTerms, setExistingTerms] = useState<TermOption[]>([]);
+  const [categorizationSource, setCategorizationSource] = useState<'heuristic' | 'ai' | null>(null);
+  const [classifying, setClassifying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const openSeqRef = useRef(0);
+  const userEditedCategorizationRef = useRef(false);
 
   const load = useCallback(async () => {
     const { data, error } = await (supabase.from('vocab_term_proposals' as any) as any)
@@ -176,27 +216,53 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
   }, [load]);
 
   const open = async (proposal: Proposal) => {
+    const seq = ++openSeqRef.current;
+    userEditedCategorizationRef.current = false;
     setActive(proposal);
     setMode('approve');
-    setEntity(proposal.entity === 'material' || proposal.entity === 'material_variation' ? 'material' : 'tool');
-    setCategory('');
-    setSpecialty('');
     setExistingKey('');
+    setCategorizationSource(null);
+    const heuristic = inferVocabProposalCategorization(
+      proposal.proposed_name,
+      proposal.description,
+      proposal.entity,
+    );
+    applyCategorizationToForm(heuristic, setEntity, setCategory, setSpecialty);
+    setCategorizationSource('heuristic');
+    setClassifying(proposal.toolio_item_kind === 'inventory_core');
     try {
       setExistingTerms(await loadExistingTerms(proposal));
     } catch (error) {
       toast.error(`Could not load items: ${error instanceof Error ? error.message : String(error)}`);
     }
+    if (proposal.toolio_item_kind === 'inventory_core') {
+      const classified = await classifyProposal(proposal);
+      if (seq !== openSeqRef.current || userEditedCategorizationRef.current) {
+        setClassifying(false);
+        return;
+      }
+      applyCategorizationToForm(classified, setEntity, setCategory, setSpecialty);
+      setCategorizationSource(classified.source);
+      setClassifying(false);
+    }
   };
 
-  const callApprove = async (proposal: Proposal, email: string) => {
+  const callApprove = async (
+    proposal: Proposal,
+    email: string,
+    categorization?: VocabProposalCategorization | null,
+  ) => {
+    const isProduct = proposal.toolio_item_kind === 'inventory_core';
+    const cat = isProduct
+      ? categorization ?? (await classifyProposal(proposal))
+      : null;
     const { error } = await supabase.rpc('vocab_decide_proposal' as any, {
       p_proposal_id: proposal.id,
       p_decision: 'approve',
       p_existing_key: null,
-      p_entity: null,
-      p_category: null,
-      p_specialty_scale: null,
+      p_entity: cat?.entity ?? null,
+      p_category: cat?.category ?? null,
+      p_specialty_scale: cat?.entity === 'tool' ? cat.specialty_scale : null,
       p_email: email,
     });
     if (error) {
@@ -207,10 +273,6 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
   };
 
   const approveOne = async (proposal: Proposal) => {
-    if (needsReviewFields(proposal)) {
-      void open(proposal);
-      return;
-    }
     if (!user?.email) {
       toast.error('Sign in again to approve items');
       return;
@@ -228,24 +290,14 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
       toast.error('Sign in again to approve items');
       return;
     }
-    const email = user.email;
-    const quick = proposals.filter((p) => !needsReviewFields(p));
-    const needsReview = proposals.filter((p) => needsReviewFields(p));
-    if (quick.length === 0 && needsReview.length === 0) {
+    if (proposals.length === 0) {
       toast.message('Nothing waiting to approve');
       return;
     }
-    if (quick.length === 0) {
-      toast.message(
-        needsReview.length === 1
-          ? '1 product needs Review (category required)'
-          : `${needsReview.length} products need Review (category required)`,
-      );
-      return;
-    }
+    const email = user.email;
     setBusy(true);
     let added = 0;
-    for (const proposal of quick) {
+    for (const proposal of proposals) {
       const ok = await callApprove(proposal, email);
       if (!ok) {
         setBusy(false);
@@ -255,11 +307,7 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
       added += 1;
     }
     setBusy(false);
-    toast.success(
-      needsReview.length > 0
-        ? `Added ${added}. ${needsReview.length} product${needsReview.length === 1 ? '' : 's'} still need Review.`
-        : `Added ${added} item${added === 1 ? '' : 's'}`,
-    );
+    toast.success(`Added ${added} item${added === 1 ? '' : 's'}`);
     void load();
   }, [proposals, user?.email, load]);
 
@@ -371,9 +419,27 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
               </div>
               {mode === 'approve' && isProduct ? (
                 <>
+                  {classifying || categorizationSource ? (
+                    <p className="text-xs text-muted-foreground">
+                      {classifying
+                        ? 'Suggesting type, category, and specialty…'
+                        : categorizationSource === 'ai'
+                          ? 'Suggested by AI from the Toolio name and description.'
+                          : 'Suggested from the Toolio name and description.'}
+                    </p>
+                  ) : null}
                   <div className="space-y-2">
                     <FieldLabel label="Type" help={FIELD_HELP.type} />
-                    <Select value={entity} onValueChange={(v) => { setEntity(v as 'tool' | 'material'); setCategory(''); }}>
+                    <Select
+                      value={entity}
+                      onValueChange={(v) => {
+                        userEditedCategorizationRef.current = true;
+                        setEntity(v as 'tool' | 'material');
+                        setCategory('');
+                        setSpecialty('');
+                        setCategorizationSource(null);
+                      }}
+                    >
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent className="z-[240]">
                         <SelectItem value="tool">Tool</SelectItem>
@@ -383,7 +449,14 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
                   </div>
                   <div className="space-y-2">
                     <FieldLabel label="Category" help={categoryHelp} />
-                    <Select value={category} onValueChange={setCategory}>
+                    <Select
+                      value={category}
+                      onValueChange={(v) => {
+                        userEditedCategorizationRef.current = true;
+                        setCategory(v);
+                        setCategorizationSource(null);
+                      }}
+                    >
                       <SelectTrigger><SelectValue placeholder="Choose..." /></SelectTrigger>
                       <SelectContent className="z-[240]">
                         {categories.map((c) => (
@@ -395,7 +468,14 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
                   {entity === 'tool' ? (
                     <div className="space-y-2">
                       <FieldLabel label="Specialty scale" help={FIELD_HELP.specialty} />
-                      <Select value={specialty} onValueChange={setSpecialty}>
+                      <Select
+                        value={specialty}
+                        onValueChange={(v) => {
+                          userEditedCategorizationRef.current = true;
+                          setSpecialty(v);
+                          setCategorizationSource(null);
+                        }}
+                      >
                         <SelectTrigger><SelectValue placeholder="Choose..." /></SelectTrigger>
                         <SelectContent className="z-[240]">
                           {SPECIALTY_OPTIONS.map((opt) => (
