@@ -7,6 +7,7 @@ import { cleanupSessionData } from '@/utils/sessionSecurity';
 import { useGuest } from './GuestContext';
 import { ensureDefaultHomeForUser } from '@/utils/ensureDefaultHome';
 import { TOOLIO_OAUTH_MESSAGE } from '@/components/ToolioPopupCallback';
+import { TOOLIO_OAUTH_WINDOW_NAME } from '@/utils/toolioOAuthPopup';
 
 interface AuthContextType {
   user: User | null;
@@ -342,9 +343,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const left = Math.round(window.screenX + Math.max(0, (window.outerWidth - width) / 2));
     const top = Math.round(window.screenY + Math.max(0, (window.outerHeight - height) / 2));
     // Named window without noopener so the popup can postMessage back via window.opener.
+    // The name survives Toolio/Google redirects so the return tab always closes instead of
+    // becoming a second Project Partner main window.
     const popup = window.open(
       data.url,
-      'toolio-oauth',
+      TOOLIO_OAUTH_WINDOW_NAME,
       `popup=yes,width=${width},height=${height},left=${left},top=${top}`
     );
     if (!popup) {

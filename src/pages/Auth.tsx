@@ -16,6 +16,7 @@ import { useMarketingCopy } from '@/hooks/useMarketingCopy';
 import { useGlobalPublicSettings } from '@/hooks/useGlobalPublicSettings';
 import { ProjectPartnerLogo } from '@/components/ProjectPartnerLogo';
 import { ToolioPopupCallback } from '@/components/ToolioPopupCallback';
+import { isToolioOAuthPopupWindow } from '@/utils/toolioOAuthPopup';
 import { toast } from 'sonner';
 
 const ONBOARDING_STORAGE_KEY = 'project_partner_onboarding';
@@ -42,9 +43,8 @@ async function saveOnboardingToProfile(
 }
 
 export default function Auth() {
-  const location = useLocation();
-  // OAuth popup return: keep the allowlisted /auth redirect, render only the closer UI.
-  if (new URLSearchParams(location.search).get('toolio_popup') === '1') {
+  // OAuth popup return: never render the full auth/app shell in the popup window.
+  if (isToolioOAuthPopupWindow()) {
     return <ToolioPopupCallback />;
   }
   return <AuthPage />;

@@ -24,11 +24,32 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as SonnerToaster } from "sonner";
 import { OutageBanner } from "@/components/OutageBanner";
 import { ToolioLinkPrompt } from "@/components/ToolioLinkPrompt";
+import { ToolioPopupCallback } from "@/components/ToolioPopupCallback";
+import { isToolioOAuthPopupWindow } from "@/utils/toolioOAuthPopup";
 
 const queryClient = new QueryClient();
 
+/**
+ * Toolio OAuth returns into this named popup. Whatever path Supabase lands on, never mount the
+ * main app shell here - complete the session, notify the opener, and close.
+ */
+const ToolioOAuthPopupShell: React.FC = () => <ToolioPopupCallback />;
+
 // Main application component with authentication and membership providers
 const App: React.FC = () => {
+  if (isToolioOAuthPopupWindow()) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <GuestProvider>
+          <AuthProvider>
+            <ToolioOAuthPopupShell />
+            <SonnerToaster richColors position="top-center" />
+          </AuthProvider>
+        </GuestProvider>
+      </QueryClientProvider>
+    );
+  }
+
   return (
     <QueryClientProvider client={queryClient}>
       <SecurityHeadersProvider>
