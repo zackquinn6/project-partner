@@ -102,7 +102,7 @@ const tileFaq: FAQItem[] = [
 export const marketingCopyByMode: Record<MarketingMode, MarketingCopy> = {
   general: {
     documentTitle: 'Project Partner - Workflow Management',
-    metaDescription: 'Professional workflow management with step-by-step processes',
+    metaDescription: 'DIY Workflows Made Reliable',
     hero: {
       headlineLine1: 'Project Management,',
       headlineLine2: 'Built for Home Improvement',
