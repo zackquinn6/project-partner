@@ -236,7 +236,7 @@ export const AdminView: React.FC = () => {
       st?.openRequests === true || new URLSearchParams(location.search).get('requests') === '1';
     if (!wantOpen) return;
     if (!isAdmin) {
-      toast.error('A Project Partner admin account is required to review Requests.');
+      toast.error('A Project Partner admin account is required to open Toolio Sync.');
       navigate('/', { replace: true, state: { view: 'admin' } });
       return;
     }
@@ -309,9 +309,9 @@ export const AdminView: React.FC = () => {
     {
       id: 'removal-requests',
       requireFullAdmin: true,
-      title: 'Requests',
+      title: 'Toolio Sync',
       description: 'New and removed categories, projects, tools, and materials shared with Toolio',
-      actionLabel: 'Open Requests',
+      actionLabel: 'Open Toolio Sync',
       icon: Trash2,
       onOpen: () => setRemovalRequestsOpen(true),
     },

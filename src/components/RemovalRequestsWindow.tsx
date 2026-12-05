@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -8,13 +8,21 @@ import { useAuth } from '@/contexts/AuthContext';
 import { TermProposalsSection } from '@/components/TermProposalsSection';
 import { toast } from 'sonner';
 
-export type SharedItemType = 'tool' | 'material' | 'project' | 'category';
+export type SharedItemType =
+  | 'tool'
+  | 'material'
+  | 'project'
+  | 'category'
+  | 'tool_variation'
+  | 'material_variation';
 
 export const SHARED_ITEM_TYPE_LABEL: Record<SharedItemType, string> = {
   tool: 'Tool',
   material: 'Material',
   project: 'Project',
   category: 'Category',
+  tool_variation: 'Tool variation',
+  material_variation: 'Material variation',
 };
 
 type RemovalRequest = {
@@ -46,6 +54,9 @@ export function RemovalRequestsWindow({ open, onOpenChange }: RemovalRequestsWin
   const [requests, setRequests] = useState<RemovalRequest[]>([]);
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [proposalCount, setProposalCount] = useState(0);
+  const [approvingAll, setApprovingAll] = useState(false);
+  const approveAllRef = useRef<(() => Promise<void>) | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -95,73 +106,99 @@ export function RemovalRequestsWindow({ open, onOpenChange }: RemovalRequestsWin
     void load();
   };
 
+  const handleApproveAll = async () => {
+    if (!approveAllRef.current) return;
+    setApprovingAll(true);
+    try {
+      await approveAllRef.current();
+    } finally {
+      setApprovingAll(false);
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex w-[95vw] flex-col md:max-h-[calc(100dvh-6rem)] md:max-w-6xl">
-        <DialogHeader>
-          <DialogTitle>Requests</DialogTitle>
-          <DialogDescription>
-            Shared categories, projects, tools, and materials change only when Project Partner and Toolio both approve.
-          </DialogDescription>
+      <DialogContent className="flex max-h-[min(95vh,calc(100dvh-2rem))] w-[95vw] flex-col overflow-hidden md:max-h-[calc(100dvh-6rem)] md:max-w-6xl">
+        <DialogHeader className="shrink-0 space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-1.5">
+              <DialogTitle>Toolio Sync</DialogTitle>
+              <DialogDescription>
+                Shared categories, projects, tools, and materials change only when Project Partner and Toolio both approve.
+              </DialogDescription>
+            </div>
+            <Button
+              className="shrink-0 self-start"
+              disabled={approvingAll || proposalCount === 0}
+              onClick={() => void handleApproveAll()}
+            >
+              Approve all
+            </Button>
+          </div>
         </DialogHeader>
-        <TermProposalsSection />
-        <h3 className="text-sm font-semibold">Removal requests</h3>
-        <div className="min-h-0 flex-1 overflow-auto rounded-md border">
-          {loading ? (
-            <p className="p-6 text-center text-sm text-muted-foreground">Loading...</p>
-          ) : requests.length === 0 ? (
-            <p className="p-6 text-center text-sm text-muted-foreground">No removal requests.</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Item</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Asked by</TableHead>
-                  <TableHead>Reason</TableHead>
-                  <TableHead>Replace with</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {requests.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell className="font-medium">{r.item_name}</TableCell>
-                    <TableCell className="text-xs">{SHARED_ITEM_TYPE_LABEL[r.vocab_keys.entity]}</TableCell>
-                    <TableCell className="text-xs">
-                      {APP_LABEL[r.requested_by_app]}
-                      <div className="text-muted-foreground">{r.requested_by_email}</div>
-                    </TableCell>
-                    <TableCell className="max-w-xs text-xs">{r.reason ?? '-'}</TableCell>
-                    <TableCell className="text-xs">{r.replacement_name ?? '-'}</TableCell>
-                    <TableCell>
-                      <Badge variant={r.status === 'open' ? 'default' : 'secondary'}>{r.status}</Badge>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {r.status === 'open' && r.requested_by_app === 'toolio' ? (
-                        <div className="flex justify-end gap-2">
-                          <Button size="sm" variant="outline" disabled={busyId === r.id} onClick={() => act(r, 'reject')}>
-                            Keep
-                          </Button>
-                          <Button size="sm" variant="destructive" disabled={busyId === r.id} onClick={() => act(r, 'approve')}>
-                            Remove
-                          </Button>
-                        </div>
-                      ) : r.status === 'open' ? (
-                        <div className="flex items-center justify-end gap-2">
-                          <span className="text-xs text-muted-foreground">Waiting for Toolio</span>
-                          <Button size="sm" variant="outline" disabled={busyId === r.id} onClick={() => act(r, 'cancel')}>
-                            Cancel
-                          </Button>
-                        </div>
-                      ) : null}
-                    </TableCell>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+          <TermProposalsSection
+            onOpenCountChange={setProposalCount}
+            approveAllRef={approveAllRef}
+          />
+          <h3 className="text-sm font-semibold">Removal requests</h3>
+          <div className="rounded-md border">
+            {loading ? (
+              <p className="p-6 text-center text-sm text-muted-foreground">Loading...</p>
+            ) : requests.length === 0 ? (
+              <p className="p-6 text-center text-sm text-muted-foreground">No removal requests.</p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Item</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Asked by</TableHead>
+                    <TableHead>Reason</TableHead>
+                    <TableHead>Replace with</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+                </TableHeader>
+                <TableBody>
+                  {requests.map((r) => (
+                    <TableRow key={r.id}>
+                      <TableCell className="font-medium">{r.item_name}</TableCell>
+                      <TableCell className="text-xs">{SHARED_ITEM_TYPE_LABEL[r.vocab_keys.entity]}</TableCell>
+                      <TableCell className="text-xs">
+                        {APP_LABEL[r.requested_by_app]}
+                        <div className="text-muted-foreground">{r.requested_by_email}</div>
+                      </TableCell>
+                      <TableCell className="max-w-xs text-xs">{r.reason ?? '-'}</TableCell>
+                      <TableCell className="text-xs">{r.replacement_name ?? '-'}</TableCell>
+                      <TableCell>
+                        <Badge variant={r.status === 'open' ? 'default' : 'secondary'}>{r.status}</Badge>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {r.status === 'open' && r.requested_by_app === 'toolio' ? (
+                          <div className="flex justify-end gap-2">
+                            <Button size="sm" variant="outline" disabled={busyId === r.id} onClick={() => act(r, 'reject')}>
+                              Keep
+                            </Button>
+                            <Button size="sm" variant="destructive" disabled={busyId === r.id} onClick={() => act(r, 'approve')}>
+                              Remove
+                            </Button>
+                          </div>
+                        ) : r.status === 'open' ? (
+                          <div className="flex items-center justify-end gap-2">
+                            <span className="text-xs text-muted-foreground">Waiting for Toolio</span>
+                            <Button size="sm" variant="outline" disabled={busyId === r.id} onClick={() => act(r, 'cancel')}>
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : null}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </div>
         </div>
       </DialogContent>
     </Dialog>

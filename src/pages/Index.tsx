@@ -611,7 +611,7 @@ const Index = () => {
       st?.openRequests === true || new URLSearchParams(location.search).get('requests') === '1';
     if (!openRequests) return;
     if (!showAdminPanel) {
-      toast.error('Access denied. Admin role required to open Requests.');
+      toast.error('Access denied. Admin role required to open Toolio Sync.');
       navigate('/', { replace: true, state: { view: 'home' } });
       return;
     }
