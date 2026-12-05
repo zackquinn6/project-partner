@@ -340,7 +340,8 @@ export function LibraryItemForm({
           .insert({
             ...dataToSave,
             created_by: user.id
-          });
+            // name_key / public_key are filled by a database trigger
+          } as never);
         
         if (error) {
           console.error(`❌ Error creating ${type}:`, error);

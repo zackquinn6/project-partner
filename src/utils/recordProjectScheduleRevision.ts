@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import type { Json } from '@/integrations/supabase/types';
 import type { ProjectRun } from '@/interfaces/ProjectRun';
 import { finishDateFromScheduleEventsBlob } from '@/utils/estimatedFinishDate';
 import { appendSinglePlanningChangeEvent } from '@/utils/planningChangeTracking';
@@ -58,7 +59,7 @@ export async function recordProjectScheduleRevision(params: {
       project_run_id: params.projectRunId,
       source: params.source,
       finish_at: finishAt.toISOString(),
-      schedule_events: params.scheduleEvents as Record<string, unknown>,
+      schedule_events: params.scheduleEvents as unknown as Json,
     });
 
   if (insertError) {

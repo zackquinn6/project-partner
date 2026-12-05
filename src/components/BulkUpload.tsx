@@ -117,7 +117,8 @@ Sandpaper,Fine grit sandpaper,Pack of 10 sheets`;
           name: item.name,
           description: item.description || null,
           ...(type === 'materials' && { unit: item.unit || null })
-        })));
+          // name_key / public_key are filled by a database trigger
+        })) as never);
 
       if (error) throw error;
 
