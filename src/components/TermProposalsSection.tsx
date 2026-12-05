@@ -11,7 +11,7 @@ import { TOOLS_LIBRARY_CATEGORIES } from '@/utils/toolCatalogCategory';
 import { SHARED_ITEM_TYPE_LABEL } from '@/components/RemovalRequestsWindow';
 import { toast } from 'sonner';
 
-const TOOLIO_APP_ORIGIN = 'https://app.toolio.us';
+const TOOLIO_RENTALS_ORIGIN = 'https://rent.toolio.us';
 
 const FIELD_HELP = {
   type: 'Tools are reusable equipment; materials are consumables. Wrong type puts the item in the wrong library and step lists.',
@@ -45,13 +45,13 @@ function needsReviewFields(proposal: Proposal): boolean {
   return proposal.toolio_item_kind === 'inventory_core';
 }
 
-function toolioCatalogUrl(proposal: Proposal): string | null {
+function toolioRentalUrl(proposal: Proposal): string | null {
   if (!proposal.proposed_key) return null;
-  if (proposal.toolio_item_kind === 'project') {
-    return `${TOOLIO_APP_ORIGIN}/projects/${encodeURIComponent(proposal.proposed_key)}`;
-  }
   if (proposal.toolio_item_kind === 'inventory_core' || proposal.toolio_item_kind === 'inventory_variant') {
-    return `${TOOLIO_APP_ORIGIN}/catalog/products/${encodeURIComponent(proposal.proposed_key)}`;
+    return `${TOOLIO_RENTALS_ORIGIN}/rentals/${encodeURIComponent(proposal.proposed_key)}`;
+  }
+  if (proposal.toolio_item_kind === 'project') {
+    return `${TOOLIO_RENTALS_ORIGIN}/projects/${encodeURIComponent(proposal.proposed_key)}`;
   }
   return null;
 }
@@ -345,14 +345,14 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
                   Toolio added this {kindLabel} and found no shared item with the same name
                   {active?.proposed_parent_key ? ` under ${active.proposed_parent_key}` : ''}.
                 </DialogDescription>
-                {active && toolioCatalogUrl(active) ? (
+                {active && toolioRentalUrl(active) ? (
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     className="shrink-0"
                     onClick={() => {
-                      const url = toolioCatalogUrl(active);
+                      const url = toolioRentalUrl(active);
                       if (url) openToolioProductPopup(url);
                     }}
                   >
