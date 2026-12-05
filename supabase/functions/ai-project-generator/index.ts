@@ -85,6 +85,11 @@ serve(async (req) => {
     const OPENAI_API_KEY = getRequiredSecret('OPENAI_API_KEY');
     
     const request: ProjectGenerationRequest = await req.json();
+    request.category = (Array.isArray(request.category) ? request.category : [])
+      .map((c) => String(c).replace(/[^a-zA-Z0-9 &\-/]/g, '').trim().slice(0, 40))
+      .filter(Boolean)
+      .slice(0, 5);
+    if (request.category.length === 0) request.category = ['general'];
     
     console.log('Generating project for authenticated user');
 

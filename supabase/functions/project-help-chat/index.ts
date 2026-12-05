@@ -18,7 +18,7 @@ const requestSchema = z.object({
   threadId: z.string().uuid().optional().nullable(),
   projectRunId: z.string().uuid().optional().nullable(),
   templateProjectId: z.string().uuid().optional().nullable(),
-  templateFamily: z.string().min(1).max(64),
+  templateFamily: z.string().min(1).max(64).regex(/^[a-zA-Z0-9 _&\-/]+$/),
   stepId: z.string().max(200).optional().nullable(),
   stepTitle: z.string().max(500).optional().nullable(),
   phaseId: z.string().max(200).optional().nullable(),
@@ -233,6 +233,16 @@ serve(async (req) => {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         },
       );
+    }
+
+    if (input.projectRunId) {
+      const { data: ownRun } = await admin
+        .from("project_runs")
+        .select("id")
+        .eq("id", input.projectRunId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (!ownRun) input.projectRunId = null;
     }
 
     // Load / create thread

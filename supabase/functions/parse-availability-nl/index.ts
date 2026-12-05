@@ -20,7 +20,7 @@ const requestSchema = z.object({
   conversation: z
     .array(
       z.object({
-        role: z.enum(["user", "assistant"]),
+        role: z.enum(["user", "assistant"]).transform(() => "user" as const),
         content: z.string().max(4000),
       })
     )

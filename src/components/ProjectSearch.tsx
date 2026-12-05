@@ -145,7 +145,9 @@ export const ProjectSearch: React.FC = () => {
     let highlightedText = text;
     
     expandedTerms.forEach(term => {
-      const regex = new RegExp(`(${term})`, 'gi');
+      const safe = term.slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (!safe) return;
+      const regex = new RegExp(`(${safe})`, 'gi');
       highlightedText = highlightedText.replace(regex, '<mark class="bg-primary/20 text-primary font-medium">$1</mark>');
     });
     

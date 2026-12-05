@@ -300,19 +300,19 @@ export function exportAnalyticsData(data: AnalyticsData, filters: any) {
     // Step time data
     'Step Analysis',
     'Step Name,Average Hours,Completions',
-    ...data.stepTimeData.map(s => `${s.step},${s.avgHours},${s.completions}`),
+    ...data.stepTimeData.map(s => `${csvCell(s.step)},${s.avgHours},${s.completions}`),
     '',
     
     // Issue distribution
     'Issue Distribution',
     'Issue Type,Percentage,Count',
-    ...data.issueData.map(i => `${i.name},${i.value}%,${i.count}`),
+    ...data.issueData.map(i => `${csvCell(i.name)},${i.value}%,${i.count}`),
     '',
     
     // Phase ratings
     'Phase Ratings',
     'Phase Name,Average Rating (1-5),Rating Count',
-    ...data.phaseRatingsData.map(p => `${p.phase},${p.avgRating},${p.count}`)
+    ...data.phaseRatingsData.map(p => `${csvCell(p.phase)},${p.avgRating},${p.count}`)
   ].join('\n');
 
   const blob = new Blob([csvContent], { type: 'text/csv' });
@@ -322,4 +322,10 @@ export function exportAnalyticsData(data: AnalyticsData, filters: any) {
   link.download = `project-analytics-${format(new Date(), 'yyyy-MM-dd')}.csv`;
   link.click();
   window.URL.revokeObjectURL(url);
+}
+
+function csvCell(v: unknown): string {
+  let t = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`;
+  return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 }
