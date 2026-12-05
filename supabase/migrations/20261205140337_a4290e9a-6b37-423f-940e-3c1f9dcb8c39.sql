@@ -1,0 +1,1 @@
+GRANT EXECUTE ON FUNCTION public.cleanup_old_sessions() TO authenticated;
