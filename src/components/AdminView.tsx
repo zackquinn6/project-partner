@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useUserRole } from '@/hooks/useUserRole';
 import { useProjectOwner } from '@/hooks/useProjectOwner';
 import { UnifiedProjectManagement } from '@/components/UnifiedProjectManagement';
@@ -27,8 +27,10 @@ import {
   GraduationCap,
   Loader2,
   Trash2,
+  ShieldCheck,
   type LucideIcon,
 } from 'lucide-react';
+import { GuaranteeClaimsAdminWindow } from '@/components/GuaranteeClaimsAdminWindow';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { StructureManager } from './StructureManager';
@@ -193,6 +195,7 @@ export const AdminView: React.FC = () => {
   const { isAdmin, loading: roleLoading } = useUserRole();
   const { hasProjectOwnerRole, loading: ownerLoading } = useProjectOwner();
   const navigate = useNavigate();
+  const location = useLocation();
   const isProjectOwnerOnly = hasProjectOwnerRole && !isAdmin;
   const canAccessAdmin = isAdmin || hasProjectOwnerRole;
   const accessLoading = roleLoading || ownerLoading;
@@ -211,6 +214,7 @@ export const AdminView: React.FC = () => {
   const [actionCenterOpen, setActionCenterOpen] = useState(false);
   const [appManagerOpen, setAppManagerOpen] = useState(false);
   const [projectSkillAssessmentsOpen, setProjectSkillAssessmentsOpen] = useState(false);
+  const [guaranteeClaimsOpen, setGuaranteeClaimsOpen] = useState(false);
   const [currentView, setCurrentView] = useState<'admin' | 'process-map'>('admin');
 
   useEffect(() => {
@@ -226,6 +230,22 @@ export const AdminView: React.FC = () => {
       navigate('/', { replace: true, state: { view: 'home' } });
     }
   }, [accessLoading, canAccessAdmin, navigate]);
+
+  // Deep-link from Toolio Waiting → Approve in Project Partner (full admin only; Requests tile is full-admin).
+  useEffect(() => {
+    if (accessLoading) return;
+    const st = location.state as { openRequests?: boolean; view?: string } | null;
+    const wantOpen =
+      st?.openRequests === true || new URLSearchParams(location.search).get('requests') === '1';
+    if (!wantOpen) return;
+    if (!isAdmin) {
+      toast.error('A Project Partner admin account is required to review Requests.');
+      navigate('/', { replace: true, state: { view: 'admin' } });
+      return;
+    }
+    setRemovalRequestsOpen(true);
+    navigate('/', { replace: true, state: { view: 'admin' } });
+  }, [accessLoading, isAdmin, location.search, location.state, navigate]);
 
   if (accessLoading) {
     return (
@@ -333,6 +353,15 @@ export const AdminView: React.FC = () => {
       actionLabel: 'Open',
       icon: GraduationCap,
       onOpen: () => setProjectSkillAssessmentsOpen(true),
+    },
+    {
+      id: 'guarantee-claims',
+      requireFullAdmin: true,
+      title: 'Guarantee Claims',
+      description: 'Decide success guarantee refund and credit requests against the run evidence record',
+      actionLabel: 'Open Claims',
+      icon: ShieldCheck,
+      onOpen: () => setGuaranteeClaimsOpen(true),
     },
   ];
 
@@ -470,6 +499,7 @@ export const AdminView: React.FC = () => {
         <ProjectAnalyticsWindow open={analyticsOpen} onOpenChange={setAnalyticsOpen} />
         
         <UsersSecurityWindow open={usersSecurityOpen} onOpenChange={setUsersSecurityOpen} />
+        <GuaranteeClaimsAdminWindow open={guaranteeClaimsOpen} onOpenChange={setGuaranteeClaimsOpen} />
         
         <ToolsMaterialsWindow open={toolsMaterialsOpen} onOpenChange={setToolsMaterialsOpen} />
         <RemovalRequestsWindow open={removalRequestsOpen} onOpenChange={setRemovalRequestsOpen} />

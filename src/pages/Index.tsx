@@ -60,6 +60,7 @@ type IndexLocationState = {
   view?: string;
   mobileView?: string;
   projectRunId?: string;
+  openRequests?: boolean;
 };
 
 function initialCurrentViewFromLocation(state: unknown): 'home' | 'admin' | 'user' | 'editWorkflow' {
@@ -602,6 +603,20 @@ const Index = () => {
       navigate('/', { replace: true, state: { view: 'home' } });
     }
   }, [currentView, showAdminPanel, navigate]);
+
+  // Toolio "Approve in Project Partner" → /auth?return=admin-requests or /?requests=1
+  useEffect(() => {
+    const st = location.state as IndexLocationState | undefined;
+    const openRequests =
+      st?.openRequests === true || new URLSearchParams(location.search).get('requests') === '1';
+    if (!openRequests) return;
+    if (!showAdminPanel) {
+      toast.error('Access denied. Admin role required to open Requests.');
+      navigate('/', { replace: true, state: { view: 'home' } });
+      return;
+    }
+    setCurrentView('admin');
+  }, [location.state, location.search, showAdminPanel, navigate]);
 
   useEffect(() => {
     const onMobileAdmin = () => {

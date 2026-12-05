@@ -176,6 +176,10 @@ function AuthPage() {
     const viaToolio = ((user.app_metadata?.providers ?? []) as string[]).includes('custom:toolio');
     flushPendingOnboarding(user.email ?? '', user.id, viaToolio).then(() => {
       const returnPath = searchParams.get('return');
+      if (returnPath === 'admin-requests') {
+        navigate('/?requests=1', { replace: true, state: { view: 'admin', openRequests: true } });
+        return;
+      }
       if (returnPath === 'projects') {
         if (projectCatalogEnabled) {
           navigate('/projects');
