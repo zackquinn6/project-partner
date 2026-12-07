@@ -1750,6 +1750,60 @@ export type Database = {
         }
         Relationships: []
       }
+      learning_proposals: {
+        Row: {
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          id: string
+          payload: NonNullable<Json>
+          proposal_kind: string
+          sample_size: number
+          sok_level: string
+          status: string
+          template_project_id: string
+          template_step_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          id?: string
+          payload?: NonNullable<Json>
+          proposal_kind: string
+          sample_size?: number
+          sok_level?: string
+          status?: string
+          template_project_id: string
+          template_step_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          decided_at?: string | null
+          decided_by?: string | null
+          id?: string
+          payload?: NonNullable<Json>
+          proposal_kind?: string
+          sample_size?: number
+          sok_level?: string
+          status?: string
+          template_project_id?: string
+          template_step_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tile_learning_proposals_template_project_id_fkey"
+            columns: ["template_project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       maintenance_completions: {
         Row: {
           completed_at: string | null
@@ -4514,6 +4568,55 @@ export type Database = {
         }
         Relationships: []
       }
+      schedule_estimate_snapshots: {
+        Row: {
+          created_at: string
+          estimates: NonNullable<Json>
+          id: string
+          project_run_id: string
+          schedule_tempo: string | null
+          source: string
+          template_project_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          estimates?: NonNullable<Json>
+          id?: string
+          project_run_id: string
+          schedule_tempo?: string | null
+          source: string
+          template_project_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          estimates?: NonNullable<Json>
+          id?: string
+          project_run_id?: string
+          schedule_tempo?: string | null
+          source?: string
+          template_project_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tile_schedule_estimate_snapshots_project_run_id_fkey"
+            columns: ["project_run_id"]
+            isOneToOne: false
+            referencedRelation: "project_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tile_schedule_estimate_snapshots_template_project_id_fkey"
+            columns: ["template_project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       security_events: {
         Row: {
           created_at: string
@@ -4625,6 +4728,124 @@ export type Database = {
         }
         Relationships: []
       }
+      step_duration_actuals: {
+        Row: {
+          actual_hours: number
+          created_at: string
+          id: string
+          normalized_hours: number
+          project_run_id: string
+          scale_value: number
+          template_project_id: string
+          template_step_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          actual_hours: number
+          created_at?: string
+          id?: string
+          normalized_hours: number
+          project_run_id: string
+          scale_value?: number
+          template_project_id: string
+          template_step_id: string
+          user_id: string
+        }
+        Update: {
+          actual_hours?: number
+          created_at?: string
+          id?: string
+          normalized_hours?: number
+          project_run_id?: string
+          scale_value?: number
+          template_project_id?: string
+          template_step_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tile_step_duration_actuals_project_run_id_fkey"
+            columns: ["project_run_id"]
+            isOneToOne: false
+            referencedRelation: "project_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tile_step_duration_actuals_template_project_id_fkey"
+            columns: ["template_project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      step_duration_stats: {
+        Row: {
+          completion_count: number
+          p20_hours: number | null
+          p50_hours: number | null
+          p80_hours: number | null
+          p90_hours: number | null
+          proposed_high: number | null
+          proposed_low: number | null
+          proposed_medium: number | null
+          rework_count: number
+          sample_size: number
+          sok_level: string
+          sok_weight: number
+          stuck_count: number
+          template_project_id: string
+          template_step_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          completion_count?: number
+          p20_hours?: number | null
+          p50_hours?: number | null
+          p80_hours?: number | null
+          p90_hours?: number | null
+          proposed_high?: number | null
+          proposed_low?: number | null
+          proposed_medium?: number | null
+          rework_count?: number
+          sample_size?: number
+          sok_level?: string
+          sok_weight?: number
+          stuck_count?: number
+          template_project_id: string
+          template_step_id: string
+          updated_at?: string
+        }
+        Update: {
+          completion_count?: number
+          p20_hours?: number | null
+          p50_hours?: number | null
+          p80_hours?: number | null
+          p90_hours?: number | null
+          proposed_high?: number | null
+          proposed_low?: number | null
+          proposed_medium?: number | null
+          rework_count?: number
+          sample_size?: number
+          sok_level?: string
+          sok_weight?: number
+          stuck_count?: number
+          template_project_id?: string
+          template_step_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tile_step_duration_stats_template_project_id_fkey"
+            columns: ["template_project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       step_instructions: {
         Row: {
           content: NonNullable<Json>
@@ -4701,177 +4922,6 @@ export type Database = {
           stripe_subscription_id?: string
           updated_at?: string
           user_id?: string
-        }
-        Relationships: []
-      }
-      learning_proposals: {
-        Row: {
-          created_at: string
-          decided_at: string | null
-          decided_by: string | null
-          id: string
-          payload: Json
-          proposal_kind: string
-          sample_size: number
-          sok_level: string
-          status: string
-          template_project_id: string
-          template_step_id: string
-          updated_at: string
-        }
-        Insert: {
-          created_at?: string
-          decided_at?: string | null
-          decided_by?: string | null
-          id?: string
-          payload?: Json
-          proposal_kind: string
-          sample_size?: number
-          sok_level?: string
-          status?: string
-          template_project_id: string
-          template_step_id: string
-          updated_at?: string
-        }
-        Update: {
-          created_at?: string
-          decided_at?: string | null
-          decided_by?: string | null
-          id?: string
-          payload?: Json
-          proposal_kind?: string
-          sample_size?: number
-          sok_level?: string
-          status?: string
-          template_project_id?: string
-          template_step_id?: string
-          updated_at?: string
-        }
-        Relationships: []
-      }
-      schedule_estimate_snapshots: {
-        Row: {
-          created_at: string
-          estimates: Json
-          id: string
-          project_run_id: string
-          schedule_tempo: string | null
-          source: string
-          template_project_id: string
-          user_id: string
-        }
-        Insert: {
-          created_at?: string
-          estimates?: Json
-          id?: string
-          project_run_id: string
-          schedule_tempo?: string | null
-          source: string
-          template_project_id: string
-          user_id: string
-        }
-        Update: {
-          created_at?: string
-          estimates?: Json
-          id?: string
-          project_run_id?: string
-          schedule_tempo?: string | null
-          source?: string
-          template_project_id?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
-      step_duration_actuals: {
-        Row: {
-          actual_hours: number
-          created_at: string
-          id: string
-          normalized_hours: number
-          project_run_id: string
-          scale_value: number
-          template_project_id: string
-          template_step_id: string
-          user_id: string
-        }
-        Insert: {
-          actual_hours: number
-          created_at?: string
-          id?: string
-          normalized_hours: number
-          project_run_id: string
-          scale_value?: number
-          template_project_id: string
-          template_step_id: string
-          user_id: string
-        }
-        Update: {
-          actual_hours?: number
-          created_at?: string
-          id?: string
-          normalized_hours?: number
-          project_run_id?: string
-          scale_value?: number
-          template_project_id?: string
-          template_step_id?: string
-          user_id?: string
-        }
-        Relationships: []
-      }
-      step_duration_stats: {
-        Row: {
-          completion_count: number
-          p20_hours: number | null
-          p50_hours: number | null
-          p80_hours: number | null
-          p90_hours: number | null
-          proposed_high: number | null
-          proposed_low: number | null
-          proposed_medium: number | null
-          rework_count: number
-          sample_size: number
-          sok_level: string
-          sok_weight: number
-          stuck_count: number
-          template_project_id: string
-          template_step_id: string
-          updated_at: string
-        }
-        Insert: {
-          completion_count?: number
-          p20_hours?: number | null
-          p50_hours?: number | null
-          p80_hours?: number | null
-          p90_hours?: number | null
-          proposed_high?: number | null
-          proposed_low?: number | null
-          proposed_medium?: number | null
-          rework_count?: number
-          sample_size?: number
-          sok_level?: string
-          sok_weight?: number
-          stuck_count?: number
-          template_project_id: string
-          template_step_id: string
-          updated_at?: string
-        }
-        Update: {
-          completion_count?: number
-          p20_hours?: number | null
-          p50_hours?: number | null
-          p80_hours?: number | null
-          p90_hours?: number | null
-          proposed_high?: number | null
-          proposed_low?: number | null
-          proposed_medium?: number | null
-          rework_count?: number
-          sample_size?: number
-          sok_level?: string
-          sok_weight?: number
-          stuck_count?: number
-          template_project_id?: string
-          template_step_id?: string
-          updated_at?: string
         }
         Relationships: []
       }
