@@ -32,7 +32,17 @@ interface ProjectContextType {
   refreshProjectRunFromTemplate: (runId: string) => Promise<void>;
 }
 
-const ProjectContext = createContext<ProjectContextType | undefined>(undefined);
+// Reuse one context instance across hot reloads so consumers and the mounted
+// provider never see different context identities.
+const projectContextStore = globalThis as typeof globalThis & {
+  __projectPartnerProjectContext?: React.Context<ProjectContextType | undefined>;
+};
+
+const ProjectContext =
+  projectContextStore.__projectPartnerProjectContext ??
+  createContext<ProjectContextType | undefined>(undefined);
+
+projectContextStore.__projectPartnerProjectContext = ProjectContext;
 
 export const useProject = () => {
   const context = useContext(ProjectContext);
