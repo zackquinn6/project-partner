@@ -56,6 +56,28 @@ type Proposal = {
 
 type TermOption = { public_key: string; name: string };
 
+async function resolveParentNamesByKey(parentKeys: string[]): Promise<Record<string, string>> {
+  const unique = [...new Set(parentKeys.filter(Boolean))];
+  if (unique.length === 0) return {};
+  const [tools, materials] = await Promise.all([
+    (supabase.from('tools' as any) as any).select('public_key, name').in('public_key', unique),
+    (supabase.from('materials' as any) as any).select('public_key, name').in('public_key', unique),
+  ]);
+  if (tools.error) throw tools.error;
+  if (materials.error) throw materials.error;
+  const map: Record<string, string> = {};
+  for (const row of [...(tools.data ?? []), ...(materials.data ?? [])] as TermOption[]) {
+    if (row.public_key && row.name) map[row.public_key] = row.name;
+  }
+  return map;
+}
+
+function proposalDisplayName(proposal: Proposal, parentNames: Record<string, string>): string {
+  if (!proposal.proposed_parent_key) return proposal.proposed_name;
+  const parentName = parentNames[proposal.proposed_parent_key] ?? proposal.proposed_parent_key;
+  return `${parentName} | ${proposal.proposed_name}`;
+}
+
 function applyCategorizationToForm(
   categorization: VocabProposalCategorization,
   setEntity: (v: 'tool' | 'material') => void,
@@ -177,15 +199,21 @@ async function loadExistingTerms(proposal: Proposal): Promise<TermOption[]> {
 interface TermProposalsSectionProps {
   onOpenCountChange?: (count: number) => void;
   approveAllRef?: MutableRefObject<(() => Promise<void>) | null>;
+  reloadRef?: MutableRefObject<(() => Promise<void>) | null>;
 }
 
 /**
  * Items Toolio adds that match no shared item by name. Each one is added as a new item or pointed to
  * an existing item; Toolio links its product or project either way.
  */
-export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermProposalsSectionProps) {
+export function TermProposalsSection({
+  onOpenCountChange,
+  approveAllRef,
+  reloadRef,
+}: TermProposalsSectionProps) {
   const { user } = useAuth();
   const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [parentNames, setParentNames] = useState<Record<string, string>>({});
   const [active, setActive] = useState<Proposal | null>(null);
   const [mode, setMode] = useState<'approve' | 'map'>('approve');
   const [entity, setEntity] = useState<'tool' | 'material'>('tool');
@@ -210,6 +238,16 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
       return;
     }
     const rows = (data ?? []) as Proposal[];
+    try {
+      setParentNames(
+        await resolveParentNamesByKey(rows.map((r) => r.proposed_parent_key).filter(Boolean) as string[]),
+      );
+    } catch (parentError) {
+      toast.error(
+        `Could not load parent names: ${parentError instanceof Error ? parentError.message : String(parentError)}`,
+      );
+      setParentNames({});
+    }
     setProposals(rows);
     onOpenCountChange?.(rows.length);
   }, [onOpenCountChange]);
@@ -217,6 +255,14 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!reloadRef) return;
+    reloadRef.current = load;
+    return () => {
+      reloadRef.current = null;
+    };
+  }, [load, reloadRef]);
 
   const open = async (proposal: Proposal) => {
     const seq = ++openSeqRef.current;
@@ -361,10 +407,9 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
           {proposals.map((p) => (
             <li key={p.id} className="flex items-center justify-between gap-3 p-3">
               <div className="min-w-0">
-                <div className="font-medium">{p.proposed_name}</div>
+                <div className="font-medium">{proposalDisplayName(p, parentNames)}</div>
                 <div className="text-xs text-muted-foreground">
                   {SHARED_ITEM_TYPE_LABEL[p.entity] ?? p.entity}
-                  {p.proposed_parent_key ? ` · parent ${p.proposed_parent_key}` : ''}
                   {' · '}
                   {p.requested_by}
                 </div>
@@ -386,14 +431,15 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
         <DialogContent className="z-[230] sm:max-w-lg" overlayClassName="z-[220] md:top-16">
           <TooltipProvider delayDuration={150}>
             <DialogHeader>
-              <DialogTitle>{active?.proposed_name}</DialogTitle>
+              <DialogTitle>
+                {active ? proposalDisplayName(active, parentNames) : null}
+              </DialogTitle>
               {active?.description ? (
                 <p className="text-sm text-muted-foreground">{active.description}</p>
               ) : null}
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <DialogDescription className="flex-1">
-                  Toolio added this {kindLabel} and found no shared item with the same name
-                  {active?.proposed_parent_key ? ` under ${active.proposed_parent_key}` : ''}.
+                  Toolio added this {kindLabel} and found no shared item with the same name.
                 </DialogDescription>
                 {active && toolioProposalUrl(active) ? (
                   <Button
@@ -495,9 +541,9 @@ export function TermProposalsSection({ onOpenCountChange, approveAllRef }: TermP
                   ) : null}
                 </>
               ) : null}
-              {mode === 'approve' && isVariant ? (
+              {mode === 'approve' && isVariant && active?.proposed_parent_key ? (
                 <p className="text-sm text-muted-foreground">
-                  Creates a variation under parent key {active?.proposed_parent_key}.
+                  Creates a variation under {parentNames[active.proposed_parent_key] ?? active.proposed_parent_key}.
                 </p>
               ) : null}
               {mode === 'map' ? (

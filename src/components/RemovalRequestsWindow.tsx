@@ -29,7 +29,7 @@ type RemovalRequest = {
   id: string;
   public_key: string;
   item_name: string;
-  vocab_keys: { entity: SharedItemType };
+  vocab_keys: { entity: SharedItemType; parent_public_key: string | null };
   requested_by_app: 'pp' | 'toolio';
   requested_by_email: string;
   reason: string | null;
@@ -43,6 +43,29 @@ type RemovalRequest = {
 
 const APP_LABEL = { pp: 'Project Partner', toolio: 'Toolio' } as const;
 
+async function resolveParentNamesByKey(parentKeys: string[]): Promise<Record<string, string>> {
+  const unique = [...new Set(parentKeys.filter(Boolean))];
+  if (unique.length === 0) return {};
+  const [tools, materials] = await Promise.all([
+    (supabase.from('tools' as any) as any).select('public_key, name').in('public_key', unique),
+    (supabase.from('materials' as any) as any).select('public_key, name').in('public_key', unique),
+  ]);
+  if (tools.error) throw tools.error;
+  if (materials.error) throw materials.error;
+  const map: Record<string, string> = {};
+  for (const row of [...(tools.data ?? []), ...(materials.data ?? [])] as { public_key: string; name: string }[]) {
+    if (row.public_key && row.name) map[row.public_key] = row.name;
+  }
+  return map;
+}
+
+function removalItemLabel(request: RemovalRequest, parentNames: Record<string, string>): string {
+  const parentKey = request.vocab_keys?.parent_public_key;
+  if (!parentKey) return request.item_name;
+  const parentName = parentNames[parentKey] ?? parentKey;
+  return `${parentName} | ${request.item_name}`;
+}
+
 interface RemovalRequestsWindowProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -52,16 +75,19 @@ interface RemovalRequestsWindowProps {
 export function RemovalRequestsWindow({ open, onOpenChange }: RemovalRequestsWindowProps) {
   const { user } = useAuth();
   const [requests, setRequests] = useState<RemovalRequest[]>([]);
+  const [parentNames, setParentNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [proposalCount, setProposalCount] = useState(0);
   const [approvingAll, setApprovingAll] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const approveAllRef = useRef<(() => Promise<void>) | null>(null);
+  const proposalsReloadRef = useRef<(() => Promise<void>) | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     const { data, error } = await (supabase.from('vocab_removal_requests' as any) as any)
-      .select('*, vocab_keys!vocab_removal_requests_public_key_fkey(entity)')
+      .select('*, vocab_keys!vocab_removal_requests_public_key_fkey(entity, parent_public_key)')
       .order('created_at', { ascending: false });
     setLoading(false);
     if (error) {
@@ -69,6 +95,20 @@ export function RemovalRequestsWindow({ open, onOpenChange }: RemovalRequestsWin
       return;
     }
     const rows = (data ?? []) as RemovalRequest[];
+    try {
+      setParentNames(
+        await resolveParentNamesByKey(
+          rows
+            .map((r) => r.vocab_keys?.parent_public_key)
+            .filter((key): key is string => typeof key === 'string' && key.length > 0),
+        ),
+      );
+    } catch (parentError) {
+      toast.error(
+        `Could not load parent names: ${parentError instanceof Error ? parentError.message : String(parentError)}`,
+      );
+      setParentNames({});
+    }
     setRequests([...rows.filter((r) => r.status === 'open'), ...rows.filter((r) => r.status !== 'open')]);
   }, []);
 
@@ -81,6 +121,7 @@ export function RemovalRequestsWindow({ open, onOpenChange }: RemovalRequestsWin
       toast.error('Sign in again to act on removal requests');
       return;
     }
+    const label = removalItemLabel(request, parentNames);
     setBusyId(request.id);
     const { error } =
       action === 'cancel'
@@ -98,9 +139,9 @@ export function RemovalRequestsWindow({ open, onOpenChange }: RemovalRequestsWin
     }
     toast.success(
       action === 'approve'
-        ? `"${request.item_name}" removed`
+        ? `"${label}" removed`
         : action === 'reject'
-          ? `Kept "${request.item_name}"`
+          ? `Kept "${label}"`
           : 'Request cancelled',
     );
     void load();
@@ -116,6 +157,28 @@ export function RemovalRequestsWindow({ open, onOpenChange }: RemovalRequestsWin
     }
   };
 
+  const handleSyncNow = async () => {
+    setSyncing(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('toolio-account', {
+        body: { action: 'admin_sync' },
+      });
+      if (error) throw error;
+      if (data?.error) throw new Error(typeof data.error === 'string' ? data.error : 'Sync failed');
+      const applied = typeof data?.applied === 'number' ? data.applied : null;
+      toast.success(
+        applied == null
+          ? 'Synced with Toolio'
+          : `Synced: ${applied} change${applied === 1 ? '' : 's'} applied`,
+      );
+      await Promise.all([load(), proposalsReloadRef.current?.() ?? Promise.resolve()]);
+    } catch (syncError) {
+      toast.error(syncError instanceof Error ? syncError.message : 'Could not sync with Toolio');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[min(95vh,calc(100dvh-2rem))] w-[95vw] flex-col overflow-hidden md:max-h-[calc(100dvh-6rem)] md:max-w-6xl">
@@ -127,19 +190,27 @@ export function RemovalRequestsWindow({ open, onOpenChange }: RemovalRequestsWin
                 Shared categories, projects, tools, and materials change only when Project Partner and Toolio both approve.
               </DialogDescription>
             </div>
-            <Button
-              className="shrink-0 self-start"
-              disabled={approvingAll || proposalCount === 0}
-              onClick={() => void handleApproveAll()}
-            >
-              Approve all
-            </Button>
+            <div className="flex shrink-0 flex-wrap gap-2 self-start">
+              <Button
+                variant="outline"
+                disabled={syncing || approvingAll}
+                onClick={() => void handleSyncNow()}
+              >
+                Sync Now
+              </Button>
+              {proposalCount > 0 ? (
+                <Button disabled={approvingAll || syncing} onClick={() => void handleApproveAll()}>
+                  Approve all
+                </Button>
+              ) : null}
+            </div>
           </div>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
           <TermProposalsSection
             onOpenCountChange={setProposalCount}
             approveAllRef={approveAllRef}
+            reloadRef={proposalsReloadRef}
           />
           <h3 className="text-sm font-semibold">Removal requests</h3>
           <div className="rounded-md border">
@@ -163,7 +234,7 @@ export function RemovalRequestsWindow({ open, onOpenChange }: RemovalRequestsWin
                 <TableBody>
                   {requests.map((r) => (
                     <TableRow key={r.id}>
-                      <TableCell className="font-medium">{r.item_name}</TableCell>
+                      <TableCell className="font-medium">{removalItemLabel(r, parentNames)}</TableCell>
                       <TableCell className="text-xs">{SHARED_ITEM_TYPE_LABEL[r.vocab_keys.entity]}</TableCell>
                       <TableCell className="text-xs">
                         {APP_LABEL[r.requested_by_app]}
