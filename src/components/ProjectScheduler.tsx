@@ -48,13 +48,13 @@ import { collectMemberBlackoutDates, toEngineWorker } from '@/utils/buildWorkerA
 import { usHolidaysInRange } from '@/utils/usHolidays';
 import { PlanningToolWindowHeaderActions } from '@/components/PlanningWizardSteps/PlanningToolWindowHeaderActions';
 import { PlanningToolContextBanner } from '@/components/PlanningWizardSteps/PlanningToolContextBanner';
-import { isTileFlywheelEnabled } from '@/utils/tileFlywheelScope';
+import { isExecutionLearningEnabled } from '@/utils/executionLearningScope';
 import {
   blendStepDuration,
-  loadTileStepStats,
-  recordTileScheduleEstimateSnapshot,
+  loadStepDurationStats,
+  recordScheduleEstimateSnapshot,
   type StepEstimateSnapshot,
-} from '@/utils/tileDurationFlywheel';
+} from '@/utils/executionLearning';
 import type { EmpiricalDurationStats } from '@/utils/durationStatistics';
 import {
   PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME,
@@ -234,23 +234,23 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
 
   /** Tile flywheel empirical stats keyed by template step id (empty for non-Tile). */
   const [tileStepStats, setTileStepStats] = useState<Map<string, EmpiricalDurationStats>>(new Map());
-  const tileFlywheelOn = isTileFlywheelEnabled(projectRun, project);
+  const executionLearningOn = isExecutionLearningEnabled(projectRun, project);
 
   useEffect(() => {
-    if (!open || !tileFlywheelOn) {
+    if (!open || !executionLearningOn) {
       setTileStepStats(new Map());
       return;
     }
     const templateId = projectRun?.projectId || project?.id;
     if (!templateId) return;
     let cancelled = false;
-    void loadTileStepStats(templateId).then((map) => {
+    void loadStepDurationStats(templateId).then((map) => {
       if (!cancelled) setTileStepStats(map);
     });
     return () => {
       cancelled = true;
     };
-  }, [open, tileFlywheelOn, projectRun?.projectId, project?.id]);
+  }, [open, executionLearningOn, projectRun?.projectId, project?.id]);
 
   // Space priority state with sizing values
   const [spaces, setSpaces] = useState<Array<{ 
@@ -758,7 +758,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
               }
               
               const theoretical = { low: adjustedLow, medium: adjustedMed, high: adjustedHigh };
-              const flywheel = tileFlywheelOn
+              const flywheel = executionLearningOn
                 ? blendStepDuration(theoretical, tileStepStats, step.id, scheduleTempo)
                 : null;
               const selectedTimeEstimate = flywheel
@@ -845,7 +845,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
             }
             
             const theoretical = { low: adjustedLow, medium: adjustedMed, high: adjustedHigh };
-            const flywheel = tileFlywheelOn
+            const flywheel = executionLearningOn
               ? blendStepDuration(theoretical, tileStepStats, step.id, scheduleTempo)
               : null;
             const selectedTimeEstimate = flywheel
@@ -932,7 +932,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     scheduleOptimizationMethod,
     scheduleTempo,
     effectiveSchedulingPrerequisites,
-    tileFlywheelOn,
+    executionLearningOn,
     tileStepStats,
   ]);
 
@@ -1393,7 +1393,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
       };
       await updateProjectRun(updatedProjectRun);
 
-      if (tileFlywheelOn) {
+      if (executionLearningOn) {
         const estimates: StepEstimateSnapshot[] = schedulingTasks
           .filter((t) => (t as Task & { stepId?: string }).stepId)
           .map((t) => {
@@ -1422,7 +1422,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
               tempo: scheduleTempo,
             };
           });
-        void recordTileScheduleEstimateSnapshot({
+        void recordScheduleEstimateSnapshot({
           projectRun,
           project,
           tempo: scheduleTempo,
@@ -2420,7 +2420,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
       availableHoursPerWeek={availableHoursPerWeek}
       targetDate={targetDate}
       tasks={schedulingTasks}
-      tileFlywheelActive={tileFlywheelOn}
+      executionLearningActive={executionLearningOn}
     />
     </>
   );

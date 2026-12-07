@@ -195,13 +195,14 @@ BEGIN
       description = EXCLUDED.description, parent_public_key = EXCLUDED.parent_public_key,
       updated_seq = EXCLUDED.updated_seq;
   ELSIF v_entity IN ('project', 'category') THEN
-    INSERT INTO public.pp_vocab_projects (public_key, kind, pp_id, name, description, categories, tags, publish_status, visibility_status, updated_seq)
+    INSERT INTO public.pp_vocab_projects (public_key, kind, pp_id, name, description, cover_image, categories, tags, publish_status, visibility_status, updated_seq)
     VALUES (
       v_key,
       CASE WHEN v_entity = 'project' THEN 'family' ELSE 'category' END,
       CASE WHEN v_entity = 'project' THEN (p_payload->>'id')::uuid END,
       p_payload->>'name',
       p_payload->>'description',
+      NULLIF(btrim(COALESCE(p_payload->>'cover_image', '')), ''),
       public.pp_vocab_text_array(p_payload->'categories'),
       public.pp_vocab_text_array(p_payload->'tags'),
       p_payload->>'publish_status',
@@ -210,6 +211,7 @@ BEGIN
     )
     ON CONFLICT (public_key) DO UPDATE SET
       kind = EXCLUDED.kind, pp_id = EXCLUDED.pp_id, name = EXCLUDED.name, description = EXCLUDED.description,
+      cover_image = EXCLUDED.cover_image,
       categories = EXCLUDED.categories, tags = EXCLUDED.tags, publish_status = EXCLUDED.publish_status,
       visibility_status = EXCLUDED.visibility_status, updated_seq = EXCLUDED.updated_seq;
     IF v_entity = 'project' THEN

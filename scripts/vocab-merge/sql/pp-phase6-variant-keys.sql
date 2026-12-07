@@ -172,6 +172,7 @@ BEGIN
       'current_revision_id', v_current_id,
       'name', v_current.name,
       'description', v_current.description,
+      'cover_image', NULLIF(btrim(COALESCE(v_current.cover_image, v_root.cover_image)), ''),
       'categories', to_jsonb(v_current.category),
       'tags', to_jsonb(v_current.tags),
       'publish_status', v_current.publish_status,

@@ -1941,8 +1941,8 @@ export default function UserView({
     if (updateError) console.error('Failed updating user_projects_runtime end time:', updateError);
 
     if (existing.started_at) {
-      const { recordTileStepActualFromRuntime } = await import('@/utils/tileDurationFlywheel');
-      void recordTileStepActualFromRuntime({
+      const { recordStepActualFromRuntime } = await import('@/utils/executionLearning');
+      void recordStepActualFromRuntime({
         projectRun: currentProjectRun,
         project: currentProject ?? null,
         stepId,

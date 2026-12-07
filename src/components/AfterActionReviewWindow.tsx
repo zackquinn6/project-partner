@@ -13,7 +13,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { reportUserFacingError } from '@/utils/errorReporting';
 import type { ProjectRun } from '@/interfaces/ProjectRun';
-import { isTileFlywheelEnabled } from '@/utils/tileFlywheelScope';
+import { isExecutionLearningEnabled } from '@/utils/executionLearningScope';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 
@@ -65,7 +65,7 @@ export function AfterActionReviewWindow({
   const [learningTags, setLearningTags] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const tileAarTags = isTileFlywheelEnabled(projectRun ?? { name: '', category: [] });
+  const learningAarTags = isExecutionLearningEnabled(projectRun);
 
   const loadRows = useCallback(async () => {
     if (!projectRun?.id) {
@@ -350,10 +350,10 @@ export function AfterActionReviewWindow({
               </div>
             ) : (
               <>
-                {tileAarTags && current && (
+                {learningAarTags && current && (
                   <div className="flex flex-wrap gap-3 rounded border p-3">
                     <p className="w-full text-xs text-muted-foreground">
-                      Tile learning tags (feed actuarial rates when enough samples exist)
+                      Learning tags (feed actuarial rates when enough samples exist)
                     </p>
                     {LEARNING_TAG_OPTIONS.map((opt) => {
                       const checked = learningTags.includes(opt.id);

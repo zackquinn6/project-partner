@@ -186,7 +186,7 @@ CREATE TRIGGER vocab_projects_before_write BEFORE INSERT OR UPDATE ON public.pro
   FOR EACH ROW EXECUTE FUNCTION public.vocab_projects_before_write();
 DROP TRIGGER IF EXISTS vocab_projects_after_write ON public.projects;
 CREATE TRIGGER vocab_projects_after_write
-  AFTER INSERT OR UPDATE OF name, description, category, tags, publish_status, visibility_status ON public.projects
+  AFTER INSERT OR UPDATE OF name, description, cover_image, category, tags, publish_status, visibility_status ON public.projects
   FOR EACH ROW EXECUTE FUNCTION public.vocab_projects_after_write();
 DROP TRIGGER IF EXISTS vocab_projects_delete_guard ON public.projects;
 CREATE TRIGGER vocab_projects_delete_guard BEFORE DELETE ON public.projects

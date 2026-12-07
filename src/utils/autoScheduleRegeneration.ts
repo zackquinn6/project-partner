@@ -14,12 +14,12 @@ import {
 import { parseCustomizationDecisions } from '@/utils/customizationDecisions';
 import { finishDateFromScheduleEventsBlob } from '@/utils/estimatedFinishDate';
 import { recordProjectScheduleRevision, type ScheduleRevisionSource } from '@/utils/recordProjectScheduleRevision';
-import { isTileFlywheelEnabled } from '@/utils/tileFlywheelScope';
+import { isExecutionLearningEnabled } from '@/utils/executionLearningScope';
 import {
   blendStepDuration,
-  loadTileStepStats,
-  recordTileScheduleEstimateSnapshot,
-} from '@/utils/tileDurationFlywheel';
+  loadStepDurationStats,
+  recordScheduleEstimateSnapshot,
+} from '@/utils/executionLearning';
 
 /**
  * Checks if a schedule needs to be regenerated (older than 1 day)
@@ -112,12 +112,12 @@ export async function autoRegenerateSchedule(
       };
     });
     
-    const tileFlywheelOn = isTileFlywheelEnabled(projectRun, project);
-    const tileStats = tileFlywheelOn ? await loadTileStepStats(templateProjectId) : new Map();
+    const executionLearningOn = isExecutionLearningEnabled(projectRun, project);
+    const tileStats = executionLearningOn ? await loadStepDurationStats(templateProjectId) : new Map();
 
     // Mid-run pace: ratio of actual/planned from completed steps this run (capped).
     let paceMultiplier = 1;
-    if (tileFlywheelOn) {
+    if (executionLearningOn) {
       const { data: runtimeRows } = await supabase
         .from('user_projects_runtime')
         .select('started_at, ended_at')
@@ -158,7 +158,7 @@ export async function autoRegenerateSchedule(
       theoretical: { low: number; medium: number; high: number },
       stepId: string
     ) => {
-      if (!tileFlywheelOn) {
+      if (!executionLearningOn) {
         tasks.push(task);
         return;
       }
@@ -484,8 +484,8 @@ export async function autoRegenerateSchedule(
       planningCompletedAt: projectRun.planningCompletedAt,
     });
 
-    if (tileFlywheelOn && flywheelSnapshots.length > 0) {
-      void recordTileScheduleEstimateSnapshot({
+    if (executionLearningOn && flywheelSnapshots.length > 0) {
+      void recordScheduleEstimateSnapshot({
         projectRun,
         project,
         tempo: scheduleTempo,

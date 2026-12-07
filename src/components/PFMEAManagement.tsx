@@ -77,6 +77,13 @@ import {
   stepsNeedingOccurrenceReview,
   type StepOccurrenceComparison,
 } from '@/utils/riskEvidence';
+import {
+  acceptOccurrenceProposal,
+  decideLearningProposal,
+  listLearningProposals,
+  type LearningProposalRow,
+} from '@/utils/executionLearning';
+import { useAuth } from '@/contexts/AuthContext';
 import { useOccurrenceDrivers } from '@/hooks/useOccurrenceDrivers';
 import {
   CONTROL_STRENGTHS,
@@ -542,6 +549,7 @@ function phasePositionSortKey(phase: PFMEARequirement['project_phases']): number
 }
 
 export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, refreshTrigger }) => {
+  const { user } = useAuth();
   const [pfmeaTemplates, setPfmeaTemplates] = useState<PfmeaTemplateContext[]>([]);
   const [selectedPfmeaProject, setSelectedPfmeaProject] = useState<PfmeaTemplateContext | null>(null);
   const [projects, setProjects] = useState<DatabaseProject[]>([]);
@@ -1194,6 +1202,8 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
   const [evidenceReviewSteps, setEvidenceReviewSteps] = useState<
     StepOccurrenceComparison[] | null
   >(null);
+  /** SoK-gated actuarial occurrence proposals for this template. */
+  const [occurrenceProposals, setOccurrenceProposals] = useState<LearningProposalRow[]>([]);
 
   /** The failure mode whose personalization rules are open, if any. */
   const [rulesEditorTarget, setRulesEditorTarget] = useState<{ id: string; label: string } | null>(
@@ -1205,6 +1215,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
   useEffect(() => {
     if (!evidenceProjectId) {
       setEvidenceReviewSteps(null);
+      setOccurrenceProposals([]);
       return;
     }
     let cancelled = false;
@@ -1215,6 +1226,18 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
       .catch((err: unknown) => {
         console.error('Risk evidence load failed:', err);
         if (!cancelled) setEvidenceReviewSteps([]);
+      });
+    void listLearningProposals(evidenceProjectId)
+      .then((rows) => {
+        if (!cancelled) {
+          setOccurrenceProposals(
+            rows.filter((p) => p.status === 'open' && p.proposal_kind === 'occurrence')
+          );
+        }
+      })
+      .catch((err: unknown) => {
+        console.error('Learning proposals load failed:', err);
+        if (!cancelled) setOccurrenceProposals([]);
       });
     return () => {
       cancelled = true;
@@ -4475,6 +4498,81 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
                           </p>
                         ) : null}
                       </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Actuarial occurrence proposals</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {occurrenceProposals.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">
+                      No open occurrence proposals. Field rework rates create proposals when sample
+                      size and SoK clear the floor.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      <p className="text-sm text-muted-foreground">
+                        Accept applies the proposed occurrence score to a cause on that step.
+                      </p>
+                      {occurrenceProposals.map((proposal) => (
+                        <div key={proposal.id} className="rounded-md border p-3 text-sm space-y-2">
+                          <div className="font-mono text-xs">{proposal.template_step_id}</div>
+                          <p className="text-xs text-muted-foreground">
+                            Proposed score{' '}
+                            {String(proposal.payload?.proposed_occurrence_score ?? '—')} · SoK{' '}
+                            {proposal.sok_level} · n={proposal.sample_size}
+                          </p>
+                          <div className="flex gap-2">
+                            <Button
+                              size="sm"
+                              disabled={!pfmeaIsEditable || !user?.id}
+                              onClick={() => {
+                                if (!user?.id) return;
+                                void acceptOccurrenceProposal(proposal, user.id)
+                                  .then(() => {
+                                    toast.success('Occurrence proposal accepted');
+                                    setOccurrenceProposals((prev) =>
+                                      prev.filter((p) => p.id !== proposal.id)
+                                    );
+                                  })
+                                  .catch((err: unknown) => {
+                                    toast.error(
+                                      err instanceof Error ? err.message : 'Accept failed'
+                                    );
+                                  });
+                              }}
+                            >
+                              Accept
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={!user?.id}
+                              onClick={() => {
+                                if (!user?.id) return;
+                                void decideLearningProposal(proposal.id, 'rejected', user.id)
+                                  .then(() => {
+                                    toast.success('Proposal rejected');
+                                    setOccurrenceProposals((prev) =>
+                                      prev.filter((p) => p.id !== proposal.id)
+                                    );
+                                  })
+                                  .catch((err: unknown) => {
+                                    toast.error(
+                                      err instanceof Error ? err.message : 'Reject failed'
+                                    );
+                                  });
+                              }}
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </CardContent>

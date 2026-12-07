@@ -200,6 +200,33 @@ serve(async (req) => {
         return respond(200, { linked: false });
       }
 
+      // Toolio pushes linked project name / description / cover (presentation stay separate DBs).
+      case "update_project_presentation": {
+        const publicKey = requireString(input, "public_key");
+        const fields: Record<string, string | null> = {};
+        if (Object.prototype.hasOwnProperty.call(input, "name")) {
+          const name = optionalString(input, "name");
+          if (name === null) return respond(400, { error: "name cannot be empty" });
+          fields.name = name;
+        }
+        if (Object.prototype.hasOwnProperty.call(input, "description")) {
+          fields.description = optionalString(input, "description");
+        }
+        if (Object.prototype.hasOwnProperty.call(input, "cover_image")) {
+          fields.cover_image = optionalString(input, "cover_image");
+        }
+        if (Object.keys(fields).length === 0) {
+          return respond(400, { error: "At least one of name, description, cover_image is required" });
+        }
+        const { data, error } = await db.rpc("vocab_update_project_presentation", {
+          p_key: publicKey,
+          p_fields: fields,
+          p_updated_by: optionalString(input, "updated_by"),
+        });
+        if (error) return respond(statusForDbError(error.code), { error: error.message });
+        return respond(200, data);
+      }
+
       // Run rental attribution: Toolio registers an order against a PP handoff token.
       case "register_rental_order": {
         const handoffToken = requireString(input, "handoff_token");

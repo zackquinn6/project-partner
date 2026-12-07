@@ -17,8 +17,8 @@ interface ScheduleSensitivityProps {
   availableHoursPerWeek: number;
   targetDate: string;
   tasks: Task[];
-  /** When true (Tile flywheel), show P50/P80 + SoK from task fields instead of only heuristic ranges. */
-  tileFlywheelActive?: boolean;
+  /** When true (execution learning), show P50/P80 + SoK from task fields instead of only heuristic ranges. */
+  executionLearningActive?: boolean;
 }
 
 type SensitivityView = 'decision' | 'task';
@@ -49,12 +49,12 @@ export const ScheduleSensitivity: React.FC<ScheduleSensitivityProps> = ({
   availableHoursPerWeek,
   targetDate,
   tasks,
-  tileFlywheelActive = false,
+  executionLearningActive = false,
 }) => {
   const [view, setView] = React.useState<SensitivityView>('decision');
 
   const tilePercentileInsight = React.useMemo(() => {
-    if (!tileFlywheelActive) return null;
+    if (!executionLearningActive) return null;
     const withData = tasks.filter((t) => t.p50Hours != null && t.p80Hours != null);
     if (withData.length === 0) return null;
     const p50Sum = withData.reduce((s, t) => s + (t.p50Hours || 0), 0);
@@ -65,7 +65,7 @@ export const ScheduleSensitivity: React.FC<ScheduleSensitivityProps> = ({
     const avgWeight =
       withData.reduce((s, t) => s + (t.empiricalWeight || 0), 0) / withData.length;
     return { p50Sum, p80Sum, lowSok, medSok, highSok, avgWeight, n: withData.length };
-  }, [tileFlywheelActive, tasks]);
+  }, [executionLearningActive, tasks]);
 
   // Calculate Schedule Decision Sensitivity
   const decisionSensitivity = useMemo<DecisionSensitivityData[]>(() => {
@@ -275,7 +275,7 @@ export const ScheduleSensitivity: React.FC<ScheduleSensitivityProps> = ({
           {tilePercentileInsight && (
             <Card>
               <CardContent className="pt-4 text-sm space-y-1">
-                <p className="font-medium">Tile statistical plan (field actuals)</p>
+                <p className="font-medium">Statistical plan (field actuals)</p>
                 <p>
                   P50 total {tilePercentileInsight.p50Sum.toFixed(1)}h · P80 total{' '}
                   {tilePercentileInsight.p80Sum.toFixed(1)}h · contingency{' '}

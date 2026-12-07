@@ -6,11 +6,11 @@
  * compared to the authored occurrence, so an author can see where the template's own numbers
  * disagree with reality.
  *
- * Tile flywheel adds SoK-gated actuarial proposals (`tile_learning_proposals`, kind
+ * Execution learning adds SoK-gated actuarial proposals (`learning_proposals`, kind
  * `occurrence`) from rework/completion rates once sample size clears the floor. This module
- * still surfaces contradictions for authors; proposals are reviewed in Admin → Tile Execution
- * Flywheel. Accepting a proposal is the write path into PFMEA occurrence - not an automatic
- * overwrite here.
+ * still surfaces contradictions for authors; proposals are reviewed in Project Management →
+ * PFMEA (and Learning). Accepting a proposal is the write path into PFMEA occurrence - not an
+ * automatic overwrite here.
  */
 
 import { supabase } from '@/integrations/supabase/client';

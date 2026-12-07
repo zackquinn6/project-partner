@@ -5,7 +5,8 @@ This is the canonical contract. Toolio's `docs/PROJECT_PARTNER_INTEGRATION.md` c
 ## Ownership
 
 - **Project Partner** owns the general vocabulary, the upper level for everything: project categories, projects (one entry per revision family), tools, and materials.
-- **Toolio** owns SKUs, pricing, guided sections, customer copy, orders, and accounts.
+- **Toolio** owns SKUs, pricing, guided sections, product customer copy, orders, and accounts.
+- Linked **project presentation** (name, description, cover photo) is Project Partner’s source of truth. Each app keeps its own row and URL; Toolio mirrors PP via the change feed, and may push presentation edits back with `update_project_presentation` (idempotent when values already match). Package heroes, guided step cards, and Toolio `header_overlay` stay Toolio-local.
 - Every Toolio project, catalog grouping, and inventory core links to a Project Partner term; there is no Toolio-only vocabulary. Project Partner may hold terms Toolio does not use.
 - The databases are never shared. Toolio keeps a local mirror of the vocabulary, fed by the change feed below; Toolio's shop and checkout never call Project Partner.
 - Where both apps had a tool or material before the merge, Toolio's wording is canonical and Project Partner's wording is kept as aliases. Project and grouping names are Project Partner's, and Toolio follows them (see [Toolio project rebuild](#toolio-project-rebuild-final-step)).
@@ -16,7 +17,7 @@ Toolio has more built-out guided projects; Project Partner has the stronger proj
 
 - Each Toolio guided project links to one Project Partner family.
 - Each Toolio catalog grouping (a project other projects are filed under, such as Tile or Flooring) links to a Project Partner project category, and the grouped projects' families carry that category.
-- A linked Toolio project or grouping takes the Project Partner name and a slug made from it, at the rebuild and on every later sync that renames it. Toolio finds projects by key, never by slug.
+- A linked Toolio project or grouping takes the Project Partner name and a slug made from it, plus description and cover (`cover_image` → Toolio `header_image_public_url`), at the rebuild and on every later sync that changes them. Toolio finds projects by key, never by slug.
 - Toolio's foundation and variant links (`content_foundation_project_id`) and its ordering content stay unchanged: sections, section items, packages, default quantities, customization questions and rules.
 - A changed slug rewrites the project slugs Toolio stores (past orders, missing-item feedback, saved carts, pending checkouts). Old URLs are not redirected.
 - The Toolio migration is `20261112240000_project_identity_follows_project_partner.sql`. It refuses to run while stored text links to an old project URL or a database function names an old slug.
@@ -27,7 +28,7 @@ Toolio has more built-out guided projects; Project Partner has the stronger proj
 - the same sections and section visibility;
 - the same customization questions, options, and rules;
 - the same released, coming soon, or hidden status;
-- differences only in name and slug, each listed in the report.
+- differences only in name, slug, description, and cover URL, each listed in the report.
 
 Same cores and quantities mean the same Day 1 / Day 2+ prices, since pricing reads only those. Run `scripts/vocab-merge/sql/toolio-2-checks.sql` (v2) in Lovable before and after, then `node scripts/vocab-merge/verify.mjs --archive <before> --against <after> --check toolio-rebuild`.
 
@@ -134,6 +135,7 @@ Library rows are `tools` (with `tool_variations.core_item_id`) and `materials` (
 | `decide_removal` | `request_id`, `decision` (`approve` or `reject`), `decided_by_email` | 200 with the request. On approval of a Project Partner request, completes the removal in the same transaction; 409 with the blocking references when the term has references and no replacement. |
 | `cancel_removal` | `request_id`, `requested_by_email` | 200; only the requesting app can cancel an open request. |
 | `register_rental_order` | `handoff_token`, `toolio_order_id`, `status` (`placed` \| `fulfilled` \| `cancelled`), `placed_at`, `raw_summary?` | 201 on first insert, 200 on idempotent update. Links the Toolio order to the PP run from the handoff. 404 unknown token; 410 expired. |
+| `update_project_presentation` | `public_key`, optional `name` / `description` / `cover_image`, `updated_by?` | 200. Updates the family’s current presentation row when provided fields differ; emits a vocab change. Idempotent when already matched. 400 when no fields; rejects non-project or removed keys. |
 
 - `seq` is not gapless (rolled-back transactions skip values), so consumers apply events in order and never treat a gap as an error. The settle window keeps an event from appearing after a later `seq` has already been read.
 - Every event carries the full current row, so applying an event twice is harmless.

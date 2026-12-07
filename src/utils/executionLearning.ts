@@ -1,10 +1,10 @@
 /**
- * Tile flywheel: load/store duration stats, schedule estimate snapshots, refresh from actuals.
+ * Execution learning: duration stats (P50/P80/SoK), schedule snapshots, actuarial proposals.
+ * Owned by Project Management for all catalog projects.
  */
 
 import { supabase } from '@/integrations/supabase/client';
-import type { Json } from '@/integrations/supabase/types';
-import type { Project } from '@/interfaces/Project';
+import type { Project, Phase } from '@/interfaces/Project';
 import type { ProjectRun } from '@/interfaces/ProjectRun';
 import {
   assessStrengthOfKnowledge,
@@ -16,9 +16,9 @@ import {
   type DurationBuckets,
   type EmpiricalDurationStats,
 } from '@/utils/durationStatistics';
-import { isTileFlywheelEnabled, isTileFlywheelProject } from '@/utils/tileFlywheelScope';
+import { isExecutionLearningEnabled, isExecutionLearningProject } from '@/utils/executionLearningScope';
 
-export interface TileStepStatRow {
+export interface StepDurationStatRow {
   template_step_id: string;
   template_project_id: string;
   sample_size: number;
@@ -46,16 +46,31 @@ export interface StepEstimateSnapshot {
   tempo: string;
 }
 
-type StatsMap = Map<string, EmpiricalDurationStats & { row?: TileStepStatRow }>;
+export type LearningProposalRow = {
+  id: string;
+  template_project_id: string;
+  template_step_id: string;
+  proposal_kind: string;
+  payload: Record<string, unknown>;
+  sok_level: string;
+  sample_size: number;
+  status: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
 
-export async function loadTileStepStats(templateProjectId: string): Promise<StatsMap> {
+type StatsMap = Map<string, EmpiricalDurationStats & { row?: StepDurationStatRow }>;
+
+export async function loadStepDurationStats(templateProjectId: string): Promise<StatsMap> {
   const { data, error } = await supabase
-    .from('tile_step_duration_stats')
+    .from('step_duration_stats')
     .select('*')
     .eq('template_project_id', templateProjectId);
 
   if (error) {
-    console.warn('tile_step_duration_stats load failed:', error.message);
+    console.warn('step_duration_stats load failed:', error.message);
     return new Map();
   }
 
@@ -67,11 +82,14 @@ export async function loadTileStepStats(templateProjectId: string): Promise<Stat
       p50: raw.p50_hours,
       p80: raw.p80_hours,
       p90: raw.p90_hours,
-      row: raw as TileStepStatRow,
+      row: raw as StepDurationStatRow,
     });
   }
   return map;
 }
+
+/** @deprecated Use loadStepDurationStats */
+export const loadTileStepStats = loadStepDurationStats;
 
 export function blendStepDuration(
   theoretical: DurationBuckets,
@@ -90,14 +108,14 @@ export function blendStepDuration(
   return { plan, selectedHours, contingencyHours };
 }
 
-export async function recordTileScheduleEstimateSnapshot(params: {
+export async function recordScheduleEstimateSnapshot(params: {
   projectRun: ProjectRun;
   project: Project;
   tempo: string;
   estimates: StepEstimateSnapshot[];
   source: 'manual' | 'auto_regen' | 'slip';
 }): Promise<void> {
-  if (!isTileFlywheelEnabled(params.projectRun, params.project)) return;
+  if (!isExecutionLearningEnabled(params.projectRun, params.project)) return;
   if (params.estimates.length === 0) return;
 
   const { data: authData } = await supabase.auth.getUser();
@@ -127,17 +145,13 @@ export async function recordTileScheduleEstimateSnapshot(params: {
     })),
   };
 
-  const { error } = await supabase.from('tile_schedule_estimate_snapshots').insert(payload as never);
+  const { error } = await supabase.from('schedule_estimate_snapshots').insert(payload);
   if (error) {
-    console.warn('tile_schedule_estimate_snapshots insert failed:', error.message);
+    console.warn('schedule_estimate_snapshots insert failed:', error.message);
   }
 }
 
-/**
- * When a Tile step completes, record normalized actual hours into the flywheel actuals table
- * and refresh aggregate stats for that step.
- */
-export async function recordTileStepActualFromRuntime(params: {
+export async function recordStepActualFromRuntime(params: {
   projectRun: ProjectRun;
   project: Project | null;
   stepId: string;
@@ -146,7 +160,7 @@ export async function recordTileStepActualFromRuntime(params: {
   endedAt: string;
   scaleValue?: number | null;
 }): Promise<void> {
-  if (!isTileFlywheelEnabled(params.projectRun, params.project)) return;
+  if (!isExecutionLearningEnabled(params.projectRun, params.project)) return;
 
   const start = new Date(params.startedAt).getTime();
   const end = new Date(params.endedAt).getTime();
@@ -165,7 +179,7 @@ export async function recordTileStepActualFromRuntime(params: {
   const userId = authData.user?.id;
   if (!userId) return;
 
-  const { error } = await supabase.from('tile_step_duration_actuals').insert({
+  const { error } = await supabase.from('step_duration_actuals').insert({
     project_run_id: params.projectRun.id,
     template_project_id: templateProjectId,
     template_step_id: params.canonicalStepId || params.stepId,
@@ -176,29 +190,34 @@ export async function recordTileStepActualFromRuntime(params: {
   });
 
   if (error) {
-    console.warn('tile_step_duration_actuals insert failed:', error.message);
+    console.warn('step_duration_actuals insert failed:', error.message);
     return;
   }
 
-  await refreshTileStepDurationStats(templateProjectId, params.canonicalStepId || params.stepId);
+  await refreshStepDurationStats(templateProjectId, params.canonicalStepId || params.stepId);
 }
 
-export async function refreshTileStepDurationStats(
+/** @deprecated Use recordStepActualFromRuntime */
+export const recordTileStepActualFromRuntime = recordStepActualFromRuntime;
+/** @deprecated Use recordScheduleEstimateSnapshot */
+export const recordTileScheduleEstimateSnapshot = recordScheduleEstimateSnapshot;
+
+export async function refreshStepDurationStats(
   templateProjectId: string,
   templateStepId: string
 ): Promise<void> {
   const { data: actuals, error } = await supabase
-    .from('tile_step_duration_actuals')
+    .from('step_duration_actuals')
     .select('normalized_hours')
     .eq('template_project_id', templateProjectId)
     .eq('template_step_id', templateStepId);
 
   if (error) {
-    console.warn('refreshTileStepDurationStats actuals failed:', error.message);
+    console.warn('refreshStepDurationStats actuals failed:', error.message);
     return;
   }
 
-  const hours = ((actuals as { normalized_hours: number }[]) || []).map((r) => r.normalized_hours);
+  const hours = (actuals || []).map((r) => r.normalized_hours);
   const stats = computeEmpiricalStats(hours);
   const sok = assessStrengthOfKnowledge(stats.sampleSize);
 
@@ -235,18 +254,18 @@ export async function refreshTileStepDurationStats(
   };
 
   const { error: upsertError } = await supabase
-    .from('tile_step_duration_stats')
+    .from('step_duration_stats')
     .upsert(row, { onConflict: 'template_project_id,template_step_id' });
 
   if (upsertError) {
-    console.warn('tile_step_duration_stats upsert failed:', upsertError.message);
+    console.warn('step_duration_stats upsert failed:', upsertError.message);
     return;
   }
 
-  await maybeCreateTileLearningProposals(templateProjectId, templateStepId, row);
+  await maybeCreateLearningProposals(templateProjectId, templateStepId, row);
 }
 
-async function maybeCreateTileLearningProposals(
+async function maybeCreateLearningProposals(
   templateProjectId: string,
   templateStepId: string,
   stats: {
@@ -313,7 +332,7 @@ async function upsertOpenProposal(params: {
   sample_size: number;
 }): Promise<void> {
   const { data: existing } = await supabase
-    .from('tile_learning_proposals')
+    .from('learning_proposals')
     .select('id')
     .eq('template_project_id', params.template_project_id)
     .eq('template_step_id', params.template_step_id)
@@ -323,7 +342,7 @@ async function upsertOpenProposal(params: {
 
   if (existing?.id) {
     await supabase
-      .from('tile_learning_proposals')
+      .from('learning_proposals')
       .update({
         payload: params.payload as Json,
         sok_level: params.sok_level,
@@ -334,7 +353,7 @@ async function upsertOpenProposal(params: {
     return;
   }
 
-  await supabase.from('tile_learning_proposals').insert({
+  await supabase.from('learning_proposals').insert({
     template_project_id: params.template_project_id,
     template_step_id: params.template_step_id,
     proposal_kind: params.proposal_kind,
@@ -345,24 +364,21 @@ async function upsertOpenProposal(params: {
   });
 }
 
-export async function listTileLearningProposals(templateProjectId?: string) {
-  let q = supabase
-    .from('tile_learning_proposals')
-    .select('*')
-    .order('updated_at', { ascending: false });
+export async function listLearningProposals(templateProjectId?: string) {
+  let q = supabase.from('learning_proposals').select('*').order('updated_at', { ascending: false });
   if (templateProjectId) q = q.eq('template_project_id', templateProjectId);
   const { data, error } = await q;
   if (error) throw new Error(error.message);
-  return data || [];
+  return (data || []) as LearningProposalRow[];
 }
 
-export async function decideTileLearningProposal(
+export async function decideLearningProposal(
   proposalId: string,
   decision: 'accepted' | 'rejected',
   decidedBy: string
 ): Promise<void> {
   const { error } = await supabase
-    .from('tile_learning_proposals')
+    .from('learning_proposals')
     .update({
       status: decision,
       decided_by: decidedBy,
@@ -373,24 +389,134 @@ export async function decideTileLearningProposal(
   if (error) throw new Error(error.message);
 }
 
-export async function loadTileFlywheelHealth(templateProjectId: string): Promise<TileStepStatRow[]> {
+/**
+ * Accept an occurrence proposal: set proposed score on the lowest-scored (or first unscored)
+ * cause for that operation step, then mark proposal accepted.
+ */
+export async function acceptOccurrenceProposal(
+  proposal: LearningProposalRow,
+  decidedBy: string
+): Promise<void> {
+  const scoreRaw = proposal.payload?.proposed_occurrence_score;
+  const score = typeof scoreRaw === 'number' ? scoreRaw : Number(scoreRaw);
+  if (!Number.isFinite(score) || score < 1 || score > 10) {
+    throw new Error('Occurrence proposal is missing a valid proposed_occurrence_score');
+  }
+
+  const { data: modes, error: modesError } = await supabase
+    .from('pfmea_failure_modes')
+    .select('id, pfmea_potential_causes(id, occurrence_score)')
+    .eq('project_id', proposal.template_project_id)
+    .eq('operation_step_id', proposal.template_step_id);
+
+  if (modesError) throw new Error(modesError.message);
+
+  type Cause = { id: string; occurrence_score: number | null };
+  const causes: Cause[] = [];
+  for (const mode of modes || []) {
+    const list = (mode as { pfmea_potential_causes?: Cause[] | Cause | null }).pfmea_potential_causes;
+    if (Array.isArray(list)) causes.push(...list);
+    else if (list) causes.push(list);
+  }
+
+  if (causes.length === 0) {
+    throw new Error('No PFMEA causes on this step to apply the occurrence score');
+  }
+
+  const unscored = causes.find((c) => c.occurrence_score == null);
+  const target =
+    unscored ??
+    causes.reduce((best, c) =>
+      (c.occurrence_score ?? 99) < (best.occurrence_score ?? 99) ? c : best
+    );
+
+  const { error: updateError } = await supabase
+    .from('pfmea_potential_causes')
+    .update({ occurrence_score: Math.round(score) })
+    .eq('id', target.id);
+  if (updateError) throw new Error(updateError.message);
+
+  await decideLearningProposal(proposal.id, 'accepted', decidedBy);
+}
+
+/**
+ * Accept a duration_buckets proposal: write L/M/H onto the step in project.phases JSON.
+ */
+export async function acceptDurationBucketsProposal(
+  proposal: LearningProposalRow,
+  decidedBy: string
+): Promise<void> {
+  const low = Number(proposal.payload?.proposed_low);
+  const medium = Number(proposal.payload?.proposed_medium);
+  const high = Number(proposal.payload?.proposed_high);
+  if (![low, medium, high].every((n) => Number.isFinite(n) && n >= 0)) {
+    throw new Error('Duration proposal is missing valid proposed_low/medium/high');
+  }
+
+  const { data: project, error: loadError } = await supabase
+    .from('projects')
+    .select('id, phases')
+    .eq('id', proposal.template_project_id)
+    .single();
+  if (loadError || !project) throw new Error(loadError?.message ?? 'Project not found');
+
+  const phases = (project.phases as unknown as Phase[]) || [];
+  let found = false;
+  const nextPhases = phases.map((phase) => ({
+    ...phase,
+    operations: (phase.operations || []).map((op) => ({
+      ...op,
+      steps: (op.steps || []).map((step) => {
+        if (step.id !== proposal.template_step_id) return step;
+        found = true;
+        return {
+          ...step,
+          timeEstimation: {
+            ...(step.timeEstimation || {}),
+            variableTime: { low, medium, high },
+          },
+        };
+      }),
+    })),
+  }));
+
+  if (!found) {
+    throw new Error('Template step not found on this project revision');
+  }
+
+  const { error: saveError } = await supabase
+    .from('projects')
+    .update({ phases: nextPhases as never, updated_at: new Date().toISOString() })
+    .eq('id', proposal.template_project_id);
+  if (saveError) throw new Error(saveError.message);
+
+  await decideLearningProposal(proposal.id, 'accepted', decidedBy);
+}
+
+export async function loadStepDurationHealth(templateProjectId: string): Promise<StepDurationStatRow[]> {
   const { data, error } = await supabase
-    .from('tile_step_duration_stats')
+    .from('step_duration_stats')
     .select('*')
     .eq('template_project_id', templateProjectId)
     .order('sample_size', { ascending: false });
   if (error) throw new Error(error.message);
-  return (data as TileStepStatRow[]) || [];
+  return (data as StepDurationStatRow[]) || [];
 }
 
-/** Content prior audit: steps missing L/M/H or zero estimates on a Tile project. */
-export function auditTileDurationPriors(project: Project): {
+/** @deprecated */
+export const loadTileFlywheelHealth = loadStepDurationHealth;
+/** @deprecated */
+export const listTileLearningProposals = listLearningProposals;
+/** @deprecated */
+export const decideTileLearningProposal = decideLearningProposal;
+
+export function auditDurationPriors(project: Project): {
   totalSteps: number;
   missingTimeEstimation: string[];
   zeroBandSteps: string[];
   ok: boolean;
 } {
-  if (!isTileFlywheelProject(project)) {
+  if (!isExecutionLearningProject(project)) {
     return { totalSteps: 0, missingTimeEstimation: [], zeroBandSteps: [], ok: true };
   }
 
@@ -423,7 +549,10 @@ export function auditTileDurationPriors(project: Project): {
   };
 }
 
-export function tilePublishEvidenceGate(stats: TileStepStatRow[]): {
+/** @deprecated */
+export const auditTileDurationPriors = auditDurationPriors;
+
+export function publishEvidenceGate(stats: StepDurationStatRow[]): {
   blocked: boolean;
   reasons: string[];
 } {
@@ -433,8 +562,11 @@ export function tilePublishEvidenceGate(stats: TileStepStatRow[]): {
   );
   if (highSokOpenDrift.length > 0) {
     reasons.push(
-      `${highSokOpenDrift.length} Tile step(s) have high SoK empirical bands - review duration proposals before publish.`
+      `${highSokOpenDrift.length} step(s) have high SoK empirical bands - review duration proposals in Project Management → Learning before publish.`
     );
   }
   return { blocked: false, reasons };
 }
+
+/** @deprecated */
+export const tilePublishEvidenceGate = publishEvidenceGate;

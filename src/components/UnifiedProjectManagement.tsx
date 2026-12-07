@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { GitBranch, Plus, Edit, Archive, Eye, CheckCircle, Clock, ArrowRight, AlertTriangle, Settings, Save, X, RefreshCw, Lock, Trash2, ChevronDown, Sparkles, Shield, Info, BookOpen, BarChart3, Network, LayoutGrid } from 'lucide-react';
+import { GitBranch, Plus, Edit, Archive, Eye, CheckCircle, Clock, ArrowRight, AlertTriangle, Settings, Save, X, RefreshCw, Lock, Trash2, ChevronDown, Sparkles, Shield, Info, BookOpen, BarChart3, Network, LayoutGrid, TrendingUp } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database, Json } from '@/integrations/supabase/types';
 import { toast } from 'sonner';
@@ -26,9 +26,10 @@ import { ProjectImageManager } from '@/components/ProjectImageManager';
 import { AIProjectGenerator } from '@/components/AIProjectGenerator';
 import { useAiFeatureSettings } from '@/hooks/useAiFeatureSettings';
 import { PFMEAManagement } from '@/components/PFMEAManagement';
+import { ProjectLearningPanel } from '@/components/ProjectLearningPanel';
 import { ProjectVisualizerDialog } from '@/components/ProjectVisualizerDialog';
 import { StructureManager } from '@/components/StructureManager';
-import type { Project as AppContextProject } from '@/interfaces/Project';
+import type { Project as AppContextProject, Phase } from '@/interfaces/Project';
 import { RequestRemovalDialog } from '@/components/RequestRemovalDialog';
 import { PlanningGuideWindow, type PlanningGuideTab } from '@/components/PlanningGuideWindow';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -189,6 +190,8 @@ export function UnifiedProjectManagement({
   const [planningGuideOpen, setPlanningGuideOpen] = useState(false);
   const [planningGuideInitialTab, setPlanningGuideInitialTab] = useState<PlanningGuideTab | null>(null);
   const [pfmeaOpen, setPfmeaOpen] = useState(false);
+  const [learningOpen, setLearningOpen] = useState(false);
+  const [learningProject, setLearningProject] = useState<AppContextProject | null>(null);
   const [projectVisualizerOpen, setProjectVisualizerOpen] = useState(false);
   const closePfmeaProcessMap = useCallback(() => {
     if (pfmeaProcessMapDidStashRef.current) {
@@ -222,6 +225,25 @@ export function UnifiedProjectManagement({
   const openPfmeaForProjectId = useCallback((projectId: string) => {
     setPfmeaTargetProjectId(projectId);
     setPfmeaOpen(true);
+  }, []);
+
+  const openLearningForProject = useCallback(async (projectRow: Project) => {
+    let phases = (projectRow.phases as Phase[]) || [];
+    if (!phases.length) {
+      const { data } = await supabase.from('projects').select('phases').eq('id', projectRow.id).maybeSingle();
+      phases = (data?.phases as Phase[]) || [];
+    }
+    setLearningProject({
+      id: projectRow.id,
+      name: projectRow.name,
+      description: projectRow.description || '',
+      createdAt: new Date(projectRow.created_at),
+      updatedAt: new Date(projectRow.updated_at),
+      publishStatus: projectRow.publish_status,
+      category: projectRow.category ?? [],
+      phases,
+    });
+    setLearningOpen(true);
   }, []);
   const [removalTarget, setRemovalTarget] = useState<{ publicKey: string; name: string } | null>(null);
   /** Category vocabulary shared with Toolio; projects may only use these names. */
@@ -842,32 +864,41 @@ export function UnifiedProjectManagement({
         return;
       }
 
-      // Tile flywheel: surface SoK / open actuarial proposals before production publish
-      const { isTileFlywheelProject } = await import('@/utils/tileFlywheelScope');
-      if (isTileFlywheelProject(projectToValidate)) {
-        const familyId = projectToValidate.parent_project_id || projectToValidate.id;
+      // Execution learning: surface SoK / open actuarial proposals before production publish
+      {
+        const templateId = projectToValidate.id;
         const {
-          loadTileFlywheelHealth,
-          listTileLearningProposals,
-          tilePublishEvidenceGate,
-          auditTileDurationPriors,
-        } = await import('@/utils/tileDurationFlywheel');
+          loadStepDurationHealth,
+          listLearningProposals,
+          publishEvidenceGate,
+          auditDurationPriors,
+        } = await import('@/utils/executionLearning');
+        const learningProjectShape = {
+          id: projectToValidate.id,
+          name: projectToValidate.name,
+          description: projectToValidate.description || '',
+          createdAt: new Date(projectToValidate.created_at),
+          updatedAt: new Date(projectToValidate.updated_at),
+          publishStatus: projectToValidate.publish_status,
+          category: projectToValidate.category ?? [],
+          phases: (projectToValidate.phases as Phase[]) || [],
+        } as AppContextProject;
         const [stats, openProposals] = await Promise.all([
-          loadTileFlywheelHealth(familyId),
-          listTileLearningProposals(familyId),
+          loadStepDurationHealth(templateId),
+          listLearningProposals(templateId),
         ]);
-        const gate = tilePublishEvidenceGate(stats);
+        const gate = publishEvidenceGate(stats);
         const openCount = openProposals.filter((p) => p.status === 'open').length;
-        const priorAudit = auditTileDurationPriors(projectToValidate as unknown as AppContextProject);
+        const priorAudit = auditDurationPriors(learningProjectShape);
         if (!priorAudit.ok) {
           const proceedPriors = window.confirm(
-            `Tile content priors incomplete: ${priorAudit.missingTimeEstimation.length} missing timeEstimation, ${priorAudit.zeroBandSteps.length} zero bands.\n\nReview in Admin → Tile Execution Flywheel (Content priors). Publish anyway?`
+            `Content priors incomplete: ${priorAudit.missingTimeEstimation.length} missing timeEstimation, ${priorAudit.zeroBandSteps.length} zero bands.\n\nReview in Project Management → Learning (Content priors). Publish anyway?`
           );
           if (!proceedPriors) return;
         }
         if (openCount > 0) {
           const proceed = window.confirm(
-            `Tile has ${openCount} open learning proposal(s). Review them in Admin → Tile Execution Flywheel before publishing.\n\nPublish anyway?`
+            `This project has ${openCount} open learning proposal(s). Review them in Project Management → Learning before publishing.\n\nPublish anyway?`
           );
           if (!proceed) return;
         } else if (gate.reasons.length > 0) {
@@ -2611,6 +2642,19 @@ export function UnifiedProjectManagement({
                           <Shield className="h-3.5 w-3.5 shrink-0" />
                           PFMEA
                         </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            void openLearningForProject(revision);
+                          }}
+                          className="flex min-h-9 w-full items-center justify-center gap-1 px-2 text-xs sm:min-h-0"
+                        >
+                          <TrendingUp className="h-3.5 w-3.5 shrink-0" />
+                          Learning
+                        </Button>
                         </div>
                       )}
                                       {revision.publish_status === 'draft' && <>
@@ -3169,6 +3213,41 @@ export function UnifiedProjectManagement({
         typicalProjectSize={selectedProject?.typical_project_size ?? null}
         scalingUnit={selectedProject?.scaling_unit ?? null}
       />
+
+      {/* Learning — duration health, proposals, content priors */}
+      <Dialog
+        open={learningOpen}
+        onOpenChange={(open) => {
+          setLearningOpen(open);
+          if (!open) setLearningProject(null);
+        }}
+      >
+        <DialogContent
+          className={cn(
+            'relative fixed inset-0 z-50 flex h-[100dvh] w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-0 bg-background p-0 shadow-none overflow-hidden md:top-16 md:h-[calc(100dvh-4rem)] md:max-h-[calc(100dvh-4rem)]',
+            '[&>button]:hidden',
+          )}
+        >
+          <DialogHeader className="px-2 md:px-4 py-1.5 md:py-2 border-b flex-shrink-0 bg-background">
+            <div className="flex items-center justify-between gap-2">
+              <DialogTitle className="text-lg md:text-xl font-bold">
+                Learning{learningProject?.name ? ` · ${learningProject.name}` : ''}
+              </DialogTitle>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setLearningOpen(false)}
+                className="h-7 px-2 text-[9px] md:text-xs"
+              >
+                Close
+              </Button>
+            </div>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 overflow-hidden">
+            {learningProject && <ProjectLearningPanel project={learningProject} />}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* PFMEA — full-viewport surface (not a centered popout) */}
       <Dialog
