@@ -95,9 +95,10 @@ const Index = () => {
   const { projectCatalogEnabled } = useGlobalPublicSettings();
   const { aiRepairEnabled } = useAiFeatureSettings();
   const { accepted: liabilityAccepted, loading: liabilityLoading, refetch: refetchLiability } = useLiabilityAcceptance();
-  const { isAdmin } = useUserRole();
-  const { hasProjectOwnerRole } = useProjectOwner();
+  const { isAdmin, loading: roleLoading } = useUserRole();
+  const { hasProjectOwnerRole, loading: ownerLoading } = useProjectOwner();
   const showAdminPanel = isAdmin || hasProjectOwnerRole;
+  const adminAccessLoading = roleLoading || ownerLoading;
   const { setCurrentProject, setCurrentProjectRun, currentProject, currentProjectRun, projects, projectRuns, updateProjectRun } = useProject();
   const navigate = useNavigate();
   const location = useLocation();
@@ -265,7 +266,9 @@ const Index = () => {
     }
     if (location.state?.view) {
       const nextView = location.state.view as 'home' | 'admin' | 'user' | 'editWorkflow';
-      if (nextView === 'admin' && !showAdminPanel) {
+      if (nextView === 'admin' && adminAccessLoading) {
+        // Wait for roles before deciding admin access; avoid false denials after Toolio handoff.
+      } else if (nextView === 'admin' && !showAdminPanel) {
         setCurrentView('home');
       } else if (nextView === 'admin' || nextView === 'user' || nextView === 'editWorkflow' || nextView === 'home') {
         setCurrentView(nextView);
@@ -293,7 +296,7 @@ const Index = () => {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.state, location.pathname, isMobile, setCurrentProjectRun, setCurrentProject, navigate, showAdminPanel]);
+  }, [location.state, location.pathname, isMobile, setCurrentProjectRun, setCurrentProject, navigate, showAdminPanel, adminAccessLoading]);
 
   // When project runs arrive after navigation (or refetch), sync current run from history without re-driving view from stale state.
   useEffect(() => {
@@ -313,6 +316,9 @@ const Index = () => {
     // Only handle state changes once per location change
     if (location.state?.view && !hasHandledInitialState) {
       const nextView = location.state.view as 'home' | 'admin' | 'user' | 'editWorkflow';
+      if (nextView === 'admin' && adminAccessLoading) {
+        return;
+      }
       if (nextView === 'admin' && !showAdminPanel) {
         setCurrentView('home');
       } else if (nextView === 'admin' || nextView === 'user' || nextView === 'editWorkflow' || nextView === 'home') {
@@ -330,7 +336,7 @@ const Index = () => {
       }
       setHasHandledInitialState(true);
     }
-  }, [location.state, hasHandledInitialState, isMobile, showAdminPanel]);
+  }, [location.state, hasHandledInitialState, isMobile, showAdminPanel, adminAccessLoading]);
 
   // Reset handled state when location changes
   useEffect(() => {
@@ -598,11 +604,12 @@ const Index = () => {
 
   // Never leave currentView on admin when the user lacks the role (e.g. forged history.state).
   useEffect(() => {
+    if (adminAccessLoading) return;
     if (currentView === 'admin' && !showAdminPanel) {
       setCurrentView('home');
       navigate('/', { replace: true, state: { view: 'home' } });
     }
-  }, [currentView, showAdminPanel, navigate]);
+  }, [currentView, showAdminPanel, adminAccessLoading, navigate]);
 
   // Toolio "Approve in Project Partner" → /auth?return=admin-requests or /?requests=1
   useEffect(() => {
@@ -610,13 +617,15 @@ const Index = () => {
     const openRequests =
       st?.openRequests === true || new URLSearchParams(location.search).get('requests') === '1';
     if (!openRequests) return;
-    if (!showAdminPanel) {
+    // Role hooks start as false; wait until loaded or admins get a false denial after Toolio sign-in.
+    if (adminAccessLoading) return;
+    if (!isAdmin) {
       toast.error('Access denied. Admin role required to open Toolio Sync.');
       navigate('/', { replace: true, state: { view: 'home' } });
       return;
     }
     setCurrentView('admin');
-  }, [location.state, location.search, showAdminPanel, navigate]);
+  }, [location.state, location.search, adminAccessLoading, isAdmin, navigate]);
 
   useEffect(() => {
     const onMobileAdmin = () => {
