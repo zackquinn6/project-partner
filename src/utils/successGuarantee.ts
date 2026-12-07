@@ -6,7 +6,11 @@
  * that check run ownership; the client never inserts events directly.
  */
 
-import { supabase } from '@/integrations/supabase/client';
+import { supabase as typedSupabase } from '@/integrations/supabase/client';
+
+// Schema for these tables is not yet in the generated types.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const supabase = typedSupabase as any;
 import type { Json } from '@/integrations/supabase/types';
 import type { QualityControlSettings } from '@/utils/qualityControlSettings';
 

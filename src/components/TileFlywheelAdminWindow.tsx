@@ -45,7 +45,7 @@ export function TileFlywheelAdminWindow({ open, onOpenChange }: TileFlywheelAdmi
     }
     const tile = (data || []).filter((p) =>
       isTileFlywheelProject({ name: p.name, category: p.category as Project['category'] })
-    ) as Pick<Project, 'id' | 'name' | 'category' | 'phases'>[];
+    ) as unknown as Pick<Project, 'id' | 'name' | 'category' | 'phases'>[];
     setTileProjects(tile);
     if (!selectedId && tile[0]) setSelectedId(tile[0].id);
   }, [selectedId, toast]);

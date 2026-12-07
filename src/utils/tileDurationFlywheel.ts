@@ -3,6 +3,7 @@
  */
 
 import { supabase } from '@/integrations/supabase/client';
+import type { Json } from '@/integrations/supabase/types';
 import type { Project } from '@/interfaces/Project';
 import type { ProjectRun } from '@/interfaces/ProjectRun';
 import {
@@ -126,7 +127,7 @@ export async function recordTileScheduleEstimateSnapshot(params: {
     })),
   };
 
-  const { error } = await supabase.from('tile_schedule_estimate_snapshots').insert(payload);
+  const { error } = await supabase.from('tile_schedule_estimate_snapshots').insert(payload as never);
   if (error) {
     console.warn('tile_schedule_estimate_snapshots insert failed:', error.message);
   }
@@ -324,7 +325,7 @@ async function upsertOpenProposal(params: {
     await supabase
       .from('tile_learning_proposals')
       .update({
-        payload: params.payload,
+        payload: params.payload as Json,
         sok_level: params.sok_level,
         sample_size: params.sample_size,
         updated_at: new Date().toISOString(),
@@ -337,7 +338,7 @@ async function upsertOpenProposal(params: {
     template_project_id: params.template_project_id,
     template_step_id: params.template_step_id,
     proposal_kind: params.proposal_kind,
-    payload: params.payload,
+    payload: params.payload as Json,
     sok_level: params.sok_level,
     sample_size: params.sample_size,
     status: 'open',
@@ -402,7 +403,7 @@ export function auditTileDurationPriors(project: Project): {
       for (const step of op.steps || []) {
         totalSteps += 1;
         const vt = step.timeEstimation?.variableTime;
-        const label = `${phase.phase} / ${op.operation} / ${step.step}`;
+        const label = `${phase.name} / ${op.name} / ${step.step}`;
         if (!vt) {
           missingTimeEstimation.push(label);
           continue;

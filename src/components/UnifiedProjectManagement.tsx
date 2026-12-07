@@ -858,7 +858,7 @@ export function UnifiedProjectManagement({
         ]);
         const gate = tilePublishEvidenceGate(stats);
         const openCount = openProposals.filter((p) => p.status === 'open').length;
-        const priorAudit = auditTileDurationPriors(projectToValidate);
+        const priorAudit = auditTileDurationPriors(projectToValidate as unknown as AppContextProject);
         if (!priorAudit.ok) {
           const proceedPriors = window.confirm(
             `Tile content priors incomplete: ${priorAudit.missingTimeEstimation.length} missing timeEstimation, ${priorAudit.zeroBandSteps.length} zero bands.\n\nReview in Admin → Tile Execution Flywheel (Content priors). Publish anyway?`

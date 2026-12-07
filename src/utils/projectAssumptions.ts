@@ -8,7 +8,11 @@
  *   - accepted: the plan has no response; violation ends coverage
  */
 
-import { supabase } from '@/integrations/supabase/client';
+import { supabase as typedSupabase } from '@/integrations/supabase/client';
+
+// Schema for these RPCs/tables is not yet in the generated types.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const supabase = typedSupabase as any;
 import type { Json } from '@/integrations/supabase/types';
 import type { Phase } from '@/interfaces/Project';
 import { parsePhasesJson } from '@/utils/workflowDecisionDetails';

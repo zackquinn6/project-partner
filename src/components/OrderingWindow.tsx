@@ -59,6 +59,7 @@ interface ShoppingSite {
   name: string;
   url: string;
   color: string;
+  toolio?: true;
 }
 const MATERIAL_RISK_LEVELS = [
   { value: 'basics-only', label: 'Just essentials', description: 'Buy only the basics.' },
