@@ -1,6 +1,35 @@
 /** Toolio rentals storefront origin (catalog-keyed project and rental pages). */
 export const TOOLIO_RENTALS_ORIGIN = 'https://rent.toolio.us';
 
+/** sessionStorage flag: open Admin → Toolio Sync after "Approve in Project Partner". */
+export const PP_OPEN_TOOLIO_SYNC_KEY = 'pp_open_toolio_sync';
+
+export function markOpenToolioSync(): void {
+  try {
+    sessionStorage.setItem(PP_OPEN_TOOLIO_SYNC_KEY, '1');
+  } catch {
+    // Private mode / blocked storage: location state/query remain the fallback.
+  }
+}
+
+export function consumeOpenToolioSync(): boolean {
+  try {
+    if (sessionStorage.getItem(PP_OPEN_TOOLIO_SYNC_KEY) !== '1') return false;
+    sessionStorage.removeItem(PP_OPEN_TOOLIO_SYNC_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function hasOpenToolioSyncIntent(): boolean {
+  try {
+    return sessionStorage.getItem(PP_OPEN_TOOLIO_SYNC_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 type HandoffOptions = {
   handoff?: string | null;
 };

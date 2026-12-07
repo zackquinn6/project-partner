@@ -44,6 +44,7 @@ import type { ProjectRun } from '@/interfaces/ProjectRun';
 import { isRiskFocusRun } from '@/utils/projectRunRiskFocus';
 import { UpgradePrompt } from '@/components/UpgradePrompt';
 import { ProjectPortfolioRemindersDialog } from '@/components/ProjectPortfolioRemindersDialog';
+import { hasOpenToolioSyncIntent, markOpenToolioSync } from '@/utils/toolioDeepLinks';
 
 // Force rebuild to clear cache
 
@@ -134,6 +135,8 @@ const Index = () => {
   const [riskDashboardRunId, setRiskDashboardRunId] = useState<string | null>(null);
   const [riskDashboardDimension, setRiskDashboardDimension] = useState<RiskDimension | null>(null);
   const [portfolioRemindersOpen, setPortfolioRemindersOpen] = useState(false);
+  /** Deep-link from Toolio "Approve in Project Partner" → open Toolio Sync, not only Admin. */
+  const [openToolioSync, setOpenToolioSync] = useState(false);
 
   // CRITICAL: All hooks must be at the top - before any conditional logic
   const handleMobileProjectSelect = useCallback(
@@ -615,7 +618,9 @@ const Index = () => {
   useEffect(() => {
     const st = location.state as IndexLocationState | undefined;
     const openRequests =
-      st?.openRequests === true || new URLSearchParams(location.search).get('requests') === '1';
+      st?.openRequests === true ||
+      new URLSearchParams(location.search).get('requests') === '1' ||
+      hasOpenToolioSyncIntent();
     if (!openRequests) return;
     // Role hooks start as false; wait until loaded or admins get a false denial after Toolio sign-in.
     if (adminAccessLoading) return;
@@ -624,6 +629,8 @@ const Index = () => {
       navigate('/', { replace: true, state: { view: 'home' } });
       return;
     }
+    markOpenToolioSync();
+    setOpenToolioSync(true);
     setCurrentView('admin');
   }, [location.state, location.search, adminAccessLoading, isAdmin, navigate]);
 
@@ -717,7 +724,12 @@ const Index = () => {
     if (isMobile && user) {
       // Handle admin access on mobile by switching to desktop view
       if (currentView === 'admin') {
-        return <AdminView />;
+        return (
+          <AdminView
+            openToolioSync={openToolioSync}
+            onToolioSyncOpenHandled={() => setOpenToolioSync(false)}
+          />
+        );
       }
       
       switch (mobileView) {
@@ -837,7 +849,12 @@ const Index = () => {
     // Desktop rendering
     switch (currentView) {
       case 'admin':
-        return <AdminView />;
+        return (
+          <AdminView
+            openToolioSync={openToolioSync}
+            onToolioSyncOpenHandled={() => setOpenToolioSync(false)}
+          />
+        );
       case 'user':
         return (
           <ProjectNavigationErrorBoundary fallbackMessage="Failed to load project view. Please refresh the page.">

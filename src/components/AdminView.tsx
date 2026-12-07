@@ -8,6 +8,7 @@ import { TileFlywheelAdminWindow } from '@/components/TileFlywheelAdminWindow';
 import { UsersSecurityWindow } from '@/components/UsersSecurityWindow';
 import { ToolsMaterialsWindow } from '@/components/ToolsMaterialsWindow';
 import { RemovalRequestsWindow } from '@/components/RemovalRequestsWindow';
+import { consumeOpenToolioSync, hasOpenToolioSyncIntent } from '@/utils/toolioDeepLinks';
 import { HomeRiskManager } from '@/components/HomeRiskManager';
 import { AdminActionCenter } from '@/components/AdminActionCenter';
 import EditWorkflowView from '@/components/EditWorkflowView';
@@ -192,7 +193,16 @@ function AdminAppIconTile({
   );
 }
 
-export const AdminView: React.FC = () => {
+type AdminViewProps = {
+  /** When true, open Toolio Sync after admin access is confirmed (Toolio Approve deep-link). */
+  openToolioSync?: boolean;
+  onToolioSyncOpenHandled?: () => void;
+};
+
+export const AdminView: React.FC<AdminViewProps> = ({
+  openToolioSync = false,
+  onToolioSyncOpenHandled,
+}) => {
   const { isAdmin, loading: roleLoading } = useUserRole();
   const { hasProjectOwnerRole, loading: ownerLoading } = useProjectOwner();
   const navigate = useNavigate();
@@ -232,21 +242,36 @@ export const AdminView: React.FC = () => {
     }
   }, [accessLoading, canAccessAdmin, navigate]);
 
-  // Deep-link from Toolio Waiting → Approve in Project Partner (full admin only; Requests tile is full-admin).
+  // Deep-link from Toolio Waiting → Approve in Project Partner (full admin only; Toolio Sync tile).
   useEffect(() => {
     if (accessLoading) return;
     const st = location.state as { openRequests?: boolean; view?: string } | null;
     const wantOpen =
-      st?.openRequests === true || new URLSearchParams(location.search).get('requests') === '1';
+      openToolioSync ||
+      hasOpenToolioSyncIntent() ||
+      st?.openRequests === true ||
+      new URLSearchParams(location.search).get('requests') === '1';
     if (!wantOpen) return;
     if (!isAdmin) {
+      consumeOpenToolioSync();
+      onToolioSyncOpenHandled?.();
       toast.error('A Project Partner admin account is required to open Toolio Sync.');
       navigate('/', { replace: true, state: { view: 'admin' } });
       return;
     }
+    consumeOpenToolioSync();
     setRemovalRequestsOpen(true);
+    onToolioSyncOpenHandled?.();
     navigate('/', { replace: true, state: { view: 'admin' } });
-  }, [accessLoading, isAdmin, location.search, location.state, navigate]);
+  }, [
+    accessLoading,
+    isAdmin,
+    location.search,
+    location.state,
+    navigate,
+    openToolioSync,
+    onToolioSyncOpenHandled,
+  ]);
 
   if (accessLoading) {
     return (

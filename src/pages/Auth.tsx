@@ -17,6 +17,7 @@ import { useGlobalPublicSettings } from '@/hooks/useGlobalPublicSettings';
 import { ProjectPartnerLogo } from '@/components/ProjectPartnerLogo';
 import { ToolioPopupCallback } from '@/components/ToolioPopupCallback';
 import { isToolioOAuthPopupWindow } from '@/utils/toolioOAuthPopup';
+import { markOpenToolioSync } from '@/utils/toolioDeepLinks';
 import { toast } from 'sonner';
 
 const ONBOARDING_STORAGE_KEY = 'project_partner_onboarding';
@@ -177,6 +178,7 @@ function AuthPage() {
     flushPendingOnboarding(user.email ?? '', user.id, viaToolio).then(() => {
       const returnPath = searchParams.get('return');
       if (returnPath === 'admin-requests') {
+        markOpenToolioSync();
         navigate('/?requests=1', { replace: true, state: { view: 'admin', openRequests: true } });
         return;
       }
