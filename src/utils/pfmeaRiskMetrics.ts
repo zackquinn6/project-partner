@@ -1,10 +1,8 @@
 /**
  * PFMEA scoring. The single source of truth for both the authoring grid and every consumer.
  *
- * Nothing here substitutes a score for a missing one. A line whose severity, occurrence, or
- * detection has not been authored is unscored, and unscored is reported as its own state.
- * The previous behaviour of standing in 10 for a missing occurrence or detection reported
- * maximum risk for analysis nobody had done, which is worse than reporting nothing.
+ * Severity, occurrence, and detection default to 10 (worst case) until an author sets a
+ * lower value. Missing/null scores are not a separate "unscored / do not prioritize" state.
  *
  * Priority comes from the Action Priority table in pfmea_action_priority_rules, retuned so
  * severity leads, occurrence weighs second, and detection cannot buy down either. RPN is
@@ -20,6 +18,14 @@ import {
   type ActionPriority,
   type RiskDimension,
 } from '@/utils/riskDimensions';
+
+/** Worst-case score on the 1-10 scale until the author proves otherwise. */
+export const WORST_CASE_RISK_SCORE = 10;
+
+/** Treat a missing score as worst case (10). */
+export function scoreOrWorstCase(score: number | null | undefined): number {
+  return score == null ? WORST_CASE_RISK_SCORE : score;
+}
 
 export interface PfmeaControlLike {
   control_type: string;
@@ -46,38 +52,44 @@ export interface PfmeaFailureModeLike {
 }
 
 /**
- * Highest authored severity across the failure mode's effects, falling back to the failure
- * mode's own severity column only when no effects are listed at all. Null when neither has
- * been authored.
+ * Highest severity across the failure mode's effects (null effect scores count as 10),
+ * falling back to the failure mode's own severity column (also defaulting to 10) when no
+ * effects are listed.
  */
-export function maxPfmeaSeverityForFailureMode(fm: PfmeaFailureModeLike): number | null {
-  const effectScores = (fm.pfmea_potential_effects ?? [])
-    .map((e) => e.severity_score)
-    .filter((score): score is number => score != null);
-  if (effectScores.length > 0) return Math.max(...effectScores);
-  if ((fm.pfmea_potential_effects ?? []).length > 0) return null;
-  return fm.severity_score ?? null;
+export function maxPfmeaSeverityForFailureMode(fm: PfmeaFailureModeLike): number {
+  const effects = fm.pfmea_potential_effects ?? [];
+  if (effects.length > 0) {
+    return Math.max(...effects.map((e) => scoreOrWorstCase(e.severity_score)));
+  }
+  return scoreOrWorstCase(fm.severity_score);
 }
 
 /**
- * Best (lowest) detection score among the failure mode's detection controls. Null when there
- * are no detection controls, or when any of them is unscored: a partially scored set cannot
- * honestly claim a best.
+ * Best (lowest) detection score among detection controls. Missing detection scores and a
+ * line with no detection controls both read as 10: detection has not been proven.
  */
-export function minPfmeaDetectionScoreForFailureMode(fm: PfmeaFailureModeLike): number | null {
+export function minPfmeaDetectionScoreForFailureMode(fm: PfmeaFailureModeLike): number {
   const detection = (fm.pfmea_controls ?? []).filter((c) => c.control_type === 'detection');
-  if (detection.length === 0) return null;
-  if (detection.some((c) => c.detection_score == null)) return null;
-  return Math.min(...detection.map((c) => c.detection_score as number));
+  if (detection.length === 0) return WORST_CASE_RISK_SCORE;
+  return Math.min(...detection.map((c) => scoreOrWorstCase(c.detection_score)));
+}
+
+/**
+ * Worst (highest) occurrence across causes. No causes, or a null cause score, reads as 10.
+ */
+export function maxPfmeaOccurrenceForFailureMode(fm: PfmeaFailureModeLike): number {
+  const causes = fm.pfmea_potential_causes ?? [];
+  if (causes.length === 0) return WORST_CASE_RISK_SCORE;
+  return Math.max(...causes.map((c) => scoreOrWorstCase(c.occurrence_score)));
 }
 
 /** One grid line: a failure mode paired with one of its causes, or the bare failure mode. */
 export interface PfmeaLine {
   failureMode: PfmeaFailureModeLike;
   cause: PfmeaCauseLike | null;
-  severity: number | null;
-  occurrence: number | null;
-  detection: number | null;
+  severity: number;
+  occurrence: number;
+  detection: number;
 }
 
 export function pfmeaLinesForFailureMode(fm: PfmeaFailureModeLike): PfmeaLine[] {
@@ -86,37 +98,38 @@ export function pfmeaLinesForFailureMode(fm: PfmeaFailureModeLike): PfmeaLine[] 
   const causes = fm.pfmea_potential_causes ?? [];
 
   if (causes.length === 0) {
-    return [{ failureMode: fm, cause: null, severity, occurrence: null, detection }];
+    return [
+      {
+        failureMode: fm,
+        cause: null,
+        severity,
+        occurrence: WORST_CASE_RISK_SCORE,
+        detection,
+      },
+    ];
   }
   return causes.map((cause) => ({
     failureMode: fm,
     cause,
     severity,
-    occurrence: cause.occurrence_score ?? null,
+    occurrence: scoreOrWorstCase(cause.occurrence_score),
     detection,
   }));
 }
 
-export function isLineScored(
-  line: Pick<PfmeaLine, 'severity' | 'occurrence' | 'detection'>
-): line is { severity: number; occurrence: number; detection: number } & PfmeaLine {
-  return line.severity != null && line.occurrence != null && line.detection != null;
-}
-
 /**
- * Risk priority number for one line, or null when the line is not fully scored.
- * Ordering aid only. Never a priority driver.
+ * Risk priority number for one line. Ordering aid only. Never a priority driver.
  */
-export function calculateRPN(fm: PfmeaFailureModeLike, cause: PfmeaCauseLike | null): number | null {
+export function calculateRPN(fm: PfmeaFailureModeLike, cause: PfmeaCauseLike | null): number {
   const severity = maxPfmeaSeverityForFailureMode(fm);
-  const occurrence = cause?.occurrence_score ?? null;
+  const occurrence = cause
+    ? scoreOrWorstCase(cause.occurrence_score)
+    : maxPfmeaOccurrenceForFailureMode(fm);
   const detection = minPfmeaDetectionScoreForFailureMode(fm);
-  if (severity == null || occurrence == null || detection == null) return null;
   return Math.round(severity * occurrence * detection);
 }
 
-export function lineRPN(line: PfmeaLine): number | null {
-  if (!isLineScored(line)) return null;
+export function lineRPN(line: PfmeaLine): number {
   return Math.round(line.severity * line.occurrence * line.detection);
 }
 
@@ -124,35 +137,35 @@ export function lineActionPriority(
   line: PfmeaLine,
   table: ActionPriorityTable,
   dimension: RiskDimension
-): ActionPriority | null {
-  if (!isLineScored(line)) return null;
+): ActionPriority {
   return resolveActionPriority(table, dimension, line.severity, line.occurrence, line.detection);
 }
 
 /**
  * The failure mode's priority is the worst of its lines, because a single frequent cause is
- * enough to require action. Averaging occurrence across causes, as the previous
- * implementation did, let rare causes dilute a frequent one out of the action list.
- *
- * Null when no line is fully scored.
+ * enough to require action. Averaging occurrence across causes would let rare causes dilute a
+ * frequent one out of the action list.
  */
 export function calculateActionPriority(
   fm: PfmeaFailureModeLike,
   table: ActionPriorityTable,
   dimension: RiskDimension
-): ActionPriority | null {
-  const priorities = pfmeaLinesForFailureMode(fm)
-    .map((line) => lineActionPriority(line, table, dimension))
-    .filter((ap): ap is ActionPriority => ap != null);
-  return worstActionPriority(priorities);
+): ActionPriority {
+  const priorities = pfmeaLinesForFailureMode(fm).map((line) =>
+    lineActionPriority(line, table, dimension)
+  );
+  const worst = worstActionPriority(priorities);
+  if (worst == null) {
+    // Every line is fully scored under default-10; table resolution always returns H/M/L.
+    return 'H';
+  }
+  return worst;
 }
 
-/** Highest RPN across the failure mode's scored lines, or null when none are scored. */
-export function maxRpnForFailureMode(fm: PfmeaFailureModeLike): number | null {
-  const values = pfmeaLinesForFailureMode(fm)
-    .map(lineRPN)
-    .filter((rpn): rpn is number => rpn != null);
-  return values.length > 0 ? Math.max(...values) : null;
+/** Highest RPN across the failure mode's lines. */
+export function maxRpnForFailureMode(fm: PfmeaFailureModeLike): number {
+  const values = pfmeaLinesForFailureMode(fm).map(lineRPN);
+  return Math.max(...values);
 }
 
 /**
@@ -200,17 +213,12 @@ export function hasPreventionControlGap(fm: PfmeaFailureModeLike): boolean {
 }
 
 export interface PfmeaAggregateMetrics {
-  /** Null when no line in the set is fully scored. */
   maxRpn: number | null;
   lineCount: number;
-  /** Lines missing at least one of severity, occurrence, or detection. */
-  unscoredLineCount: number;
   uniqueRpnCount: number;
   high: number;
   medium: number;
   low: number;
-  /** Failure modes with no scored line at all. */
-  unscoredFailureModeCount: number;
   failureModeCount: number;
   /** Failure modes with no prevention control to act on. */
   preventionGapCount: number;
@@ -224,29 +232,22 @@ export function aggregatePfmeaMetrics(
   const rpnValues = new Set<number>();
   let maxRpn: number | null = null;
   let lineCount = 0;
-  let unscoredLineCount = 0;
   let high = 0;
   let medium = 0;
   let low = 0;
-  let unscoredFailureModeCount = 0;
   let preventionGapCount = 0;
 
   for (const fm of failureModes) {
     const ap = calculateActionPriority(fm, table, dimension);
     if (ap === 'H') high += 1;
     else if (ap === 'M') medium += 1;
-    else if (ap === 'L') low += 1;
-    else unscoredFailureModeCount += 1;
+    else low += 1;
 
     if (hasPreventionControlGap(fm)) preventionGapCount += 1;
 
     for (const line of pfmeaLinesForFailureMode(fm)) {
       lineCount += 1;
       const rpn = lineRPN(line);
-      if (rpn == null) {
-        unscoredLineCount += 1;
-        continue;
-      }
       rpnValues.add(rpn);
       maxRpn = maxRpn == null ? rpn : Math.max(maxRpn, rpn);
     }
@@ -255,12 +256,10 @@ export function aggregatePfmeaMetrics(
   return {
     maxRpn,
     lineCount,
-    unscoredLineCount,
     uniqueRpnCount: rpnValues.size,
     high,
     medium,
     low,
-    unscoredFailureModeCount,
     failureModeCount: failureModes.length,
     preventionGapCount,
   };

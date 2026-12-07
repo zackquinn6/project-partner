@@ -2,8 +2,9 @@
  * Scoring for the parallel register that owns safety, schedule, and budget risk.
  *
  * These risks go through the same Action Priority table as PFMEA quality lines, so a safety
- * risk and a quality failure mode are ranked by one method. A row that has not been classified
- * into a component, or has not been scored, has no priority: that is reported, not filled in.
+ * risk and a quality failure mode are ranked by one method. Missing severity, occurrence, or
+ * detection scores default to 10 (worst case) until the author proves a lower value. A row
+ * still needs a component before it can be prioritized.
  */
 
 import {
@@ -11,6 +12,7 @@ import {
   type ActionPriorityTable,
 } from '@/utils/actionPriorityTable';
 import type { ActionPriority, RegisterRiskDimension } from '@/utils/riskDimensions';
+import { scoreOrWorstCase } from '@/utils/pfmeaRiskMetrics';
 
 export interface RegisterRiskScores {
   riskDimension: RegisterRiskDimension | null;
@@ -24,7 +26,7 @@ export interface RegisterRiskPriority {
   /** Tie-break ordering inside a priority class only. */
   rpn: number | null;
   /** Why there is no priority, for the authoring UI to show. */
-  unscoredReason: 'unclassified' | 'missing_scores' | null;
+  unscoredReason: 'unclassified' | null;
 }
 
 export function registerRiskPriority(
@@ -36,26 +38,20 @@ export function registerRiskPriority(
   if (riskDimension == null) {
     return { actionPriority: null, rpn: null, unscoredReason: 'unclassified' };
   }
-  if (severityScore == null || occurrenceScore == null || detectionScore == null) {
-    return { actionPriority: null, rpn: null, unscoredReason: 'missing_scores' };
-  }
 
-  const rpn = Math.round(severityScore * occurrenceScore * detectionScore);
+  const severity = scoreOrWorstCase(severityScore);
+  const occurrence = scoreOrWorstCase(occurrenceScore);
+  const detection = scoreOrWorstCase(detectionScore);
+  const rpn = Math.round(severity * occurrence * detection);
 
   if (!table) {
-    // The scores are complete but the table has not loaded. RPN is arithmetic and safe to
-    // return; priority is not, so it stays null.
+    // The scores are complete (via default-10) but the table has not loaded. RPN is arithmetic
+    // and safe to return; priority is not, so it stays null.
     return { actionPriority: null, rpn, unscoredReason: null };
   }
 
   return {
-    actionPriority: resolveActionPriority(
-      table,
-      riskDimension,
-      severityScore,
-      occurrenceScore,
-      detectionScore
-    ),
+    actionPriority: resolveActionPriority(table, riskDimension, severity, occurrence, detection),
     rpn,
     unscoredReason: null,
   };
@@ -66,5 +62,4 @@ export const REGISTER_RISK_UNSCORED_MESSAGE: Record<
   string
 > = {
   unclassified: 'Pick a component before this risk can be prioritized.',
-  missing_scores: 'Set all three scores before this risk can be prioritized.',
 };

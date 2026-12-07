@@ -16,8 +16,7 @@
  * severe", which is the failure mode of most quality systems: a list nobody reads.
  *
  * An item whose driver has not been classified is not a KC and is not assumed safe either. It
- * is reported as unclassified, the same way an unscored risk line is reported rather than
- * defaulted.
+ * is reported as unclassified. Missing S/O/D scores default to worst-case 10 for priority.
  */
 
 import type { Database } from '@/integrations/supabase/types';
@@ -143,7 +142,7 @@ export function occurrenceDriverOrThrow(
 export type KcDisqualification =
   /** Nobody has said what drives this occurrence, so it cannot be judged. */
   | 'unclassified_driver'
-  /** The line has no priority yet, because it is not fully scored. */
+  /** Priority could not be resolved (Action Priority table missing). */
   | 'unscored'
   /** The priority is not urgent enough to single out. */
   | 'priority_does_not_qualify'
@@ -154,7 +153,7 @@ export type KcDisqualification =
 
 export const KC_DISQUALIFICATION_TEXT: Record<KcDisqualification, string> = {
   unclassified_driver: 'No occurrence driver recorded yet',
-  unscored: 'Not fully scored yet',
+  unscored: 'Priority table not available yet',
   priority_does_not_qualify: 'Priority is not high enough to single out',
   driver_not_human_variable: 'Occurrence is set by the process, not the person',
   mistake_proofed: 'A control already makes this error impossible',

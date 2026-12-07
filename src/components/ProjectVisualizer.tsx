@@ -468,7 +468,7 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">PFMEA Risks</div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Quality lines</div>
                   <div className="text-lg font-bold tabular-nums text-foreground">
                     {col.metrics?.lineCount ?? '–'}
                   </div>
@@ -593,11 +593,6 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
               <span className="text-success">
                 L {loading ? '…' : (projectPfmeaTotals?.low ?? '–')}
               </span>
-              {projectPfmeaTotals && projectPfmeaTotals.unscoredFailureModeCount > 0 ? (
-                <span className="text-muted-foreground">
-                  Unscored {projectPfmeaTotals.unscoredFailureModeCount}
-                </span>
-              ) : null}
             </div>
           </div>
 

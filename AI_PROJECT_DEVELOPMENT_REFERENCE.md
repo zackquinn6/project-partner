@@ -99,7 +99,7 @@ Adding rows to the shared `public.tools` and `public.materials` catalogs is **no
 <!-- PLANNING_STANDARD:BEGIN -->
 ## Shared product planning standard (generated)
 
-**Version:** `1.5.0` - **Source of truth:** `src/utils/projectPlanningStandard.ts`
+**Version:** `1.6.0` - **Source of truth:** `src/utils/projectPlanningStandard.ts`
 
 Do not hand-edit this block. Change the TypeScript module, then run `npm run sync:planning-standard`. Authoring/SQL field catalogs remain in §A / §B below.
 
@@ -128,7 +128,7 @@ Do not hand-edit this block. Change the TypeScript module, then run `npm run syn
 | ---- | ------ | ------ |
 | **Instruction detail** (`instruction`) | beginner / intermediate / advanced | Same steps; different prose depth (and media) via step_instructions rows. |
 | **Quality goal** (`quality`) | good / great / professional | Different process path: include or exclude steps and operations via min_quality_goal; outcome/process narrative via project_quality_levels (snapshotted onto the run). |
-| **Customization** (`customization`) | prime / alternate / if-necessary (+ micro-decisions) | Branching choices. Do not overload if-necessary for quality ladder gating. |
+| **Customization** (`customization`) | prime / alternate / if-necessary / rework (+ micro-decisions) | Branching choices. Rework operations stay out of the plan until a failure triggers them. Do not overload if-necessary for quality ladder gating or for rework. |
 
 - Axes are orthogonal. A beginner can run a Professional quality path (harder process with more scaffolding). Write all three instruction levels on quality-gated steps too.
 - Do not confuse quality goal Professional (finish / process ladder) with catalog or step skill_level Professional (who the work is sized for). Use clear labels: Quality goal vs Skill level.
@@ -261,12 +261,14 @@ Phases & operations = project management. Steps = instructions. Actions = micro 
 | `tools-alternates` | **Tools & alternates** - Primary tools and alternate options defined for steps that require tools. | 5 |
 | `materials-alternates` | **Materials & alternates** - Materials and quantities (and alternates where applicable) for each step. | 6 |
 | `pfmea` | **PFMEA** - Process FMEA (failure modes and effects) completed where relevant for the project. | 9 |
-| `risks` | **Risks** - Timeline and budget risks with mitigation strategies documented in project risk management. | 4 |
+| `risks` | **Risks** - Safety, schedule, and budget risks with mitigation strategies documented in project risk management. Quality failure modes belong in PFMEA. | 4 |
 | `outputs-priorities` | **Outputs / priorities** - Key product or process outputs identified and documented (what "done" looks like). | 3 |
 | `quality-control` | **Quality Control** - In-process QC nested as quality_control_* steps inside value-add operations, each linked to a Quality Control Methods catalog entry via outputs.qualityChecks; distinct QC ops/phases only for scheduled hold/soak/flood/pressure gates. | 1, 3 |
 | `error-correction` | **Error Correction** - Guidance for common errors and how to correct them (Error-Recovery instruction sections). | 2 |
 | `safety` | **Safety** - Safety guidance upfront and at relevant steps; reasons explained. | 2 |
 | `quality-goals` | **Quality goals** - Good / Great / Professional outcome and process content, plus min_quality_goal on steps that differ by level. | 11 |
+| `assumptions` | **Assumptions** - Every condition the plan depends on is listed as a project assumption: checked by a step output, branched to an operation that handles it, or accepted as outside the plan. | 12 |
+| `rework-paths` | **Rework paths** - Every failure mode a user can cause has a pre-built rework operation (new steps plus loop-backs to existing steps) linked to it, with its own outputs, time, and PFMEA. | 13 |
 
 ### Cross-cutting product rules
 
@@ -282,6 +284,8 @@ Phases & operations = project management. Steps = instructions. Actions = micro 
 - **Quality goals (Good / Great / Professional)** (`quality-goals`): Good, Great, and Professional are both outcome and process. Author three project_quality_levels rows per owning template, including kickoff_summary for the kickoff Goals one-liner. Gate extra process with operation_steps.min_quality_goal and phase_operations.min_quality_goal when a whole operation is quality-gated (null = all levels; great = Great+Professional; professional = Professional only). Do not overload if-necessary for quality gating. Adopted phases keep quality-impact content on the source project; runs snapshot contributing rows into project_run_quality_levels at create. Mid-run goal changes reshape incomplete forward steps and ops only; completed steps stay complete; Quality Control uses the current goal as the expected level.
 - **Content axes (instruction, quality, customization)** (`content-axes`): Axes are orthogonal. A beginner can run a Professional quality path (harder process with more scaffolding). Write all three instruction levels on quality-gated steps too.
 - **Professional naming (quality vs skill)** (`professional-naming`): Do not confuse quality goal Professional (finish / process ladder) with catalog or step skill_level Professional (who the work is sized for). Use clear labels: Quality goal vs Skill level.
+- **Assumptions (coverage boundary)** (`assumptions`): List every condition the plan depends on in project_assumptions. Cross-project conditions (structure sound, no natural disaster, utilities available) live once on the Standard Project Foundation; project conditions live on the owning template. Handle each one as checked (a step output verifies it and a branch operation handles a failure), branched (a branch operation already in the template handles it), or accepted (the plan has no response; violation ends success guarantee coverage). Accepted is the honest gap list: convert accepted assumptions into branched ones as the plan grows, rather than deleting them.
+- **Rework paths are planned operations** (`rework-paths`): Rework is never free text. Author it as a phase_operations row with flow_type rework in the phase where the failure is found, containing new steps (for example, remove failed tile) and loop-back steps that re-run existing steps by reference (operation_steps.repeats_operation_step_id) so their content, controls, and durations are reused. New rework steps meet the same step requirements as any step. Link each rework operation to the failure modes and outputs it recovers (rework_operation_triggers); failure modes on the rework steps link back to their own rework operation. A template is guarantee-ready only when every failure mode with a human-variable, non-mistake-proofed cause has a rework path.
 <!-- PLANNING_STANDARD:END -->
 
 ---
@@ -355,7 +359,7 @@ Reference implementation: `2026_04_04_migration_baseboard_dishwasher_caulking_st
 | `phase_operations` | `phase_id`; `operation_name`, `operation_description`, `display_order`, `estimated_time`, `flow_type` |
 | `operation_steps` | `operation_id`; title, description, enrichments—see Steps 1, 3, 5–8 |
 | `step_instructions` | `step_id` → `operation_steps.id`; levels beginner / intermediate / advanced; JSONB `content` |
-| `project_risks` | Template timeline/budget risks; see Step 4 |
+| `project_risks` | Template safety/schedule/budget risks; see Step 4 |
 | `tools` / `materials` | Shared catalogs; Steps 5–6 |
 | `pfmea_*` | Quality failure modes; Step 9 |
 | `project_quality_levels` | Good / Great / Professional outcome + process copy; Step 11 |
@@ -552,7 +556,7 @@ Per step: outputs with `name` (≤50 chars, prefer under 30), `description`, `ty
 
 **Scope:** the three components the register owns - **safety, schedule, and budget**. Quality is the PFMEA (Step 9). Attach to **root** template id (see §F). See `docs/RISK_ENGINE.md` for the shared model.
 
-**Every row needs a component and three scores**, or it is reported as unscored rather than prioritized: `risk_dimension` ∈ `safety` / `schedule` / `budget`, plus `severity_score`, `occurrence_score`, `detection_score` on 1-10 scales anchored in `pfmea_scoring` (detection inverted: high is bad). Action Priority comes from `pfmea_action_priority_rules`; never author a priority directly.
+**Every row needs a component.** `risk_dimension` ∈ `safety` / `schedule` / `budget`, plus `severity_score`, `occurrence_score`, `detection_score` on 1-10 scales anchored in `pfmea_scoring` (detection inverted: high is bad). Missing scores default to **10** (worst case until proven otherwise). Action Priority comes from `pfmea_action_priority_rules`; never author a priority directly.
 
 **Key Characteristic classification** (`occurrence_driver`, `prevention_strength`, `implicated_item_kind`, `implicated_item_id`): `occurrence_driver` FKs `risk_occurrence_drivers` and says what actually drives the frequency, `prevention_strength` ∈ `mistake_proof` / `procedural` / `none`, and the item pair points at the step 3 output, step 7 process variable, or step 5 / 6 tool or material id the risk lives on (`implicated_item_kind = 'step'` carries no id and requires `operation_step_id`). Leave a classification null rather than guessing: null is reported as unclassified, a wrong value silently changes the KC register.
 
@@ -589,7 +593,7 @@ Per step: outputs with `name` (≤50 chars, prefer under 30), `description`, `ty
 | `benefit` | string \| null | What if it happens / notes; include $ and/or day ranges when known |
 | `display_order` | number \| null | Register order |
 | `risk_dimension` | string \| null | `safety` / `schedule` / `budget`; required for the row to be prioritized |
-| `severity_score`, `occurrence_score`, `detection_score` | number \| null | 1-10 each; all three or the row counts as unscored |
+| `severity_score`, `occurrence_score`, `detection_score` | number \| null | 1-10 each; null reads as 10 (worst case until set lower) |
 | `occurrence_driver` | string \| null | FK `risk_occurrence_drivers.driver` |
 | `prevention_strength` | string \| null | `mistake_proof` / `procedural` / `none` |
 | `operation_step_id` | uuid \| null | Required when `implicated_item_kind` is set |
@@ -702,7 +706,7 @@ Related tables, all part of a complete PFMEA:
 | `pfmea_controls` | `control_type` `prevention` or `detection`. Detection controls carry `detection_score` 1-10 (inverted: high is bad). **`control_strength` is prevention-only** and is `mistake_proof` only when the control removes the opportunity for the error, which is also what disqualifies the item as a Key Characteristic |
 | `pfmea_action_items` | Required on lines that land High. Because the Action Priority table is tuned so another inspection does not move a High, an action has to change the method or remove the chance to get it wrong |
 
-**Never invent a score, a driver, or a strength to fill a column.** Unscored and unclassified are real states the risk engine reports; a guessed value silently changes what the user is told to pay attention to.
+**Scores default to 10 (worst case) until the author sets a lower value with evidence.** Do not invent a driver or a control strength to fill a column - unclassified drivers remain a real state. Do not invent a middle score (for example 5) to make a line look rated.
 
 ### Step 10 — `projects.description` + `projects.project_challenges`
 
@@ -746,6 +750,18 @@ If the user is uncomfortable with the listed challenges, they may choose not to 
 - Snapshot JSON must carry `min_quality_goal` so runs can filter at runtime. Mid-run goal changes reshape **incomplete** forward steps only; completed steps stay complete and visible. Quality Control uses the **current** `project_runs.initial_quality_goal` as the expected level.
 
 **Audit:** three level rows present; every non-null `min_quality_goal` is a valid value; gated steps have titles that still exist on owned phases.
+
+### Step 12 — Assumptions (`project_assumptions`)
+
+**Shared checklist:** `assumptions`.
+
+List every condition the plan depends on. Cross-project conditions (structure sound, no natural disaster, utilities available) live once on the Standard Project Foundation; project conditions live on the owning template. Handle each one as checked (a step output verifies it and a branch operation handles a failure), branched (a branch operation already in the template handles it), or accepted (the plan has no response; violation ends success guarantee coverage). Accepted is the honest gap list: convert accepted assumptions into branched ones as the plan grows, rather than deleting them.
+
+### Step 13 — Rework paths (`rework_operation_triggers`)
+
+**Shared checklist:** `rework-paths`.
+
+Every failure mode a user can cause has a pre-built rework operation (new steps plus loop-backs to existing steps) linked to it, with its own outputs, time, and PFMEA.
 
 ---
 

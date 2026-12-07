@@ -106,8 +106,8 @@ function ProcessMapPanel({ workflowPhases }: { workflowPhases: Phase[] }) {
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">
-          High-level flow with PFMEA risk counts per {granularity === 'phases' ? 'phase' : 'operation'}{' '}
-          (severities will link to PFMEA when connected).
+          Quality, safety, time, and cost risk counts per{' '}
+          {granularity === 'phases' ? 'phase' : 'operation'} when connected to the run list.
         </p>
         <ToggleGroup
           type="single"

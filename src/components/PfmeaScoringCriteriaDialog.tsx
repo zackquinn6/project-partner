@@ -35,10 +35,10 @@ function ScoringTableScroll({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Each component has its own severity anchors: safety on injury and code, schedule on days
- * lost, budget on dollars against planned spend, quality on the original scale. Occurrence and
- * detection guidance is component-specific too, because the same score means different things
- * for a delay than for a defect.
+ * Shared 1-10 rubrics for all four risk components. Quality is the PFMEA scale; safety,
+ * schedule, and budget use the same Action Priority method on the register. Each component has
+ * its own severity anchors: safety on injury and code, schedule on days lost, budget on dollars
+ * against planned spend, quality on finish consequence.
  */
 const DIMENSION_NOTE: Record<RiskDimension, string> = {
   quality: 'Severity is the consequence of missing the requirement on the finished work.',
@@ -107,7 +107,7 @@ export const PfmeaScoringCriteriaDialog: React.FC<PfmeaScoringCriteriaDialogProp
       <DialogContent className="!flex h-[90vh] max-h-[90vh] w-[80vw] max-w-[80vw] flex-col gap-0 overflow-hidden p-0 md:max-w-[80vw]">
         <div className="flex shrink-0 items-center justify-between gap-4 border-b px-6 py-4">
           <DialogHeader className="flex-1 space-y-0 border-0 p-0 text-left">
-            <DialogTitle>Scoring criteria</DialogTitle>
+            <DialogTitle>Risk scoring criteria</DialogTitle>
           </DialogHeader>
           <Button
             type="button"

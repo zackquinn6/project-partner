@@ -156,7 +156,7 @@ interface PFMEAFailureMode {
   operation_step_id: string;
   requirement_id: string;
   failure_mode: string;
-  /** Null until authored. An unscored line is reported as unscored, not scored as maximum. */
+  /** Null reads as worst-case 10 until the author sets a lower score. */
   severity_score: number | null;
   pfmea_potential_effects: PFMEAPotentialEffect[];
   pfmea_potential_causes: PFMEAPotentialCause[];
@@ -268,14 +268,14 @@ function PfmeaProcessVariablesReadonlyCell({
   workflowRowsForStep: WorkflowStepProcessVariableRow[] | undefined;
 }) {
   if (!cause) {
-    return <span className="text-xs italic text-muted-foreground">—</span>;
+    return <span className="text-xs italic text-muted-foreground">-</span>;
   }
   const names = buildUniquePfmeaProcessVariableNames(
     workflowRowsForStep,
     requirement.operation_steps?.process_variables
   );
   if (names.length === 0) {
-    return <span className="text-xs italic text-muted-foreground">—</span>;
+    return <span className="text-xs italic text-muted-foreground">-</span>;
   }
   return (
     <ul className="m-0 list-outside list-disc space-y-1 pl-4 text-xs leading-snug marker:text-muted-foreground">
@@ -409,7 +409,7 @@ function CauseClassificationControls({
 function getPotentialCauseSubtext(failureMode: PFMEAFailureMode, cause: PFMEAPotentialCause | null): string {
   if (cause?.cause_description) return cause.cause_description;
   const causes = failureMode.pfmea_potential_causes ?? [];
-  if (causes.length === 0) return '—';
+  if (causes.length === 0) return '-';
   return causes.map((c) => c.cause_description).join(' · ');
 }
 
@@ -446,7 +446,7 @@ const PFMEA_NAV_COLS: PfmeaNavColumn[] = [
   'recommended_actions',
 ];
 
-/** Solid background + border classes for Requirements→Recommended Actions headers (`sticky top` only — they scroll horizontally with the table). */
+/** Solid background + border classes for Requirements→Recommended Actions headers (`sticky top` only - they scroll horizontally with the table). */
 const PFMEA_SCROLL_HEADER_STICKY: Record<
   PfmeaNavColumn,
   { backgroundColor: string; className: string }
@@ -530,15 +530,15 @@ type PfmeaLineDeleteTarget =
     };
 
 function requirementPhaseName(r: PFMEARequirement): string {
-  return r.project_phases?.name ?? '—';
+  return r.project_phases?.name ?? '-';
 }
 
 function requirementOperationName(r: PFMEARequirement): string {
-  return r.phase_operations?.operation_name ?? '—';
+  return r.phase_operations?.operation_name ?? '-';
 }
 
 function requirementStepName(r: PFMEARequirement): string {
-  return r.operation_steps?.step_title ?? '—';
+  return r.operation_steps?.step_title ?? '-';
 }
 
 function phasePositionSortKey(phase: PFMEARequirement['project_phases']): number {
@@ -1073,8 +1073,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
       return;
     }
     try {
-      // No severity is set here. A new failure mode has not been analyzed, and seeding a
-      // middle score would make it indistinguishable from one an author actually rated.
+      // Worst-case severity until the author proves otherwise.
       const { error } = await supabase
         .from('pfmea_failure_modes')
         .insert({
@@ -1082,6 +1081,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
           operation_step_id: requirement.operation_step_id,
           requirement_id: requirement.id,
           failure_mode: 'New Failure Mode',
+          severity_score: 10,
         });
 
       if (error) throw error;
@@ -1096,9 +1096,8 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
   };
 
   /**
-   * Priority comes from the seeded action priority table, so it is not recomputed here.
-   * Null means the line is not fully scored, which the grid shows as unscored rather than
-   * as Low.
+   * Priority comes from the seeded action priority table. Missing S/O/D scores read as 10
+   * (worst case) until the author sets a lower value.
    */
   const actionPriorityFor = useCallback(
     (failureMode: PFMEAFailureMode): ActionPriority | null => {
@@ -1496,7 +1495,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
         className="inline-flex h-auto w-auto min-h-0 items-baseline gap-0 border-0 bg-transparent p-0 text-sm font-semibold text-muted-foreground shadow-none ring-0 ring-offset-0 hover:bg-muted/50 hover:text-foreground focus:ring-1 focus:ring-ring data-[state=open]:bg-muted/50 [&_svg]:hidden [&>span]:line-clamp-none"
         onPointerDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
-        title="Change severity (1–10)"
+        title="Change severity (1-10)"
       >
         <SelectValue>
           <span className="tabular-nums">({effect.severity_score})</span>
@@ -1527,7 +1526,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
             className={triggerClass}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
-            title="Change detection (1–10)"
+            title="Change detection (1-10)"
           >
             <SelectValue>
               <span className="tabular-nums">({control.detection_score})</span>
@@ -1543,9 +1542,9 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
           className={triggerClass}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
-          title="Set detection (1–10)"
+          title="Set detection (1-10)"
         >
-          <SelectValue placeholder="(—)" />
+          <SelectValue placeholder="(-)" />
         </SelectTrigger>
         <SelectContent>{items}</SelectContent>
       </Select>
@@ -1738,40 +1737,37 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
   );
 
   /**
-   * A null score renders as a visible blank marker, not an empty cell, so an author can tell
-   * "nobody has scored this" apart from "the column does not apply here".
+   * Null scores display as 10 (worst case until proven otherwise). Authors lower a score when
+   * evidence supports it.
    */
   const renderScoreCell = (
     value: number | null,
     onChange?: (value: string) => void
   ) => {
+    const display = value ?? 10;
     if (!onChange || !pfmeaIsEditable) {
       return (
         <div
-          className={cn(
-            'flex h-full min-h-8 w-full items-center justify-center text-sm font-bold tabular-nums',
-            value == null ? 'text-muted-foreground' : 'text-foreground'
-          )}
-          title={value == null ? 'Not scored' : undefined}
+          className="flex h-full min-h-8 w-full items-center justify-center text-sm font-bold tabular-nums text-foreground"
+          title={value == null ? 'Defaults to 10 until set lower' : undefined}
         >
-          {value ?? '–'}
+          {display}
         </div>
       );
     }
     return (
-      <Select value={value == null ? undefined : String(value)} onValueChange={onChange}>
+      <Select value={String(display)} onValueChange={onChange}>
         <SelectTrigger
           className={cn(
             'box-border h-full min-h-8 w-full min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 text-center text-sm font-bold tabular-nums shadow-none',
             'flex items-center justify-center ring-0 ring-offset-0 focus:ring-2 focus:ring-ring focus:ring-offset-0 focus-visible:rounded-none',
-            'hover:bg-muted/40 data-[state=open]:bg-muted/40 [&_svg]:hidden',
-            value == null ? 'text-muted-foreground' : 'text-foreground'
+            'hover:bg-muted/40 data-[state=open]:bg-muted/40 [&_svg]:hidden text-foreground'
           )}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
-          title={value == null ? 'Not scored' : undefined}
+          title={value == null ? 'Defaults to 10 until set lower' : undefined}
         >
-          <SelectValue placeholder="–" />
+          <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {Array.from({ length: 10 }, (_, i) => i + 1).map((num) => (
@@ -1790,13 +1786,12 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
       return;
     }
     try {
-      // Unscored on creation. The author sets severity from the rubric; a seeded 5 would look
-      // like a rated consequence.
       const { error } = await supabase
         .from('pfmea_potential_effects')
         .insert({
           failure_mode_id: failureModeId,
           effect_description: 'New potential effect',
+          severity_score: 10,
         });
 
       if (error) throw error;
@@ -1820,6 +1815,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
         .insert({
           failure_mode_id: failureModeId,
           cause_description: 'New potential cause',
+          occurrence_score: 10,
         });
 
       if (error) throw error;
@@ -1848,7 +1844,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
           cause_id: controlType === 'prevention' ? causeId ?? null : null,
           control_type: controlType,
           control_description: `New ${controlType} control`,
-          detection_score: null,
+          detection_score: controlType === 'detection' ? 10 : null,
         });
 
       if (error) throw error;
@@ -2525,7 +2521,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Target className="w-5 h-5" />
-              PFMEA — select template project
+              PFMEA - select template project
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -2639,7 +2635,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
       } as React.CSSProperties,
     });
 
-    /** Sticky on both axes so headers stay aligned with frozen body cells (do not use `relative` on th — it breaks sticky). */
+    /** Sticky on both axes so headers stay aligned with frozen body cells (do not use `relative` on th - it breaks sticky). */
     const frozenHeaderThStyle = (leftPx: number, widthPx: number): React.CSSProperties => ({
       position: 'sticky',
       left: leftPx,
@@ -3121,7 +3117,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
                                         kind: 'failure_mode',
                                         id: failureMode.id,
                                         title: 'Delete this failure mode?',
-                                        description: `This removes "${failureMode.failure_mode}" and all potential effects, causes, controls, and action items linked to it. Process steps stay unchanged — edit those in Process Map.`,
+                                        description: `This removes "${failureMode.failure_mode}" and all potential effects, causes, controls, and action items linked to it. Process steps stay unchanged - edit those in Process Map.`,
                                       }),
                                   },
                                 })}
@@ -3175,7 +3171,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
                                           kind: 'failure_mode',
                                           id: failureMode.id,
                                           title: 'Delete this failure mode?',
-                                          description: `This removes "${failureMode.failure_mode}" and all potential effects, causes, controls, and action items linked to it. Process steps stay unchanged — edit those in Process Map.`,
+                                          description: `This removes "${failureMode.failure_mode}" and all potential effects, causes, controls, and action items linked to it. Process steps stay unchanged - edit those in Process Map.`,
                                         }),
                                       { variant: 'toolbar' }
                                     )
@@ -3656,13 +3652,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
                         onMouseDown={(e) => pfmeaGridCellMouseDown(e, rowIndex, 'd')}
                       >
                         <div className="flex h-full min-h-8 w-full items-center justify-center">
-                          {failureMode ? (
-                            rowMinDetection != null ? (
-                              renderScoreCell(rowMinDetection, undefined)
-                            ) : (
-                              <span className="text-sm font-bold tabular-nums text-muted-foreground">—</span>
-                            )
-                          ) : null}
+                          {failureMode ? renderScoreCell(rowMinDetection, undefined) : null}
                         </div>
                       </TableCell>
 
@@ -3709,9 +3699,9 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
                               <Badge
                                 variant="outline"
                                 className="border-dashed text-xs font-normal text-muted-foreground"
-                                title="Severity, occurrence, and detection must all be set before this line can be prioritized."
+                                title="Action Priority table is still loading. Missing scores default to 10."
                               >
-                                Not scored
+                                Loading
                               </Badge>
                             )
                           ) : null}
@@ -3840,401 +3830,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
                     </TableRow>
                   );
 
-                  /* legacy rowspan-based render (kept temporarily during refactor)
-                  if (entry.kind === 'empty') {
-                    const { requirement } = entry;
-                    return (
-                      <TableRow
-                        key={`${requirement.id}-empty`}
-                        className={gridFocus.rowIndex === rowIndex ? 'bg-muted/40' : ''}
-                      >
-                        <TableCell rowSpan={1} className={cn(td, 'font-medium bg-muted/10')}>
-                          <div className="w-full min-w-0 text-sm break-words">{requirementPhaseName(requirement)}</div>
-                        </TableCell>
-                        <TableCell rowSpan={1} className={cn(td, 'font-medium bg-muted/5')}>
-                          <div className="w-full min-w-0 text-sm break-words">{requirementOperationName(requirement)}</div>
-                        </TableCell>
-                        <TableCell rowSpan={1} className={cn(td, 'font-medium bg-muted/10')}>
-                          <div className="w-full min-w-0 text-sm break-words">{requirementStepName(requirement)}</div>
-                        </TableCell>
-                        <TableCell className={cn(td, 'bg-muted/5')}>
-                          <div className="w-full min-w-0 text-xs text-muted-foreground font-normal break-words">
-                            {requirement.operation_steps?.description ?? ''}
-                          </div>
-                        </TableCell>
-                        <TableCell
-                          className={cn(td, band('requirements'), focusCellClass(rowIndex, 'requirements'))}
-                          onMouseDown={() => setGridFocus({ rowIndex, col: 'requirements' })}
-                        >
-                          <div className="flex w-full min-w-0 flex-col gap-1">
-                            <div className="w-full min-w-0 px-1.5 py-1 text-sm break-words">
-                              {requirement.requirement_text}
-                            </div>
-                            {gridFocus.rowIndex === rowIndex && gridFocus.col === 'requirements' ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                disabled={!pfmeaIsEditable}
-                                onClick={() => void addOutputToStep(requirement.operation_step_id)}
-                                className="h-6 px-1 text-xs self-start"
-                              >
-                                <Plus className="w-3 h-3 mr-1" />
-                                Add Output
-                              </Button>
-                            ) : null}
-                          </div>
-                        </TableCell>
-                        <TableCell
-                          colSpan={11}
-                          className={cn(td, 'py-2 text-sm text-muted-foreground', focusCellClass(rowIndex, 'failure_mode'))}
-                          onMouseDown={() => setGridFocus({ rowIndex, col: 'failure_mode' })}
-                        >
-                          No failure modes
-                        </TableCell>
-                      </TableRow>
-                    );
-                  }
 
-                  const { requirement, failureMode, firstInReq, groupSize } = entry;
-                  const rpn = calculateRPN(failureMode, null);
-                  const ap = calculateActionPriority(failureMode);
-                  const apColorClass = getActionPriorityRowClass(ap);
-
-                  return (
-                    <TableRow
-                      key={failureMode.id}
-                      className={`${apColorClass} ${gridFocus.rowIndex === rowIndex ? 'outline outline-1 outline-primary/50' : ''}`}
-                    >
-                      {firstInReq ? (
-                        <>
-                          <TableCell rowSpan={groupSize} className={cn(td, 'font-medium bg-muted/10')}>
-                            <div className="w-full min-w-0 text-sm break-words">{requirementPhaseName(requirement)}</div>
-                          </TableCell>
-                          <TableCell rowSpan={groupSize} className={cn(td, 'font-medium bg-muted/5')}>
-                            <div className="w-full min-w-0 text-sm break-words">{requirementOperationName(requirement)}</div>
-                          </TableCell>
-                          <TableCell rowSpan={groupSize} className={cn(td, 'font-medium bg-muted/10')}>
-                            <div className="w-full min-w-0 text-sm break-words">{requirementStepName(requirement)}</div>
-                          </TableCell>
-                          <TableCell rowSpan={groupSize} className={cn(td, 'bg-muted/5')}>
-                            <div className="w-full min-w-0 text-xs text-muted-foreground font-normal break-words">
-                              {requirement.operation_steps?.description ?? ''}
-                            </div>
-                          </TableCell>
-                          <TableCell
-                            rowSpan={groupSize}
-                            className={cn(td, band('requirements'), focusCellClass(rowIndex, 'requirements'))}
-                            onMouseDown={() => setGridFocus({ rowIndex, col: 'requirements' })}
-                          >
-                            <div className="flex w-full min-w-0 flex-col gap-1">
-                              <div className="w-full min-w-0 px-1.5 py-1 text-sm break-words">
-                                {requirement.requirement_text}
-                              </div>
-                              {gridFocus.rowIndex === rowIndex && gridFocus.col === 'requirements' ? (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  disabled={!pfmeaIsEditable}
-                                  onClick={() => void addOutputToStep(requirement.operation_step_id)}
-                                  className="h-6 px-1 text-xs self-start"
-                                >
-                                  <Plus className="w-3 h-3 mr-1" />
-                                  Add Output
-                                </Button>
-                              ) : null}
-                            </div>
-                          </TableCell>
-                        </>
-                      ) : null}
-                      <TableCell
-                        className={cn(td, band('failure_mode'), focusCellClass(rowIndex, 'failure_mode'))}
-                        onMouseDown={() => setGridFocus({ rowIndex, col: 'failure_mode' })}
-                      >
-                        <div className="flex w-full min-w-0 items-start gap-0.5">
-                          <div className="min-w-0 flex-1">
-                            {renderEditableCell(failureMode.failure_mode, failureMode.id, 'failure_mode', 'failure_mode', false, {
-                              fullWidth: true,
-                            })}
-                          </div>
-                          {pfmeaTrashButton('Delete failure mode and all lines under it', () =>
-                            setPfmeaLineDeleteTarget({
-                              kind: 'failure_mode',
-                              id: failureMode.id,
-                              title: 'Delete this failure mode?',
-                              description: `This removes "${failureMode.failure_mode}" and all potential effects, causes, controls, and action items linked to it. Process steps stay unchanged — edit those in Process Map.`,
-                            })
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell
-                        className={cn(td, band('effects'), 'min-w-0 max-w-none', focusCellClass(rowIndex, 'effects'))}
-                        onMouseDown={() => setGridFocus({ rowIndex, col: 'effects' })}
-                      >
-                        <div className="flex w-full min-w-0 flex-col gap-1">
-                          {failureMode.pfmea_potential_effects.map((effect) => (
-                            <div
-                              key={effect.id}
-                              className="flex w-full min-w-0 flex-wrap items-baseline gap-x-1 gap-y-0.5 border-b border-border/50 pb-1 last:border-b-0 last:pb-0"
-                            >
-                              <div className="min-w-0 flex-1">
-                                {renderEditableCell(
-                                  effect.effect_description,
-                                  effect.id,
-                                  'effect_description',
-                                  'effect',
-                                  false,
-                                  { fullWidth: true }
-                                )}
-                              </div>
-                              <div className="flex shrink-0 items-baseline gap-0.5">
-                                {renderEffectSeverityInParens(effect)}
-                                {pfmeaTrashButton('Delete potential effect', () =>
-                                  setPfmeaLineDeleteTarget({
-                                    kind: 'effect',
-                                    id: effect.id,
-                                    title: 'Delete this potential effect?',
-                                    description: 'This line will be removed from the PFMEA table.',
-                                  })
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => addPotentialEffect(failureMode.id)}
-                            className="h-6 px-1 text-xs"
-                          >
-                            <Plus className="w-3 h-3 mr-1" />
-                            Add Effect
-                          </Button>
-                        </div>
-                      </TableCell>
-                      <TableCell
-                        className={cn(td, band('s'), 'text-center text-sm font-bold tabular-nums', focusCellClass(rowIndex, 's'))}
-                        onMouseDown={() => setGridFocus({ rowIndex, col: 's' })}
-                      >
-                        {maxPfmeaSeverityForFailureMode(failureMode)}
-                      </TableCell>
-                      <TableCell
-                        className={cn(td, band('causes'), 'min-w-0', focusCellClass(rowIndex, 'causes'))}
-                        onMouseDown={() => setGridFocus({ rowIndex, col: 'causes' })}
-                      >
-                        <div className="flex w-full min-w-0 flex-col gap-1">
-                          {failureMode.pfmea_potential_causes.map((cause) => (
-                            <div key={cause.id} className="rounded border p-1 text-sm">
-                              <div className="flex items-start gap-0.5">
-                                <div className="min-w-0 flex-1">
-                                  {renderEditableCell(cause.cause_description, cause.id, 'cause_description', 'cause', false, {
-                                    fullWidth: true,
-                                  })}
-                                </div>
-                                {pfmeaTrashButton('Delete potential cause', () =>
-                                  setPfmeaLineDeleteTarget({
-                                    kind: 'cause',
-                                    id: cause.id,
-                                    title: 'Delete this potential cause?',
-                                    description:
-                                      'This line will be removed. Controls tied only to this cause are removed by the database.',
-                                  })
-                                )}
-                              </div>
-                              <div className="mt-0.5 text-xs text-muted-foreground">
-                                O:{' '}
-                                {renderEditableCell(
-                                  cause.occurrence_score.toString(),
-                                  cause.id,
-                                  'occurrence_score',
-                                  'cause_occurrence',
-                                  true
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => addPotentialCause(failureMode.id)}
-                            className="h-6 px-1 text-xs"
-                          >
-                            <Plus className="w-3 h-3 mr-1" />
-                            Add Cause
-                          </Button>
-                        </div>
-                      </TableCell>
-                      <TableCell
-                        className={cn(td, band('prevention_controls'), 'min-w-0', focusCellClass(rowIndex, 'prevention_controls'))}
-                        onMouseDown={() => setGridFocus({ rowIndex, col: 'prevention_controls' })}
-                      >
-                        <div className="flex w-full min-w-0 flex-col gap-1">
-                          {failureMode.pfmea_controls
-                            .filter((control) => control.control_type === 'prevention')
-                            .map((control) => (
-                              <div key={control.id} className="rounded border p-1 text-sm">
-                                <div className="flex items-start gap-0.5">
-                                  <div className="min-w-0 flex-1">
-                                    {renderEditableCell(control.control_description, control.id, 'control_description', 'control', false, {
-                                      fullWidth: true,
-                                    })}
-                                  </div>
-                                  {pfmeaTrashButton('Delete prevention control', () =>
-                                    setPfmeaLineDeleteTarget({
-                                      kind: 'control',
-                                      id: control.id,
-                                      title: 'Delete this prevention control?',
-                                      description: 'This control line will be removed from the PFMEA table.',
-                                    })
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => addControl(failureMode.id, 'prevention')}
-                            className="h-6 px-1 text-xs"
-                          >
-                            <Plus className="w-3 h-3 mr-1" />
-                            Add Prevention
-                          </Button>
-                        </div>
-                      </TableCell>
-                      <TableCell
-                        className={cn(td, band('o'), 'text-center text-sm font-bold tabular-nums', focusCellClass(rowIndex, 'o'))}
-                        onMouseDown={() => setGridFocus({ rowIndex, col: 'o' })}
-                      >
-                        {failureMode.pfmea_potential_causes.length > 0
-                          ? Math.round(
-                              failureMode.pfmea_potential_causes.reduce((sum, c) => sum + c.occurrence_score, 0) /
-                                failureMode.pfmea_potential_causes.length
-                            )
-                          : 10}
-                      </TableCell>
-                      <TableCell
-                        className={cn(td, band('detection_controls'), 'min-w-0', focusCellClass(rowIndex, 'detection_controls'))}
-                        onMouseDown={() => setGridFocus({ rowIndex, col: 'detection_controls' })}
-                      >
-                        <div className="flex w-full min-w-0 flex-col gap-1">
-                          {failureMode.pfmea_controls
-                            .filter((control) => control.control_type === 'detection')
-                            .map((control) => (
-                              <div key={control.id} className="rounded border p-1 text-sm">
-                                <div className="flex items-start gap-0.5">
-                                  <div className="min-w-0 flex-1">
-                                    {renderEditableCell(control.control_description, control.id, 'control_description', 'control', false, {
-                                      fullWidth: true,
-                                    })}
-                                  </div>
-                                  {pfmeaTrashButton('Delete detection control', () =>
-                                    setPfmeaLineDeleteTarget({
-                                      kind: 'control',
-                                      id: control.id,
-                                      title: 'Delete this detection control?',
-                                      description: 'This control line will be removed from the PFMEA table.',
-                                    })
-                                  )}
-                                </div>
-                                <div className="mt-0.5 text-xs text-muted-foreground">
-                                  D:{' '}
-                                  {renderEditableCell(
-                                    (control.detection_score || 5).toString(),
-                                    control.id,
-                                    'detection_score',
-                                    'control_detection',
-                                    true
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => addControl(failureMode.id, 'detection')}
-                            className="h-6 px-1 text-xs"
-                          >
-                            <Plus className="w-3 h-3 mr-1" />
-                            Add Detection
-                          </Button>
-                        </div>
-                      </TableCell>
-                      <TableCell
-                        className={cn(td, band('d'), 'text-center text-sm font-bold tabular-nums', focusCellClass(rowIndex, 'd'))}
-                        onMouseDown={() => setGridFocus({ rowIndex, col: 'd' })}
-                      >
-                        {(() => {
-                          const d = failureMode.pfmea_controls
-                            .filter((c) => c.control_type === 'detection' && c.detection_score != null)
-                            .map((c) => c.detection_score!);
-                          return d.length > 0 ? Math.min(...d, 10) : '—';
-                        })()}
-                      </TableCell>
-                      <TableCell
-                        className={cn(
-                          td,
-                          band('rpn'),
-                          'text-center text-lg font-bold tabular-nums',
-                          ap === 'H' ? 'text-destructive-soft' : ap === 'M' ? 'text-warning-soft' : 'text-success',
-                          focusCellClass(rowIndex, 'rpn')
-                        )}
-                        onMouseDown={() => setGridFocus({ rowIndex, col: 'rpn' })}
-                      >
-                        {rpn}
-                      </TableCell>
-                      <TableCell
-                        className={cn(td, band('ap'), 'text-center', focusCellClass(rowIndex, 'ap'))}
-                        onMouseDown={() => setGridFocus({ rowIndex, col: 'ap' })}
-                      >
-                        <Badge variant="outline" className={getActionPriorityBadgeClasses(ap)}>
-                          {ap === 'H' ? 'High' : ap === 'M' ? 'Medium' : 'Low'}
-                        </Badge>
-                      </TableCell>
-                      <TableCell
-                        className={cn(td, band('recommended_actions'), 'min-w-0', focusCellClass(rowIndex, 'recommended_actions'))}
-                        onMouseDown={() => setGridFocus({ rowIndex, col: 'recommended_actions' })}
-                      >
-                        <div className="flex w-full min-w-0 flex-col gap-1">
-                          {failureMode.pfmea_action_items.map((action) => (
-                            <div key={action.id} className="rounded border bg-info/10 p-1 text-sm">
-                              <div className="flex items-start gap-0.5">
-                                <div className="min-w-0 flex-1">
-                                  {renderEditableCell(action.recommended_action, action.id, 'recommended_action', 'action', false, {
-                                    fullWidth: true,
-                                  })}
-                                </div>
-                                {pfmeaTrashButton('Delete recommended action', () =>
-                                  setPfmeaLineDeleteTarget({
-                                    kind: 'action',
-                                    id: action.id,
-                                    title: 'Delete this recommended action?',
-                                    description: 'This action line will be removed from the PFMEA table.',
-                                  })
-                                )}
-                              </div>
-                              <div className="mt-1 text-xs text-muted-foreground">
-                                {action.responsible_person && `Assigned: ${action.responsible_person}`}
-                                {action.target_completion_date && ` | Due: ${action.target_completion_date}`}
-                              </div>
-                              <Badge variant="secondary" className="text-xs mt-1">
-                                {action.status.replace('_', ' ')}
-                              </Badge>
-                            </div>
-                          ))}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => addActionItem(failureMode.id)}
-                            className="h-6 px-1 text-xs"
-                          >
-                            <Plus className="w-3 h-3 mr-1" />
-                            Add Action
-                          </Button>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                */
                 })}
               </TableBody>
             </table>
@@ -4430,7 +4026,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
                         <span className="font-medium">High Priority (AP = H)</span>
                       </div>
                       <div className="text-2xl font-bold text-destructive-soft">
-                        {pfmeaMetrics ? pfmeaMetrics.high : '—'}
+                        {pfmeaMetrics ? pfmeaMetrics.high : '-'}
                       </div>
                     </div>
                     <div className="bg-category-3/10 p-4 rounded-lg">
@@ -4467,11 +4063,6 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
                         { label: 'High (H)', color: 'bg-destructive-soft', count: pfmeaMetrics.high },
                         { label: 'Medium (M)', color: 'bg-warning-soft', count: pfmeaMetrics.medium },
                         { label: 'Low (L)', color: 'bg-success', count: pfmeaMetrics.low },
-                        {
-                          label: 'Not scored',
-                          color: 'bg-muted-foreground/40',
-                          count: pfmeaMetrics.unscoredFailureModeCount,
-                        },
                       ].map((item) => (
                         <div key={item.label} className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
@@ -4491,12 +4082,10 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
                         ) : (
                           <p>Every failure mode has a prevention control on each cause.</p>
                         )}
-                        {pfmeaMetrics.unscoredLineCount > 0 ? (
-                          <p className="mt-1">
-                            {pfmeaMetrics.unscoredLineCount} of {pfmeaMetrics.lineCount} lines are
-                            missing a severity, occurrence, or detection score.
-                          </p>
-                        ) : null}
+                        <p className="mt-1">
+                          Missing severity, occurrence, or detection scores default to 10 until set
+                          lower.
+                        </p>
                       </div>
                     </div>
                   )}
@@ -4523,7 +4112,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
                           <div className="font-mono text-xs">{proposal.template_step_id}</div>
                           <p className="text-xs text-muted-foreground">
                             Proposed score{' '}
-                            {String(proposal.payload?.proposed_occurrence_score ?? '—')} · SoK{' '}
+                            {String(proposal.payload?.proposed_occurrence_score ?? '-')} · SoK{' '}
                             {proposal.sok_level} · n={proposal.sample_size}
                           </p>
                           <div className="flex gap-2">

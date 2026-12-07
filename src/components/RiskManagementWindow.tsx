@@ -383,10 +383,12 @@ function riskFocusSeverityCounts(risks: Risk[]) {
   let medium = 0;
   let low = 0;
   for (const r of risks) {
-    const s = r.severity?.toLowerCase();
-    if (s === 'high') high += 1;
-    else if (s === 'medium') medium += 1;
-    else if (s === 'low') low += 1;
+    // Action Priority wins when scored so the summary matches triage; legacy free-text
+    // severity is only a fallback for rows that never received a component score.
+    const level = riskTriageLevel(r);
+    if (level === 'high') high += 1;
+    else if (level === 'medium') medium += 1;
+    else low += 1;
   }
   return { high, medium, low };
 }
@@ -502,8 +504,8 @@ interface RiskFormData {
   notes: string;
   status: 'open' | 'mitigated' | 'closed' | 'monitoring';
   /**
-   * Which component this risk belongs to, and its three scores on the shared scale. Null means
-   * the author has not classified or scored it, which is reported rather than assumed.
+   * Which component this risk belongs to, and its three scores on the shared scale. Null
+   * dimension means unclassified. Null scores read as worst-case 10 until authored lower.
    */
   risk_dimension: RegisterRiskDimension | null;
   severity_score: number | null;
@@ -533,9 +535,9 @@ const EMPTY_RISK_FORM: RiskFormData = {
   notes: '',
   status: 'open',
   risk_dimension: null,
-  severity_score: null,
-  occurrence_score: null,
-  detection_score: null,
+  severity_score: 10,
+  occurrence_score: 10,
+  detection_score: 10,
   operation_step_id: null,
   occurrence_driver: null,
   prevention_strength: null,

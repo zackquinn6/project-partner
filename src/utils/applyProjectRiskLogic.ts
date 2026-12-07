@@ -27,8 +27,10 @@ import {
   type StepItemSource,
 } from '@/utils/keyCharacteristics';
 import {
+  maxPfmeaOccurrenceForFailureMode,
   maxPfmeaSeverityForFailureMode,
   minPfmeaDetectionScoreForFailureMode,
+  scoreOrWorstCase,
 } from '@/utils/pfmeaRiskMetrics';
 import {
   evaluateProjectRiskLogic,
@@ -129,12 +131,15 @@ interface Stage1Load {
   unclassifiedControlStrengthCount: number;
 }
 
-/** Worst occurrence across the causes that have been scored, or null when none have been. */
-function worstOccurrence(causes: readonly { occurrence_score: number | null }[]): number | null {
-  const scored = causes
-    .map((cause) => cause.occurrence_score)
-    .filter((score): score is number => score != null);
-  return scored.length > 0 ? Math.max(...scored) : null;
+/** Map Action Priority onto the legacy free-text level columns still stored on run risks. */
+function legacyLevelFromActionPriority(
+  actionPriority: ActionPriority | null
+): 'low' | 'medium' | 'high' {
+  if (actionPriority === 'H') return 'high';
+  if (actionPriority === 'L') return 'low';
+  if (actionPriority === 'M') return 'medium';
+  // No priority yet (table missing): worst-case posture.
+  return 'high';
 }
 
 /** Step ids in the run's plan, including rework paths that Something Wrong placed there. */
@@ -185,11 +190,37 @@ async function inactiveReworkStepIds(
   return inactive;
 }
 
+async function loadStandardFoundationProjectId(): Promise<string> {
+  const { data, error } = await supabase.from('projects').select('id').eq('is_standard', true);
+  if (error) {
+    throw new Error(`Applied risk list could not read the standard foundation: ${error.message}`);
+  }
+  if (!data || data.length === 0) {
+    throw new Error('Standard project foundation not found (is_standard = true).');
+  }
+  if (data.length > 1) {
+    throw new Error(
+      `Expected exactly one Standard Project Foundation, found ${data.length}.`
+    );
+  }
+  const id = data[0]?.id;
+  if (!id) {
+    throw new Error('Standard project foundation not found (is_standard = true).');
+  }
+  return id;
+}
+
 async function loadStage1(
   pfmeaProjectId: string,
   templateRootIdForRisks: string,
   planStepIds: ReadonlySet<string>
 ): Promise<Stage1Load> {
+  const foundationProjectId = await loadStandardFoundationProjectId();
+  const registerProjectIds =
+    foundationProjectId === templateRootIdForRisks
+      ? [templateRootIdForRisks]
+      : [foundationProjectId, templateRootIdForRisks];
+
   const [failureModeResult, requirementResult, registerResult] = await Promise.all([
     supabase
       .from('pfmea_failure_modes')
@@ -204,9 +235,9 @@ async function loadStage1(
     supabase
       .from('project_risks')
       .select(
-        'id, risk_title, risk_dimension, severity_score, occurrence_score, detection_score, operation_step_id, occurrence_driver, prevention_strength, implicated_item_kind, implicated_item_id'
+        'id, project_id, risk_title, risk_dimension, severity_score, occurrence_score, detection_score, operation_step_id, occurrence_driver, prevention_strength, implicated_item_kind, implicated_item_id'
       )
-      .eq('project_id', templateRootIdForRisks),
+      .in('project_id', registerProjectIds),
   ]);
 
   for (const [label, result] of [
@@ -235,7 +266,27 @@ async function loadStage1(
   const failureModes = (failureModeResult.data ?? []).filter(
     (fm) => !inactiveRework.has(fm.operation_step_id)
   );
-  const registerRisks = (registerResult.data ?? []).filter(
+
+  // Template register rows win title collisions over foundation rows (same rule as run sync).
+  const templateRegisterRows = (registerResult.data ?? []).filter(
+    (risk) => risk.project_id === templateRootIdForRisks
+  );
+  const foundationRegisterRows = (registerResult.data ?? []).filter(
+    (risk) => risk.project_id === foundationProjectId && risk.project_id !== templateRootIdForRisks
+  );
+  const templateTitles = new Set(
+    templateRegisterRows
+      .map((risk) =>
+        typeof risk.risk_title === 'string' ? risk.risk_title.trim().toLowerCase() : ''
+      )
+      .filter((title) => title.length > 0)
+  );
+  const dedupedFoundationRows = foundationRegisterRows.filter((risk) => {
+    const title =
+      typeof risk.risk_title === 'string' ? risk.risk_title.trim().toLowerCase() : '';
+    return title.length > 0 && !templateTitles.has(title);
+  });
+  const registerRisks = [...dedupedFoundationRows, ...templateRegisterRows].filter(
     (risk) => risk.operation_step_id === null || !inactiveRework.has(risk.operation_step_id)
   );
   const stepIds = authoredStepIds.filter((id) => !inactiveRework.has(id));
@@ -267,28 +318,22 @@ async function loadStage1(
       );
     }
 
+    const fmLike = {
+      id: fm.id,
+      operation_step_id: fm.operation_step_id,
+      severity_score: fm.severity_score,
+      pfmea_potential_effects: fm.pfmea_potential_effects ?? [],
+      pfmea_potential_causes: fm.pfmea_potential_causes ?? [],
+      pfmea_controls: fm.pfmea_controls ?? [],
+    };
     items.push({
       targetKind: 'pfmea_failure_mode',
       targetId: fm.id,
       dimension: 'quality',
       operationStepId: fm.operation_step_id,
-      severityScore: maxPfmeaSeverityForFailureMode({
-        id: fm.id,
-        operation_step_id: fm.operation_step_id,
-        severity_score: fm.severity_score,
-        pfmea_potential_effects: fm.pfmea_potential_effects ?? [],
-        pfmea_potential_causes: fm.pfmea_potential_causes ?? [],
-        pfmea_controls: fm.pfmea_controls ?? [],
-      }),
-      occurrenceScore: worstOccurrence(fm.pfmea_potential_causes ?? []),
-      detectionScore: minPfmeaDetectionScoreForFailureMode({
-        id: fm.id,
-        operation_step_id: fm.operation_step_id,
-        severity_score: fm.severity_score,
-        pfmea_potential_effects: fm.pfmea_potential_effects ?? [],
-        pfmea_potential_causes: fm.pfmea_potential_causes ?? [],
-        pfmea_controls: fm.pfmea_controls ?? [],
-      }),
+      severityScore: maxPfmeaSeverityForFailureMode(fmLike),
+      occurrenceScore: maxPfmeaOccurrenceForFailureMode(fmLike),
+      detectionScore: minPfmeaDetectionScoreForFailureMode(fmLike),
     });
 
     qualityContext.set(fm.id, {
@@ -346,9 +391,9 @@ async function loadStage1(
       targetId: risk.id,
       dimension: risk.risk_dimension,
       operationStepId: risk.operation_step_id ?? null,
-      severityScore: risk.severity_score ?? null,
-      occurrenceScore: risk.occurrence_score ?? null,
-      detectionScore: risk.detection_score ?? null,
+      severityScore: scoreOrWorstCase(risk.severity_score),
+      occurrenceScore: scoreOrWorstCase(risk.occurrence_score),
+      detectionScore: scoreOrWorstCase(risk.detection_score),
     });
 
     kcSources.set(`template_risk:${risk.id}`, [
@@ -398,24 +443,37 @@ function appliedScoringFields(item: AppliedRiskItem) {
   };
 }
 
-/** Repair rows that still lack likelihood/severity after scoring writes. */
+/**
+ * Repair rows that still lack likelihood/severity after scoring writes.
+ * Uses Action Priority when present; otherwise worst-case high (not invented medium).
+ */
 async function fillMissingRunRiskLevels(projectRunId: string): Promise<void> {
-  const { error: severityError } = await supabase
+  const { data, error } = await supabase
     .from('project_run_risks')
-    .update({ severity: 'medium' })
+    .select('id, severity, likelihood, action_priority')
     .eq('project_run_id', projectRunId)
-    .is('severity', null);
-  if (severityError) {
-    throw new Error(`Applied risk list could not default missing severity: ${severityError.message}`);
+    .or('severity.is.null,likelihood.is.null');
+  if (error) {
+    throw new Error(`Applied risk list could not read missing severity rows: ${error.message}`);
   }
 
-  const { error: likelihoodError } = await supabase
-    .from('project_run_risks')
-    .update({ likelihood: 'medium' })
-    .eq('project_run_id', projectRunId)
-    .is('likelihood', null);
-  if (likelihoodError) {
-    throw new Error(`Applied risk list could not default missing likelihood: ${likelihoodError.message}`);
+  for (const row of data ?? []) {
+    const level = legacyLevelFromActionPriority(
+      isActionPriority(row.action_priority) ? row.action_priority : null
+    );
+    const patch: { severity?: string; likelihood?: string } = {};
+    if (row.severity == null) patch.severity = level;
+    if (row.likelihood == null) patch.likelihood = level;
+    if (Object.keys(patch).length === 0) continue;
+    const { error: updateError } = await supabase
+      .from('project_run_risks')
+      .update(patch)
+      .eq('id', row.id);
+    if (updateError) {
+      throw new Error(
+        `Applied risk list could not default missing severity/likelihood: ${updateError.message}`
+      );
+    }
   }
 }
 
@@ -562,12 +620,16 @@ async function writeQualityRow(
     throw new Error(`Applied risk list could not read the run's risks: ${existingError.message}`);
   }
 
+  const legacyLevel = legacyLevelFromActionPriority(item.actionPriority);
+
   if (existing) {
     const { error } = await supabase
       .from('project_run_risks')
       .update({
         risk_title: translation.title,
         risk_description: translation.description,
+        likelihood: legacyLevel,
+        severity: legacyLevel,
         ...appliedScoringFields(item),
       })
       .eq('id', existing.id);
@@ -583,8 +645,8 @@ async function writeQualityRow(
     source_template_id: item.targetId,
     risk_title: translation.title,
     risk_description: translation.description,
-    likelihood: 'medium',
-    severity: 'medium',
+    likelihood: legacyLevel,
+    severity: legacyLevel,
     ...appliedScoringFields(item),
   });
   if (error) {
@@ -597,9 +659,16 @@ async function writeQualityRow(
  * scoring on top of the row that is there.
  */
 async function writeRegisterRow(projectRunId: string, item: AppliedRiskItem): Promise<void> {
+  const legacyLevel = legacyLevelFromActionPriority(item.actionPriority);
   const { data, error } = await supabase
     .from('project_run_risks')
-    .update({ source: 'register', source_template_id: item.targetId, ...appliedScoringFields(item) })
+    .update({
+      source: 'register',
+      source_template_id: item.targetId,
+      likelihood: legacyLevel,
+      severity: legacyLevel,
+      ...appliedScoringFields(item),
+    })
     .eq('project_run_id', projectRunId)
     .eq('template_risk_id', item.targetId)
     .select('id');

@@ -3,7 +3,7 @@
  *
  * Counts rather than a single score, because a project with one High and a project with nine
  * Lows are not the same problem and averaging them into a number hides which one to work on.
- * Unscored items are their own count: an item nobody scored is not a Low.
+ * Rows without an Action Priority (usually unclassified dimension) are their own count.
  */
 
 import {
@@ -130,8 +130,7 @@ export interface RiskPriorityOrderRow {
 
 /**
  * Worst priority first, then the bigger RPN, then alphabetical, so "top items" means the same
- * thing in the register and in the dashboard. Unscored rows sort last rather than being given
- * a priority they do not have.
+ * thing in the register and in the dashboard. Rows without Action Priority sort last.
  */
 export function compareByRiskPriority(a: RiskPriorityOrderRow, b: RiskPriorityOrderRow): number {
   const apA = isActionPriority(a.action_priority) ? actionPriorityUrgency(a.action_priority) : 0;

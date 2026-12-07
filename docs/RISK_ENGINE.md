@@ -165,12 +165,13 @@ User-facing wording for each level lives in `risk_action_priority_labels`, also 
 | M | Have a safeguard ready | Set up your check or backup before you start, not after. |
 | L | Nothing needed | Covered by the normal instructions. |
 
-### Unscored is a real state
+### Worst-case default is 10
 
-Nothing in the scoring path substitutes a number for a missing one. If severity, occurrence, or
-detection is absent, `calculateActionPriority` and `calculateRPN` return `null`, and the item is
-counted as unscored rather than as Low. The old behavior of standing in a default reported
-analysis nobody had done, which is worse than reporting nothing.
+Severity, occurrence, and detection intentionally default to **10**. A risk is assumed worst
+case until the author proves otherwise by setting a lower score. Missing/null scores are not a
+separate "unscored / do not prioritize" carve-out for Action Priority. New PFMEA and register
+score fields start at 10 on insert; the shared metrics helpers (`scoreOrWorstCase`) apply the
+same rule when reading older nulls.
 
 ## 3. Stage 1: template risk
 
@@ -238,9 +239,9 @@ foundation risks first, then template risks, onto `project_run_risks`, deduplica
 case-insensitive title, and marks the foundation-derived rows `from_standard_foundation = true`.
 Risk Radar can filter them out.
 
-Note the boundary: foundation risks reach the run, but Stage 1 loading in
-`applyProjectRiskLogicToRun` only reads `project_risks` for the template root, so foundation
-risks are not scored, not dimensioned, and not personalized. See the gaps section.
+Foundation register risks load into Stage 1 alongside the template register (template titles
+win collisions). Missing S/O/D scores default to 10. Rows still need a `risk_dimension` to
+receive Action Priority.
 
 ## 4. Stage 2: the logic layer
 
@@ -347,7 +348,7 @@ risk silently.
 | Column | Meaning |
 | --- | --- |
 | `project_id` | Template the rule belongs to |
-| `target_kind` | `pfmea_requirement`, `pfmea_failure_mode`, or `template_risk` |
+| `target_kind` | `pfmea_failure_mode` or `template_risk` |
 | `target_id` | Polymorphic, validated by a `BEFORE INSERT OR UPDATE` trigger |
 | `conditions` | JSONB array of `{ signal, operator, values }`, ANDed. Empty means always |
 | `effect` | `adjust_occurrence`, `adjust_detection`, `include`, or `exclude` |
@@ -460,7 +461,7 @@ makes impossible is not a KC, because there is nothing for the user to watch. Wi
 the list degenerates into "everything severe", which is the failure mode of most quality
 systems.
 
-Unclassified is a real state, matching the unscored precedent. A cause or risk with a null
+Unclassified is a real state for occurrence drivers. A cause or risk with a null
 `occurrence_driver` is not a KC and is not assumed safe. It is counted and reported in both
 authoring surfaces, because an unclassified cause excludes an item silently.
 
@@ -631,35 +632,17 @@ Things this document would otherwise imply exist.
 Installation now has seeded `project_risk_rules` (see §9a). Other catalog templates still ship
 without rules, so personalization there remains a no-op until authored.
 
-**Foundation risks are not part of the four-component system.** They reach the run and appear
-in Risk Radar, but Stage 1 loading only reads `project_risks` for the template root. Foundation
-rows arrive with no `risk_dimension`, no scores, and no Action Priority, so they show as
-untracked in the rollup and get no personalization. Fixing this means loading the standard
-project's risks into Stage 1 and dimensioning the seeded foundation rows.
-
-**`pfmea_requirement` is an unreachable rule target.** It is allowed by the table constraint,
-by `RISK_RULE_TARGET_KINDS`, and by the trigger, but `loadStage1` only builds items for
-`pfmea_failure_mode` and `template_risk`, and the authoring UI only opens for those two. A rule
-targeting a requirement would validate, save, and never match anything.
-
 **`project_run_risks.is_spiked` is dead.** The column exists with a default of false and is
 never written or read.
 
-**The Risk Radar header shows two scoring systems at once.** The "Current Risk Summary"
-High/Med/Low counts still come from the legacy free-text `project_run_risks.severity`, while
-the four-component strip below it comes from `action_priority`. They can disagree on the same
-run. The triage walkthrough prefers `action_priority` and falls back to the legacy field, so
-the fallback path is still live.
-
-**Title-collision dedupe prefers the template register.** The template sync still
-deduplicates by case-insensitive title, but template rows win over foundation rows with the
+**Title-collision dedupe prefers the template register.** The template sync and Stage 1 load
+still deduplicate by case-insensitive title, but template rows win over foundation rows with the
 same title. That keeps scored Stage 1 register risks on the run so `writeRegisterRow` can
 attach Action Priority. Foundation-only duplicates among themselves are still collapsed.
 
-**Old default scores are indistinguishable from real ones.** The `severity_score: 5` insert
-default and the occurrence fallbacks are gone, so new incomplete lines read as unscored.
-Rows written before that change still hold `5` and look deliberately scored. There is no way to
-tell a real 5 from a defaulted one in existing data.
+**Historical middle defaults (5) may still exist in older rows.** New inserts and null reads
+use worst-case 10. Rows that were previously written with a standing `5` still look like an
+authored middle score; there is no automatic migration of those values.
 
 **Occurrence is still authored, not measured.** The evidence loop reports where reported
 problems contradict authored occurrence, and stops there. Nothing feeds observed frequency back

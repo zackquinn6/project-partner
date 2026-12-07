@@ -250,7 +250,7 @@ export const PUBLISHING_CHECKLIST: PublishingChecklistItem[] = [
     id: 'risks',
     label: 'Risks',
     description:
-      'Timeline and budget risks with mitigation strategies documented in project risk management.',
+      'Safety, schedule, and budget risks with mitigation strategies documented in project risk management. Quality failure modes belong in PFMEA.',
     aiStepRefs: [4],
   },
   {

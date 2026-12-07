@@ -18,6 +18,7 @@ import {
   type ActionPriorityTable,
 } from '@/utils/actionPriorityTable';
 import { isRiskDimension, type ActionPriority, type RiskDimension } from '@/utils/riskDimensions';
+import { scoreOrWorstCase } from '@/utils/pfmeaRiskMetrics';
 import {
   RISK_SIGNALS,
   RISK_SIGNAL_UNRESOLVED_REASON_TEXT,
@@ -32,7 +33,6 @@ type ProjectRiskRuleRow = Database['public']['Tables']['project_risk_rules']['Ro
 export class ProjectRiskRuleError extends Error {}
 
 export const RISK_RULE_TARGET_KINDS = [
-  'pfmea_requirement',
   'pfmea_failure_mode',
   'template_risk',
 ] as const;
@@ -347,8 +347,10 @@ export function evaluateProjectRiskLogic(
     const audit: RiskRuleAuditEntry[] = [];
     const rationales: string[] = [];
 
-    let occurrence = item.occurrenceScore;
-    let detection = item.detectionScore;
+    // Missing scores are worst case (10) until the author proves otherwise.
+    const severity = scoreOrWorstCase(item.severityScore);
+    let occurrence = scoreOrWorstCase(item.occurrenceScore);
+    let detection = scoreOrWorstCase(item.detectionScore);
     let excluded = false;
     let includeMatched = false;
     const hasIncludeRules = itemRules.some((rule) => rule.effect === 'include');
@@ -395,18 +397,6 @@ export function evaluateProjectRiskLogic(
       }
 
       const current = rule.effect === 'adjust_occurrence' ? occurrence : detection;
-      if (current === null) {
-        audit.push({
-          ruleId: rule.id,
-          effect: rule.effect,
-          outcome: 'skipped_unscored',
-          rationale: rule.rationale,
-          detail: 'the template has not scored this line yet',
-          appliedDelta: null,
-        });
-        continue;
-      }
-
       const delta = rule.delta ?? 0;
       const next = Math.min(SCORE_MAX, Math.max(SCORE_MIN, current + delta));
       const appliedDelta = next - current;
@@ -433,23 +423,21 @@ export function evaluateProjectRiskLogic(
       }
     }
 
-    const scored =
-      item.severityScore !== null && occurrence !== null && detection !== null;
-
     return {
       ...item,
+      severityScore: severity,
+      occurrenceScore: scoreOrWorstCase(item.occurrenceScore),
+      detectionScore: scoreOrWorstCase(item.detectionScore),
       appliedOccurrenceScore: occurrence,
       appliedDetectionScore: detection,
-      actionPriority: scored
-        ? resolveActionPriority(
-            actionPriorityTable,
-            item.dimension,
-            item.severityScore as number,
-            occurrence as number,
-            detection as number
-          )
-        : null,
-      rpn: scored ? (item.severityScore as number) * (occurrence as number) * (detection as number) : null,
+      actionPriority: resolveActionPriority(
+        actionPriorityTable,
+        item.dimension,
+        severity,
+        occurrence,
+        detection
+      ),
+      rpn: severity * occurrence * detection,
       included: !excluded && (!hasIncludeRules || includeMatched),
       rationales,
       audit,
