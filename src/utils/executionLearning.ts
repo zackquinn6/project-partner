@@ -5,6 +5,7 @@
 
 import { supabase } from '@/integrations/supabase/client';
 import type { Project, Phase } from '@/interfaces/Project';
+import type { Json } from '@/integrations/supabase/types';
 import type { ProjectRun } from '@/interfaces/ProjectRun';
 import {
   assessStrengthOfKnowledge,
@@ -145,7 +146,7 @@ export async function recordScheduleEstimateSnapshot(params: {
     })),
   };
 
-  const { error } = await supabase.from('schedule_estimate_snapshots').insert(payload);
+  const { error } = await supabase.from('schedule_estimate_snapshots').insert(payload as never);
   if (error) {
     console.warn('schedule_estimate_snapshots insert failed:', error.message);
   }

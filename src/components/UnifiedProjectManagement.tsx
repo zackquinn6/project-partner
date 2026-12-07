@@ -231,7 +231,7 @@ export function UnifiedProjectManagement({
     let phases = (projectRow.phases as Phase[]) || [];
     if (!phases.length) {
       const { data } = await supabase.from('projects').select('phases').eq('id', projectRow.id).maybeSingle();
-      phases = (data?.phases as Phase[]) || [];
+      phases = (data?.phases as unknown as Phase[]) || [];
     }
     setLearningProject({
       id: projectRow.id,
