@@ -22,7 +22,14 @@ interface AuthContextType {
   continueAsGuest: () => void;
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined);
+// Reuse one context instance across hot reloads so consumers and the mounted
+// provider never see different context identities.
+const AuthContextStore = globalThis as typeof globalThis & {
+  __projectPartnerAuthContext?: React.Context<AuthContextType | undefined>;
+};
+const AuthContext =
+  AuthContextStore.__projectPartnerAuthContext ?? createContext<AuthContextType | undefined>(undefined);
+AuthContextStore.__projectPartnerAuthContext = AuthContext;
 
 /**
  * Supabase custom OIDC provider backed by Toolio's OAuth server. supabase-js 2.55's `Provider`

@@ -32,7 +32,14 @@ interface TempQuizContextType {
   hasUnsavedData: boolean;
 }
 
-const TempQuizContext = createContext<TempQuizContextType | undefined>(undefined);
+// Reuse one context instance across hot reloads so consumers and the mounted
+// provider never see different context identities.
+const TempQuizContextStore = globalThis as typeof globalThis & {
+  __projectPartnerTempQuizContext?: React.Context<TempQuizContextType | undefined>;
+};
+const TempQuizContext =
+  TempQuizContextStore.__projectPartnerTempQuizContext ?? createContext<TempQuizContextType | undefined>(undefined);
+TempQuizContextStore.__projectPartnerTempQuizContext = TempQuizContext;
 
 export const TempQuizProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [tempData, setTempData] = useState<TempQuizData>({

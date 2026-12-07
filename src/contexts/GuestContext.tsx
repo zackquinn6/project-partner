@@ -20,7 +20,14 @@ interface GuestContextType {
   transferGuestDataToUser: (userId: string) => Promise<GuestData>;
 }
 
-const GuestContext = createContext<GuestContextType | undefined>(undefined);
+// Reuse one context instance across hot reloads so consumers and the mounted
+// provider never see different context identities.
+const GuestContextStore = globalThis as typeof globalThis & {
+  __projectPartnerGuestContext?: React.Context<GuestContextType | undefined>;
+};
+const GuestContext =
+  GuestContextStore.__projectPartnerGuestContext ?? createContext<GuestContextType | undefined>(undefined);
+GuestContextStore.__projectPartnerGuestContext = GuestContext;
 
 export const useGuest = () => {
   const context = useContext(GuestContext);

@@ -17,7 +17,14 @@ interface ProjectDataContextType {
   updateProjectRunsCache: (projectRuns: ProjectRun[]) => void;
 }
 
-const ProjectDataContext = createContext<ProjectDataContextType | undefined>(undefined);
+// Reuse one context instance across hot reloads so consumers and the mounted
+// provider never see different context identities.
+const ProjectDataContextStore = globalThis as typeof globalThis & {
+  __projectPartnerProjectDataContext?: React.Context<ProjectDataContextType | undefined>;
+};
+const ProjectDataContext =
+  ProjectDataContextStore.__projectPartnerProjectDataContext ?? createContext<ProjectDataContextType | undefined>(undefined);
+ProjectDataContextStore.__projectPartnerProjectDataContext = ProjectDataContext;
 
 export const useProjectData = () => {
   const context = useContext(ProjectDataContext);

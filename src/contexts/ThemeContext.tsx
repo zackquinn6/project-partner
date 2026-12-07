@@ -16,7 +16,14 @@ interface ThemeContextType {
   setColorScheme: (scheme: ColorScheme) => Promise<void>;
 }
 
-const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
+// Reuse one context instance across hot reloads so consumers and the mounted
+// provider never see different context identities.
+const ThemeContextStore = globalThis as typeof globalThis & {
+  __projectPartnerThemeContext?: React.Context<ThemeContextType | undefined>;
+};
+const ThemeContext =
+  ThemeContextStore.__projectPartnerThemeContext ?? createContext<ThemeContextType | undefined>(undefined);
+ThemeContextStore.__projectPartnerThemeContext = ThemeContext;
 
 export const useTheme = () => {
   const context = useContext(ThemeContext);
