@@ -115,8 +115,8 @@ Everything a claim is judged on already lives on the run:
 
 | Concern | Code |
 | --- | --- |
-| Schema, RLS, RPCs | `supabase/migrations/20261113000000_success_guarantee_schema.sql` |
-| Foundation + Tile assumptions, Tile rework paths | `supabase/migrations/20261113010000_success_guarantee_tile_content_bundle.sql` |
+| Schema, RLS, RPCs | `supabase/migrations/20261213220000_success_guarantee_schema.sql` |
+| Foundation + Tile assumptions, Tile rework paths | `supabase/migrations/20261213220100_success_guarantee_tile_content_bundle.sql` |
 | Coverage, readiness, evidence, claims | `src/utils/successGuarantee.ts` |
 | Assumptions | `src/utils/projectAssumptions.ts` |
 | Rework paths | `src/utils/reworkPaths.ts` |

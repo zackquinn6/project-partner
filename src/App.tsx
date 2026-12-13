@@ -43,7 +43,17 @@ const App: React.FC = () => {
         <GuestProvider>
           <AuthProvider>
             <ToolioOAuthPopupShell />
-            <SonnerToaster richColors position="top-center" />
+            <SonnerToaster
+              richColors
+              position="top-center"
+              toastOptions={{
+                classNames: {
+                  toast: "select-text",
+                  title: "select-text",
+                  description: "select-text",
+                },
+              }}
+            />
           </AuthProvider>
         </GuestProvider>
       </QueryClientProvider>
@@ -86,7 +96,17 @@ const App: React.FC = () => {
         </GuestProvider>
       </SecurityHeadersProvider>
       <Toaster />
-      <SonnerToaster richColors position="top-center" />
+      <SonnerToaster
+        richColors
+        position="top-center"
+        toastOptions={{
+          classNames: {
+            toast: "select-text",
+            title: "select-text",
+            description: "select-text",
+          },
+        }}
+      />
     </QueryClientProvider>
   );
 };
