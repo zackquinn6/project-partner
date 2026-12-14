@@ -241,7 +241,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           body: {
             email: sanitizedEmail,
             action: 'record_failure',
-            user_agent: navigator.userAgent
+            password,
           }
         });
 

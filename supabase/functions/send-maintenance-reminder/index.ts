@@ -94,7 +94,6 @@ const handler = async (req: Request): Promise<Response> => {
 
     console.log("[MaintenanceReminder] Step 1: Validated request", {
       type: validatedData.type,
-      userName: validatedData.userName,
     });
 
     let subject = "";
