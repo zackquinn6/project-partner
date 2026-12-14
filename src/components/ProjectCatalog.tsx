@@ -727,54 +727,66 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
         diyLengthChallenges: projectTemplate.diyLengthChallenges
       };
       
+      let settled = false;
       const resetTimeout = setTimeout(() => {
+        if (settled) return;
+        settled = true;
         setIsCreatingNewProject(false);
-      }, 10000);
-      
-      // Pass navigation callback to addProjectRun
-      await addProjectRun(newProjectRun, (projectRunId: string) => {
-        clearTimeout(resetTimeout);
-
-        // Reset state immediately
-        setSelectedTemplate(null);
-        setIsCreatingNewProject(false);
-        
-        // Navigate immediately to kickoff
-        // Navigate to user view and trigger kickoff workflow
-        if (window.innerWidth < 768) {
-          // On mobile, navigate to mobile workflow view 
-          navigate('/', {
-            state: {
-              view: 'user',
-              projectRunId: projectRunId,
-              mobileView: 'workflow'
-            }
-          });
-        } else {
-          // On desktop, navigate to user view
-          navigate('/', {
-            state: {
-              view: 'user',
-              projectRunId: projectRunId
-            }
-          });
-        }
-      }).catch((error) => {
-        // Handle error from addProjectRun
-        clearTimeout(resetTimeout);
-        setIsCreatingNewProject(false);
-        if (isAlreadyReportedError(error)) return;
         void reportUserFacingError({
           source: 'project_catalog',
-          operation: 'start_project_run_from_catalog',
+          operation: 'start_project_run_timeout',
           userId: user?.id,
           projectId: projectTemplate.id,
-          error,
-          userMessage: 'Failed to start project.',
-          notificationTitle: 'Catalog project start failed',
+          error: new Error('Project start timed out after 45s'),
+          userMessage: 'Starting this project took too long. Try again.',
+          notificationTitle: 'Catalog project start timed out',
         });
-      });
+      }, 45000);
+
+      try {
+        await addProjectRun(newProjectRun, (projectRunId: string) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(resetTimeout);
+
+          setSelectedTemplate(null);
+          setIsCreatingNewProject(false);
+
+          if (window.innerWidth < 768) {
+            navigate('/', {
+              state: {
+                view: 'user',
+                projectRunId: projectRunId,
+                mobileView: 'workflow',
+              },
+            });
+          } else {
+            navigate('/', {
+              state: {
+                view: 'user',
+                projectRunId: projectRunId,
+              },
+            });
+          }
+        });
+      } catch (error) {
+        clearTimeout(resetTimeout);
+        settled = true;
+        setIsCreatingNewProject(false);
+        if (!isAlreadyReportedError(error)) {
+          await reportUserFacingError({
+            source: 'project_catalog',
+            operation: 'start_project_run_from_catalog',
+            userId: user?.id,
+            projectId: projectTemplate.id,
+            error,
+            userMessage: 'Failed to start project.',
+            notificationTitle: 'Catalog project start failed',
+          });
+        }
+      }
     } catch (error) {
+      setIsCreatingNewProject(false);
       await reportUserFacingError({
         source: 'project_catalog',
         operation: 'prepare_project_run_from_catalog',
@@ -784,7 +796,6 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
         userMessage: 'Failed to start project.',
         notificationTitle: 'Catalog project preparation failed',
       });
-      setIsCreatingNewProject(false);
     }
   };
 

@@ -46,6 +46,7 @@ const App: React.FC = () => {
             <SonnerToaster
               richColors
               position="top-center"
+              className="z-[400]"
               toastOptions={{
                 classNames: {
                   toast: "select-text",
@@ -99,6 +100,7 @@ const App: React.FC = () => {
       <SonnerToaster
         richColors
         position="top-center"
+        className="z-[400]"
         toastOptions={{
           classNames: {
             toast: "select-text",

@@ -309,30 +309,8 @@ DECLARE
   v_sf_step_glue CONSTANT uuid := 'e2e2e102-1a7e-4c1d-9f03-e2e2e1020104'::uuid;
   v_sf_step_bounce CONSTANT uuid := 'e2e2e102-1a7e-4c1d-9f03-e2e2e1020106'::uuid;
 
-  -- Existing Tile failure modes
-  v_fm_ci_flat CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c200000201'::uuid;
-  v_fm_ci_moist CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c200000202'::uuid;
-  v_fm_tm_cov CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c200000203'::uuid;
-  v_fm_mem_bond CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c200000204'::uuid;
-  v_fm_fb_plane CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c200000205'::uuid;
-  v_fm_tb_seal CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c200000206'::uuid;
-  v_fm_lay_cut CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c200000207'::uuid;
-  v_fm_ts_cov CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c200000208'::uuid;
-  v_fm_ts_class CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c200000209'::uuid;
-  v_fm_pl_lip CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c20000020a'::uuid;
-  v_fm_pl_ej CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c20000020b'::uuid;
-  v_fm_pg_cure CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c20000020c'::uuid;
-  v_fm_ag_pack CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c20000020d'::uuid;
-  v_fm_ag_ej CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c20000020e'::uuid;
-  v_fm_cut_a CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c300000201'::uuid;
-  v_fm_cut_b CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c300000202'::uuid;
-  v_fm_bk_a CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c300000203'::uuid;
-  v_fm_clips_a CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c100000201'::uuid;
-  v_fm_clips_b CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c100000202'::uuid;
-  v_fm_clips_c CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c100000203'::uuid;
-  v_fm_final_a CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c100000204'::uuid;
-  v_fm_final_b CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c100000205'::uuid;
-  v_fm_final_c CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c100000206'::uuid;
+  -- Existing Tile failure modes are resolved by stable pfmea_requirements.output_id
+  -- (FM row ids were rewritten by later Tile PFMEA bundles).
 
   -- Rework operations
   v_rw_substrate CONSTANT uuid := '373adcbf-0a8c-42e9-9bcb-a5c400000001'::uuid;
@@ -1079,32 +1057,69 @@ BEGIN
     v_rw_reset, v_rw_early_grout, v_rw_regrout, v_rw_replace
   );
 
+  -- Catalog FMs: join through stable requirement output_id (not rewritten FM uuids).
   INSERT INTO public.rework_operation_triggers (rework_operation_id, trigger_operation_step_id, failure_mode_id)
   SELECT m.op_id, fm.operation_step_id, fm.id
   FROM (VALUES
-    (v_rw_substrate, v_fm_ci_flat),
-    (v_rw_soft_subfloor, v_fm_ci_moist),
-    (v_rw_membrane, v_fm_tm_cov),
-    (v_rw_membrane, v_fm_mem_bond),
-    (v_rw_backer, v_fm_fb_plane),
-    (v_rw_backer, v_fm_tb_seal),
-    (v_rw_backer, v_fm_bk_a),
-    (v_rw_layout, v_fm_lay_cut),
-    (v_rw_layout, v_fm_cut_a),
-    (v_rw_layout, v_fm_cut_b),
-    (v_rw_reset, v_fm_ts_cov),
-    (v_rw_reset, v_fm_ts_class),
-    (v_rw_reset, v_fm_pl_lip),
-    (v_rw_reset, v_fm_pl_ej),
-    (v_rw_reset, v_fm_clips_a),
-    (v_rw_reset, v_fm_clips_b),
-    (v_rw_reset, v_fm_clips_c),
-    (v_rw_early_grout, v_fm_pg_cure),
-    (v_rw_regrout, v_fm_ag_pack),
-    (v_rw_regrout, v_fm_ag_ej),
-    (v_rw_regrout, v_fm_final_c),
-    (v_rw_replace, v_fm_final_a),
-    (v_rw_replace, v_fm_final_b),
+    (v_rw_substrate, 'out-ci-flat'),
+    (v_rw_soft_subfloor, 'out-ci-moist'),
+    (v_rw_membrane, 'out-tm-cov'),
+    (v_rw_membrane, 'out-mem-bond'),
+    (v_rw_backer, 'out-b2b'),
+    (v_rw_backer, 'out-tb-seal'),
+    (v_rw_backer, 'out-b1a'),
+    (v_rw_layout, 'out-lay-cut'),
+    (v_rw_layout, 'out-i2a'),
+    (v_rw_layout, 'out-i2-chip'),
+    (v_rw_reset, 'out-ts-cov'),
+    (v_rw_reset, 'out-ts-class'),
+    (v_rw_reset, 'out-pl-lip'),
+    (v_rw_reset, 'out-pl-ej'),
+    (v_rw_reset, 'out-cl1a'),
+    (v_rw_reset, 'out-cl1b'),
+    (v_rw_reset, 'out-cl1c'),
+    (v_rw_early_grout, 'out-pg-cure'),
+    (v_rw_regrout, 'out-ag-pack'),
+    (v_rw_regrout, 'out-ag-ej'),
+    (v_rw_regrout, 'out-ff1c'),
+    (v_rw_replace, 'out-ff1a'),
+    (v_rw_replace, 'out-ff1b')
+  ) AS m(op_id, output_id)
+  JOIN public.pfmea_requirements req
+    ON req.project_id = v_tile AND req.output_id = m.output_id
+  JOIN public.pfmea_failure_modes fm
+    ON fm.requirement_id = req.id AND fm.project_id = v_tile;
+
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 23 THEN
+    RAISE EXCEPTION
+      'Expected 23 catalog rework triggers by output_id, inserted % (a Tile requirement/FM is missing). Missing outputs: %',
+      v_count,
+      (
+        SELECT string_agg(missing.output_id, ', ' ORDER BY missing.output_id)
+        FROM (VALUES
+          ('out-ci-flat'), ('out-ci-moist'), ('out-tm-cov'), ('out-mem-bond'),
+          ('out-b2b'), ('out-tb-seal'), ('out-b1a'), ('out-lay-cut'),
+          ('out-i2a'), ('out-i2-chip'), ('out-ts-cov'), ('out-ts-class'),
+          ('out-pl-lip'), ('out-pl-ej'), ('out-cl1a'), ('out-cl1b'), ('out-cl1c'),
+          ('out-pg-cure'), ('out-ag-pack'), ('out-ag-ej'),
+          ('out-ff1c'), ('out-ff1a'), ('out-ff1b')
+        ) AS missing(output_id)
+        WHERE NOT EXISTS (
+          SELECT 1
+          FROM public.pfmea_requirements req
+          JOIN public.pfmea_failure_modes fm ON fm.requirement_id = req.id
+          WHERE req.project_id = v_tile
+            AND fm.project_id = v_tile
+            AND req.output_id = missing.output_id
+        )
+      );
+  END IF;
+
+  -- Rework-step FMs authored in this bundle (stable uuids).
+  INSERT INTO public.rework_operation_triggers (rework_operation_id, trigger_operation_step_id, failure_mode_id)
+  SELECT m.op_id, fm.operation_step_id, fm.id
+  FROM (VALUES
     (v_rw_substrate, '373adcbf-0a8c-42e9-9bcb-a5c500000201'::uuid),
     (v_rw_membrane, '373adcbf-0a8c-42e9-9bcb-a5c500000203'::uuid),
     (v_rw_backer, '373adcbf-0a8c-42e9-9bcb-a5c500000206'::uuid),
@@ -1118,8 +1133,8 @@ BEGIN
   JOIN public.pfmea_failure_modes fm ON fm.id = m.fm_id;
 
   GET DIAGNOSTICS v_count = ROW_COUNT;
-  IF v_count <> 32 THEN
-    RAISE EXCEPTION 'Expected 32 explicit rework triggers, inserted % (a referenced failure mode is missing).', v_count;
+  IF v_count <> 9 THEN
+    RAISE EXCEPTION 'Expected 9 rework-step failure-mode triggers, inserted %.', v_count;
   END IF;
 
   -- Any other Tile-owned failure mode routes to the rework path for its step.

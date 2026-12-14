@@ -121,11 +121,13 @@ function showImmediateError(message: string, presenter: ToastPresenter): void {
       title: 'Error',
       description: message,
       variant: 'destructive',
+      // Stay visible long enough to copy a support code (and outlast start spinners).
+      duration: 20000,
     });
     return;
   }
 
-  sonnerToast.error(message);
+  sonnerToast.error(message, { duration: 20000 });
 }
 
 async function persistAdminErrorNotification({
