@@ -224,7 +224,7 @@ export const marketingCopyByMode: Record<MarketingMode, MarketingCopy> = {
         'Smarter Planning &',
         'Reliable Outcomes.',
       ],
-      subhead: 'Helping you run one great tile project.',
+      subhead: 'Get this one right - so you never do it twice.',
       projectsTierBlurb: 'A complete suite of apps and tools to run one great tile project.',
     },
     valueProp: {
