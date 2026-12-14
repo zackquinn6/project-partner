@@ -1191,8 +1191,8 @@ BEGIN
   WHERE po.id IN (v_rw_substrate, v_rw_soft_subfloor, v_rw_membrane, v_rw_backer, v_rw_layout,
                   v_rw_reset, v_rw_early_grout, v_rw_regrout, v_rw_replace)
     AND s.repeats_operation_step_id IS NOT NULL;
-  IF v_count <> 23 THEN
-    RAISE EXCEPTION 'Rework content audit: expected 23 loop-back steps, found %.', v_count;
+  IF v_count <> 24 THEN
+    RAISE EXCEPTION 'Rework content audit: expected 24 loop-back steps, found %.', v_count;
   END IF;
 
   SELECT string_agg(fm.failure_mode, ' | ')
