@@ -13,7 +13,9 @@ import {
   Dumbbell,
   Flame,
   Target,
+  ChevronRight,
 } from 'lucide-react';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import DIYSurveyPopup from '../DIYSurveyPopup';
@@ -310,46 +312,51 @@ export const DIYProfileStep: React.FC<DIYProfileStepProps> = ({
 
     return (
       <div className="space-y-3">
-        <div className="rounded-lg border bg-muted/20 px-3 py-3 space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <User className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-              <div className="min-w-0">
+        <div className="rounded-lg border bg-muted/20 px-3 py-3 space-y-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <User className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1 min-w-0">
                 <h4 className="font-semibold text-xs sm:text-sm truncate">
                   {existingProfile.nickname || existingProfile.full_name || 'Your DIY profile'}
                 </h4>
-                {existingProfile.full_name && existingProfile.nickname ? (
-                  <p className="text-[11px] text-muted-foreground truncate">{existingProfile.full_name}</p>
-                ) : null}
+                <Button
+                  onClick={handleStartEdit}
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
+                  aria-label="Edit profile"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                </Button>
               </div>
+              {existingProfile.full_name && existingProfile.nickname ? (
+                <p className="text-[11px] text-muted-foreground truncate">{existingProfile.full_name}</p>
+              ) : null}
             </div>
-            <Button
-              onClick={handleStartEdit}
-              variant="outline"
-              size="sm"
-              className="h-7 min-h-7 px-2 gap-1 text-[11px] font-normal leading-none"
-            >
-              <Edit3 className="w-3 h-3 shrink-0" />
-              Edit
-            </Button>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
             {traitCards.map(({ key, title, value, Icon, iconWrap }) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setEditingTrait(key)}
-                className="flex flex-col items-center gap-1 rounded-lg border bg-background px-1.5 py-2 text-center transition-colors hover:border-primary/50 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 sm:px-2"
+                className="flex items-center gap-2 rounded-lg border bg-background px-2 py-1.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
                 aria-label={`Edit ${title}`}
               >
-                <span className={`flex h-8 w-8 items-center justify-center rounded-md ${iconWrap}`}>
-                  <Icon className="h-4 w-4" aria-hidden />
+                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md ${iconWrap}`}>
+                  <Icon className="h-3.5 w-3.5" aria-hidden />
                 </span>
-                <span className="text-[9px] font-medium uppercase tracking-wide text-muted-foreground sm:text-[10px]">
-                  {title}
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[9px] font-medium uppercase tracking-wide text-muted-foreground sm:text-[10px]">
+                    {title}
+                  </span>
+                  <span className="block truncate text-[11px] font-medium leading-tight text-foreground sm:text-xs">
+                    {value}
+                  </span>
                 </span>
-                <span className="text-[11px] font-medium leading-tight text-foreground sm:text-xs">{value}</span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
               </button>
             ))}
           </div>
@@ -474,15 +481,21 @@ export const DIYProfileStep: React.FC<DIYProfileStepProps> = ({
           {renderProfileView()}
 
           {user?.id && existingProfile && (
-            <div className="space-y-2 border-t pt-3">
-              <h3 className="text-sm font-semibold">Key skills for this project</h3>
-              <KeySkillAssessmentForm
-                userId={user.id}
-                templateProjectId={templateProjectId}
-                description="Refresh proficiency for skills this project uses. Unrated skills are treated as low for risk."
-                onSaved={() => onProfileSaved?.()}
-              />
-            </div>
+            <Accordion type="single" collapsible className="w-full rounded-lg border bg-muted/20 px-1.5 sm:px-2">
+              <AccordionItem value="key-skills" className="border-none">
+                <AccordionTrigger className="py-2 text-xs font-semibold hover:no-underline sm:py-2.5 sm:text-sm">
+                  Key skills for this project
+                </AccordionTrigger>
+                <AccordionContent className="pb-2 pt-0 sm:pb-3">
+                  <KeySkillAssessmentForm
+                    userId={user.id}
+                    templateProjectId={templateProjectId}
+                    description="Set your estimated skill level for each task - best guess is okay"
+                    onSaved={() => onProfileSaved?.()}
+                  />
+                </AccordionContent>
+              </AccordionItem>
+            </Accordion>
           )}
           
           {!isCompleted && !existingProfile && (
