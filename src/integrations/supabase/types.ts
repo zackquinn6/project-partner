@@ -2226,6 +2226,7 @@ export type Database = {
           operation_id: string
           outputs: Json | null
           process_variables: Json | null
+          repeats_operation_step_id: string | null
           skill_level: string | null
           step_title: string
           step_type: string | null
@@ -2250,6 +2251,7 @@ export type Database = {
           operation_id: string
           outputs?: Json | null
           process_variables?: Json | null
+          repeats_operation_step_id?: string | null
           skill_level?: string | null
           step_title: string
           step_type?: string | null
@@ -2273,6 +2275,7 @@ export type Database = {
           operation_id?: string
           outputs?: Json | null
           process_variables?: Json | null
+          repeats_operation_step_id?: string | null
           skill_level?: string | null
           step_title?: string
           step_type?: string | null
@@ -2288,6 +2291,13 @@ export type Database = {
             columns: ["operation_id"]
             isOneToOne: false
             referencedRelation: "phase_operations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "operation_steps_repeats_operation_step_id_fkey"
+            columns: ["repeats_operation_step_id"]
+            isOneToOne: false
+            referencedRelation: "operation_steps"
             referencedColumns: ["id"]
           },
         ]
@@ -2799,6 +2809,74 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      project_assumptions: {
+        Row: {
+          branch_operation_id: string | null
+          category: string
+          check_operation_step_id: string | null
+          check_output_id: string | null
+          created_at: string
+          display_order: number
+          handling: string
+          id: string
+          project_id: string
+          protected_goals: string[]
+          statement: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          branch_operation_id?: string | null
+          category: string
+          check_operation_step_id?: string | null
+          check_output_id?: string | null
+          created_at?: string
+          display_order: number
+          handling: string
+          id?: string
+          project_id: string
+          protected_goals: string[]
+          statement: string
+          updated_at?: string
+        }
+        Update: {
+          branch_operation_id?: string | null
+          category?: string
+          check_operation_step_id?: string | null
+          check_output_id?: string | null
+          created_at?: string
+          display_order?: number
+          handling?: string
+          id?: string
+          project_id?: string
+          protected_goals?: string[]
+          statement?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_assumptions_branch_operation_id_fkey"
+            columns: ["branch_operation_id"]
+            isOneToOne: false
+            referencedRelation: "phase_operations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_assumptions_check_operation_step_id_fkey"
+            columns: ["check_operation_step_id"]
+            isOneToOne: false
+            referencedRelation: "operation_steps"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_assumptions_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       project_categories: {
         Row: {
@@ -3371,6 +3449,197 @@ export type Database = {
             columns: ["project_id"]
             isOneToOne: false
             referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      project_run_assumptions: {
+        Row: {
+          acknowledged_at: string | null
+          branch_operation_id: string | null
+          category: string
+          check_operation_step_id: string | null
+          check_output_id: string | null
+          created_at: string
+          display_order: number
+          handling: string
+          id: string
+          project_run_id: string
+          protected_goals: string[]
+          source_assumption_id: string
+          source_level: string
+          source_project_id: string
+          statement: string
+          violated_at: string | null
+          violation_note: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          acknowledged_at?: string | null
+          branch_operation_id?: string | null
+          category: string
+          check_operation_step_id?: string | null
+          check_output_id?: string | null
+          created_at?: string
+          display_order: number
+          handling: string
+          id?: string
+          project_run_id: string
+          protected_goals: string[]
+          source_assumption_id: string
+          source_level: string
+          source_project_id: string
+          statement: string
+          violated_at?: string | null
+          violation_note?: string | null
+        }
+        Update: {
+          acknowledged_at?: string | null
+          branch_operation_id?: string | null
+          category?: string
+          check_operation_step_id?: string | null
+          check_output_id?: string | null
+          created_at?: string
+          display_order?: number
+          handling?: string
+          id?: string
+          project_run_id?: string
+          protected_goals?: string[]
+          source_assumption_id?: string
+          source_level?: string
+          source_project_id?: string
+          statement?: string
+          violated_at?: string | null
+          violation_note?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_run_assumptions_project_run_id_fkey"
+            columns: ["project_run_id"]
+            isOneToOne: false
+            referencedRelation: "project_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_run_assumptions_source_project_id_fkey"
+            columns: ["source_project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      project_run_guarantee_claims: {
+        Row: {
+          decided_at: string | null
+          decided_by: string | null
+          decision_amount_cents: number | null
+          decision_note: string | null
+          description: string
+          evidence: Json | null
+          goal: string
+          id: string
+          opened_at: string
+          project_run_id: string
+          recovery_closed_at: string | null
+          refund_requested_at: string | null
+          status: string
+          subscription_cap_cents: number | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_amount_cents?: number | null
+          decision_note?: string | null
+          description: string
+          evidence?: Json | null
+          goal: string
+          id?: string
+          opened_at?: string
+          project_run_id: string
+          recovery_closed_at?: string | null
+          refund_requested_at?: string | null
+          status: string
+          subscription_cap_cents?: number | null
+          user_id: string
+        }
+        Update: {
+          decided_at?: string | null
+          decided_by?: string | null
+          decision_amount_cents?: number | null
+          decision_note?: string | null
+          description?: string
+          evidence?: Json | null
+          goal?: string
+          id?: string
+          opened_at?: string
+          project_run_id?: string
+          recovery_closed_at?: string | null
+          refund_requested_at?: string | null
+          status?: string
+          subscription_cap_cents?: number | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_run_guarantee_claims_project_run_id_fkey"
+            columns: ["project_run_id"]
+            isOneToOne: false
+            referencedRelation: "project_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      project_run_guarantee_events: {
+        Row: {
+          created_at: string
+          ends_coverage: boolean
+          event_type: string
+          id: string
+          note: string | null
+          project_run_id: string
+          run_assumption_id: string | null
+          step_id: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          ends_coverage: boolean
+          event_type: string
+          id?: string
+          note?: string | null
+          project_run_id: string
+          run_assumption_id?: string | null
+          step_id?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          ends_coverage?: boolean
+          event_type?: string
+          id?: string
+          note?: string | null
+          project_run_id?: string
+          run_assumption_id?: string | null
+          step_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_run_guarantee_events_project_run_id_fkey"
+            columns: ["project_run_id"]
+            isOneToOne: false
+            referencedRelation: "project_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_run_guarantee_events_run_assumption_id_fkey"
+            columns: ["run_assumption_id"]
+            isOneToOne: false
+            referencedRelation: "project_run_assumptions"
             referencedColumns: ["id"]
           },
         ]
@@ -4465,6 +4734,56 @@ export type Database = {
             columns: ["template_project_id"]
             isOneToOne: false
             referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rework_operation_triggers: {
+        Row: {
+          created_at: string
+          failure_mode_id: string | null
+          id: string
+          output_id: string | null
+          rework_operation_id: string
+          trigger_operation_step_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          failure_mode_id?: string | null
+          id?: string
+          output_id?: string | null
+          rework_operation_id: string
+          trigger_operation_step_id: string
+        }
+        Update: {
+          created_at?: string
+          failure_mode_id?: string | null
+          id?: string
+          output_id?: string | null
+          rework_operation_id?: string
+          trigger_operation_step_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rework_operation_triggers_failure_mode_id_fkey"
+            columns: ["failure_mode_id"]
+            isOneToOne: false
+            referencedRelation: "pfmea_failure_modes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rework_operation_triggers_rework_operation_id_fkey"
+            columns: ["rework_operation_id"]
+            isOneToOne: false
+            referencedRelation: "phase_operations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "rework_operation_triggers_trigger_operation_step_id_fkey"
+            columns: ["trigger_operation_step_id"]
+            isOneToOne: false
+            referencedRelation: "operation_steps"
             referencedColumns: ["id"]
           },
         ]
@@ -6130,13 +6449,25 @@ export type Database = {
         Args: { p_invitation_id: string }
         Returns: Json
       }
+      acknowledge_project_run_assumptions: {
+        Args: { p_run_id: string }
+        Returns: number
+      }
       apply_decision_details_to_phases_json: {
         Args: { p_decision_tree_config: Json; p_phases: Json }
         Returns: Json
       }
+      assert_caller_owns_project_run: {
+        Args: { p_run_id: string }
+        Returns: string
+      }
       attach_foundational_project: {
         Args: { p_child_project_id: string; p_foundation_project_id: string }
         Returns: Json
+      }
+      can_caller_author_project: {
+        Args: { p_project_id: string }
+        Returns: boolean
       }
       can_caller_edit_project: {
         Args: { p_project_id: string }
@@ -6162,6 +6493,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      close_project_run_guarantee_claim_recovered: {
+        Args: { p_claim_id: string }
+        Returns: undefined
+      }
       complete_project_owner_invitation: {
         Args: {
           p_invitation_id: string
@@ -6177,6 +6512,10 @@ export type Database = {
       copy_draft_revision_workflow_internal: {
         Args: { p_source_project_id: string; p_target_project_id: string }
         Returns: string
+      }
+      copy_project_assumptions_to_run: {
+        Args: { p_run_id: string }
+        Returns: number
       }
       copy_project_quality_levels_to_run: {
         Args: { p_run_id: string }
@@ -6252,6 +6591,16 @@ export type Database = {
           p_user_id?: string
         }
         Returns: string
+      }
+      decide_project_run_guarantee_claim: {
+        Args: {
+          p_amount_cents: number
+          p_claim_id: string
+          p_decision: string
+          p_note: string
+          p_subscription_cap_cents: number
+        }
+        Returns: undefined
       }
       detach_foundational_project: {
         Args: { p_child_project_id: string }
@@ -6335,6 +6684,10 @@ export type Database = {
         Args: { p_from?: string; p_project_ids?: string[]; p_to?: string }
         Returns: Json
       }
+      get_project_guarantee_readiness: {
+        Args: { p_project_id: string }
+        Returns: Json
+      }
       get_project_owner_invitation_by_token: {
         Args: { p_token: string }
         Returns: {
@@ -6346,10 +6699,19 @@ export type Database = {
           status: string
         }[]
       }
+      get_project_run_guarantee_evidence: {
+        Args: { p_run_id: string }
+        Returns: Json
+      }
       get_project_workflow_with_standards: {
         Args: { p_project_id: string }
         Returns: Json
       }
+      get_rework_operation_json: {
+        Args: { p_operation_id: string }
+        Returns: Json
+      }
+      get_rework_paths_for_step: { Args: { p_step_id: string }; Returns: Json }
       get_standard_project_template: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -6423,6 +6785,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      mark_project_run_assumption_violated: {
+        Args: { p_note: string; p_run_assumption_id: string }
+        Returns: Json
+      }
       notifications_notify_admins: {
         Args: {
           p_body: string
@@ -6446,7 +6812,29 @@ export type Database = {
         Args: { p_template_id: string }
         Returns: string
       }
+      open_project_run_guarantee_claim: {
+        Args: { p_description: string; p_goal: string; p_run_id: string }
+        Returns: string
+      }
+      opt_in_project_run_guarantee: {
+        Args: { p_run_id: string }
+        Returns: string
+      }
+      phase_operation_project_id: {
+        Args: { p_operation_id: string }
+        Returns: string
+      }
       project_family_root_id: {
+        Args: { p_project_id: string }
+        Returns: string
+      }
+      project_reaches_phase: {
+        Args: { p_phase_id: string; p_project_id: string }
+        Returns: boolean
+      }
+      project_run_is_covered: { Args: { p_run_id: string }; Returns: boolean }
+      project_run_phases_array: { Args: { p_phases: Json }; Returns: Json }
+      project_template_root_id: {
         Args: { p_project_id: string }
         Returns: string
       }
@@ -6457,6 +6845,15 @@ export type Database = {
       rebuild_phases_json_from_project_phases_internal: {
         Args: { p_project_id: string }
         Returns: Json
+      }
+      record_project_run_guarantee_event: {
+        Args: {
+          p_event_type: string
+          p_note: string
+          p_run_id: string
+          p_step_id: string
+        }
+        Returns: string
       }
       record_trial_notification_shown: {
         Args: Record<PropertyKey, never>
@@ -6478,6 +6875,10 @@ export type Database = {
         Args: { p_id_map: Json; p_prereqs: Json }
         Returns: Json
       }
+      request_project_run_guarantee_refund: {
+        Args: { p_claim_id: string }
+        Returns: undefined
+      }
       reset_project_revisions_preserve_latest: {
         Args: { p_project_id: string }
         Returns: string
@@ -6493,6 +6894,14 @@ export type Database = {
       set_user_role_for_management: {
         Args: { p_new_role: string; p_user_id: string }
         Returns: undefined
+      }
+      snapshot_operation_instructions_to_run: {
+        Args: { p_operation_id: string; p_run_id: string }
+        Returns: number
+      }
+      standard_foundation_project_id: {
+        Args: Record<PropertyKey, never>
+        Returns: string
       }
       toolio_account_links: {
         Args: Record<PropertyKey, never>
