@@ -2890,7 +2890,7 @@ export function RiskManagementWindow({
                       />
                       {showAddRiskRow ? (
                         <Button
-                          variant="default"
+                          variant="outline"
                           size="sm"
                           onClick={() => {
                             setEditingRisk(null);
@@ -2900,7 +2900,7 @@ export function RiskManagementWindow({
                           className="h-7 gap-1 px-3 text-xs font-medium"
                         >
                           <Plus className="h-3.5 w-3.5 shrink-0" />
-                          Add Risk
+                          Add new
                         </Button>
                       ) : null}
                     </div>
@@ -2939,7 +2939,7 @@ export function RiskManagementWindow({
                     />
                     {showAddRiskRow ? (
                       <Button
-                        variant="default"
+                        variant="outline"
                         size="sm"
                         onClick={() => {
                           setEditingRisk(null);
@@ -2949,7 +2949,7 @@ export function RiskManagementWindow({
                         className="h-7 gap-1 px-3 text-xs font-medium"
                       >
                         <Plus className="h-3.5 w-3.5 shrink-0" />
-                        Add Risk
+                        Add new
                       </Button>
                     ) : null}
                   </div>
@@ -3042,7 +3042,7 @@ export function RiskManagementWindow({
                               />
                               {showAddRiskRow ? (
                                 <Button
-                                  variant="default"
+                                  variant="outline"
                                   size="sm"
                                   onClick={() => {
                                     setEditingRisk(null);
@@ -3052,7 +3052,7 @@ export function RiskManagementWindow({
                                   className="ml-auto h-7 gap-1 px-3 text-xs font-medium"
                                 >
                                   <Plus className="h-3.5 w-3.5 shrink-0" />
-                                  Add Risk
+                                  Add new
                                 </Button>
                               ) : null}
                             </div>
