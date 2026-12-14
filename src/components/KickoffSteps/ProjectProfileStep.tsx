@@ -15,6 +15,7 @@ import { HomeManager } from '../HomeManager';
 import { useProjectData } from '@/contexts/ProjectDataContext';
 import { reportUserFacingError } from '@/utils/errorReporting';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { cn } from '@/lib/utils';
 import {
   QUALITY_GOAL_OPTIONS,
@@ -1026,41 +1027,70 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
               }}
               className="grid grid-cols-3 gap-2"
             >
-              {QUALITY_GOAL_OPTIONS.map((option) => (
-                <Label
-                  key={option.value}
-                  htmlFor={`kickoff-quality-${option.value}`}
-                  className={cn(
-                    'flex cursor-pointer items-center justify-center gap-2 rounded-md border px-2 py-2 text-sm font-medium transition-colors',
-                    projectForm.initialQualityGoal === option.value
-                      ? 'border-primary bg-primary/10 text-primary'
-                      : 'border-border bg-background text-muted-foreground hover:bg-muted/40'
-                  )}
-                >
-                  <RadioGroupItem
-                    value={option.value}
-                    id={`kickoff-quality-${option.value}`}
-                    className="sr-only"
-                  />
-                  {option.label}
-                </Label>
-              ))}
+              {QUALITY_GOAL_OPTIONS.map((option) => {
+                const selected = projectForm.initialQualityGoal === option.value;
+                return (
+                  <Label
+                    key={option.value}
+                    htmlFor={`kickoff-quality-${option.value}`}
+                    className={cn(
+                      'flex cursor-pointer items-center justify-center gap-2 rounded-md border px-2 py-2 transition-colors',
+                      option.value === 'good' && 'text-xs font-normal',
+                      option.value === 'great' && 'text-sm font-medium',
+                      option.value === 'professional' && 'text-sm font-semibold tracking-tight',
+                      selected
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : option.value === 'good'
+                          ? 'border-border/70 bg-background text-muted-foreground/80 hover:bg-muted/40'
+                          : option.value === 'great'
+                            ? 'border-border bg-background text-muted-foreground hover:bg-muted/40'
+                            : 'border-foreground/25 bg-background text-foreground/75 hover:bg-muted/40'
+                    )}
+                  >
+                    <RadioGroupItem
+                      value={option.value}
+                      id={`kickoff-quality-${option.value}`}
+                      className="sr-only"
+                    />
+                    {option.label}
+                  </Label>
+                );
+              })}
             </RadioGroup>
             {QUALITY_GOAL_OPTIONS.some((option) => kickoffSummaries[option.value]) ? (
-              <ul className="space-y-1.5 text-xs text-muted-foreground">
+              <ul className="space-y-2">
                 {QUALITY_GOAL_OPTIONS.map((option) => {
                   const summary = kickoffSummaries[option.value];
                   if (!summary) return null;
+                  const selected = projectForm.initialQualityGoal === option.value;
                   return (
                     <li
                       key={option.value}
                       className={cn(
                         'leading-snug',
-                        projectForm.initialQualityGoal === option.value &&
-                          'font-medium text-foreground',
+                        option.value === 'good' &&
+                          (selected
+                            ? 'text-[11px] text-muted-foreground'
+                            : 'text-[11px] text-muted-foreground/65'),
+                        option.value === 'great' &&
+                          (selected
+                            ? 'text-xs font-medium text-foreground'
+                            : 'text-xs text-muted-foreground'),
+                        option.value === 'professional' &&
+                          (selected
+                            ? 'text-sm font-semibold text-foreground'
+                            : 'text-sm text-foreground/70')
                       )}
                     >
-                      <span className="font-medium">{option.label}: </span>
+                      <span
+                        className={cn(
+                          option.value === 'good' && 'font-medium',
+                          option.value === 'great' && 'font-semibold',
+                          option.value === 'professional' && 'font-bold'
+                        )}
+                      >
+                        {option.label}:{' '}
+                      </span>
                       {summary}
                     </li>
                   );
@@ -1070,13 +1100,19 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
           </div>
 
           {user?.id && currentProjectRun?.id && (
-            <div className="space-y-2 border-t pt-3">
-              <h3 className="text-sm font-semibold">Project risk context</h3>
-              <ProjectVariationRiskFields
-                userId={user.id}
-                projectRunId={currentProjectRun.id}
-              />
-            </div>
+            <Accordion type="single" collapsible className="w-full rounded-lg border bg-muted/20 px-1.5 sm:px-2">
+              <AccordionItem value="project-context" className="border-none">
+                <AccordionTrigger className="py-2 text-xs font-semibold hover:no-underline sm:py-2.5 sm:text-sm">
+                  Project Context
+                </AccordionTrigger>
+                <AccordionContent className="pb-2 pt-0 sm:pb-3">
+                  <ProjectVariationRiskFields
+                    userId={user.id}
+                    projectRunId={currentProjectRun.id}
+                  />
+                </AccordionContent>
+              </AccordionItem>
+            </Accordion>
           )}
         </CardContent>
       </Card>

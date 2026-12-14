@@ -5,6 +5,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
+import { cn } from '@/lib/utils';
 
 type ProfileVariation = {
   live_in_during_project: boolean | null;
@@ -48,14 +49,52 @@ function BoolField({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label htmlFor={id} className="flex items-center gap-2 text-sm">
+    <label htmlFor={id} className="flex min-w-0 items-center gap-2 text-sm">
       <Checkbox
         id={id}
         checked={value === true}
         onCheckedChange={(checked) => onChange(checked === true)}
       />
-      {label}
+      <span className="leading-snug">{label}</span>
     </label>
+  );
+}
+
+function SlimNumberField({
+  id,
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  step,
+  inputClassName,
+}: {
+  id: string;
+  label: string;
+  value: number | null;
+  onChange: (v: number | null) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  inputClassName?: string;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      <Label htmlFor={id} className="shrink-0 text-sm font-normal text-muted-foreground">
+        {label}
+      </Label>
+      <Input
+        id={id}
+        type="number"
+        min={min}
+        max={max}
+        step={step}
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
+        className={cn('h-8 w-16 shrink-0 px-2 text-sm', inputClassName)}
+      />
+    </div>
   );
 }
 
@@ -171,11 +210,10 @@ export function ProjectVariationRiskFields({
         .eq('id', projectRunId);
       if (runErr) throw new Error(runErr.message);
 
-      toast({ title: 'Risk context saved' });
       onSaved?.();
     } catch (e) {
       toast({
-        title: 'Could not save risk context',
+        title: 'Could not save project context',
         description: e instanceof Error ? e.message : 'Unknown error',
         variant: 'destructive',
       });
@@ -187,185 +225,153 @@ export function ProjectVariationRiskFields({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Blank fields raise risk (conservative assumptions). Fill what you know.
+        The more you plan - the lower the risk
       </p>
 
       <div className="space-y-2">
         <p className="text-sm font-medium">Living and household</p>
-        <BoolField
-          id="live-in"
-          label="Living in the home during the project"
-          value={profile.live_in_during_project}
-          onChange={(v) => setProfile((p) => ({ ...p, live_in_during_project: v }))}
-        />
-        <BoolField
-          id="occupants"
-          label="Kids, pets, or respiratory sensitivity present"
-          value={profile.occupants_at_risk}
-          onChange={(v) => setProfile((p) => ({ ...p, occupants_at_risk: v }))}
-        />
-        <BoolField
-          id="temp-kitchen"
-          label="Relying on temporary kitchen or bath"
-          value={profile.temporary_kitchen_bath}
-          onChange={(v) => setProfile((p) => ({ ...p, temporary_kitchen_bath: v }))}
-        />
-        <BoolField
-          id="dust"
-          label="Dust containment planned"
-          value={profile.dust_containment_planned}
-          onChange={(v) => setProfile((p) => ({ ...p, dust_containment_planned: v }))}
-        />
+        <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+          <BoolField
+            id="live-in"
+            label="Living in the home during the project"
+            value={profile.live_in_during_project}
+            onChange={(v) => setProfile((p) => ({ ...p, live_in_during_project: v }))}
+          />
+          <BoolField
+            id="occupants"
+            label="Kids, pets, or respiratory sensitivity present"
+            value={profile.occupants_at_risk}
+            onChange={(v) => setProfile((p) => ({ ...p, occupants_at_risk: v }))}
+          />
+          <BoolField
+            id="temp-kitchen"
+            label="Relying on temporary kitchen or bath"
+            value={profile.temporary_kitchen_bath}
+            onChange={(v) => setProfile((p) => ({ ...p, temporary_kitchen_bath: v }))}
+          />
+          <BoolField
+            id="dust"
+            label="Dust containment planned"
+            value={profile.dust_containment_planned}
+            onChange={(v) => setProfile((p) => ({ ...p, dust_containment_planned: v }))}
+          />
+        </div>
       </div>
 
       <div className="space-y-2">
         <p className="text-sm font-medium">Site and schedule</p>
-        <Label htmlFor="concealed">Concealed conditions likelihood (0-10)</Label>
-        <Input
-          id="concealed"
-          type="number"
-          min={0}
-          max={10}
-          value={run.concealed_conditions_likelihood ?? ''}
-          onChange={(e) =>
-            setRun((r) => ({
-              ...r,
-              concealed_conditions_likelihood:
-                e.target.value === '' ? null : Number(e.target.value),
-            }))
-          }
-        />
-        <BoolField
-          id="moisture"
-          label="Moisture or substrate concern"
-          value={run.moisture_substrate_concern}
-          onChange={(v) => setRun((r) => ({ ...r, moisture_substrate_concern: v }))}
-        />
-        <BoolField
-          id="access"
-          label="Access / parking / haul path constrained"
-          value={run.access_constrained}
-          onChange={(v) => setRun((r) => ({ ...r, access_constrained: v }))}
-        />
-        <BoolField
-          id="permit"
-          label="Permit required"
-          value={run.permit_required}
-          onChange={(v) => setRun((r) => ({ ...r, permit_required: v }))}
-        />
-        <BoolField
-          id="season"
-          label="Outdoor work conflicts with season"
-          value={run.outdoor_season_conflict}
-          onChange={(v) => setRun((r) => ({ ...r, outdoor_season_conflict: v }))}
-        />
-        <Label htmlFor="inspection">Inspection lag (days)</Label>
-        <Input
-          id="inspection"
-          type="number"
-          min={0}
-          value={run.inspection_lag_days ?? ''}
-          onChange={(e) =>
-            setRun((r) => ({
-              ...r,
-              inspection_lag_days: e.target.value === '' ? null : Number(e.target.value),
-            }))
-          }
-        />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <SlimNumberField
+            id="concealed"
+            label="Concealed conditions (0-10)"
+            min={0}
+            max={10}
+            value={run.concealed_conditions_likelihood}
+            onChange={(v) => setRun((r) => ({ ...r, concealed_conditions_likelihood: v }))}
+          />
+          <SlimNumberField
+            id="inspection"
+            label="Inspection lag (days)"
+            min={0}
+            value={run.inspection_lag_days}
+            onChange={(v) => setRun((r) => ({ ...r, inspection_lag_days: v }))}
+          />
+        </div>
+        <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+          <BoolField
+            id="moisture"
+            label="Moisture or substrate concern"
+            value={run.moisture_substrate_concern}
+            onChange={(v) => setRun((r) => ({ ...r, moisture_substrate_concern: v }))}
+          />
+          <BoolField
+            id="access"
+            label="Access / parking / haul path constrained"
+            value={run.access_constrained}
+            onChange={(v) => setRun((r) => ({ ...r, access_constrained: v }))}
+          />
+          <BoolField
+            id="permit"
+            label="Permit required"
+            value={run.permit_required}
+            onChange={(v) => setRun((r) => ({ ...r, permit_required: v }))}
+          />
+          <BoolField
+            id="season"
+            label="Outdoor work conflicts with season"
+            value={run.outdoor_season_conflict}
+            onChange={(v) => setRun((r) => ({ ...r, outdoor_season_conflict: v }))}
+          />
+        </div>
       </div>
 
       <div className="space-y-2">
         <p className="text-sm font-medium">Budget, supply, helpers</p>
-        <Label htmlFor="contingency">Contingency %</Label>
-        <Input
-          id="contingency"
-          type="number"
-          min={0}
-          max={100}
-          value={profile.contingency_percent ?? ''}
-          onChange={(e) =>
-            setProfile((p) => ({
-              ...p,
-              contingency_percent: e.target.value === '' ? null : Number(e.target.value),
-            }))
-          }
-        />
-        <BoolField
-          id="finance"
-          label="Finance constrained"
-          value={profile.finance_constraint}
-          onChange={(v) => setProfile((p) => ({ ...p, finance_constraint: v }))}
-        />
-        <Label htmlFor="long-lead">Long-lead item count</Label>
-        <Input
-          id="long-lead"
-          type="number"
-          min={0}
-          value={run.long_lead_item_count ?? ''}
-          onChange={(e) =>
-            setRun((r) => ({
-              ...r,
-              long_lead_item_count: e.target.value === '' ? null : Number(e.target.value),
-            }))
-          }
-        />
-        <Label htmlFor="materials">Material readiness (0-1)</Label>
-        <Input
-          id="materials"
-          type="number"
-          min={0}
-          max={1}
-          step={0.1}
-          value={run.material_readiness_ratio ?? ''}
-          onChange={(e) =>
-            setRun((r) => ({
-              ...r,
-              material_readiness_ratio: e.target.value === '' ? null : Number(e.target.value),
-            }))
-          }
-        />
-        <Label htmlFor="helpers">Helper count</Label>
-        <Input
-          id="helpers"
-          type="number"
-          min={0}
-          value={profile.helper_count ?? ''}
-          onChange={(e) =>
-            setProfile((p) => ({
-              ...p,
-              helper_count: e.target.value === '' ? null : Number(e.target.value),
-            }))
-          }
-        />
-        <BoolField
-          id="solo"
-          label="Working solo"
-          value={profile.work_solo}
-          onChange={(v) => setProfile((p) => ({ ...p, work_solo: v }))}
-        />
-        <Label htmlFor="trade">Trade lead time (days)</Label>
-        <Input
-          id="trade"
-          type="number"
-          min={0}
-          value={run.trade_lead_time_days ?? ''}
-          onChange={(e) =>
-            setRun((r) => ({
-              ...r,
-              trade_lead_time_days: e.target.value === '' ? null : Number(e.target.value),
-            }))
-          }
-        />
-        <BoolField
-          id="ppe"
-          label="PPE and ventilation ready"
-          value={run.ppe_ventilation_ready}
-          onChange={(v) => setRun((r) => ({ ...r, ppe_ventilation_ready: v }))}
-        />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <SlimNumberField
+            id="contingency"
+            label="Contingency %"
+            min={0}
+            max={100}
+            value={profile.contingency_percent}
+            onChange={(v) => setProfile((p) => ({ ...p, contingency_percent: v }))}
+          />
+          <SlimNumberField
+            id="long-lead"
+            label="Long-lead items"
+            min={0}
+            value={run.long_lead_item_count}
+            onChange={(v) => setRun((r) => ({ ...r, long_lead_item_count: v }))}
+          />
+          <SlimNumberField
+            id="materials"
+            label="Material readiness (0-1)"
+            min={0}
+            max={1}
+            step={0.1}
+            inputClassName="w-20"
+            value={run.material_readiness_ratio}
+            onChange={(v) => setRun((r) => ({ ...r, material_readiness_ratio: v }))}
+          />
+          <SlimNumberField
+            id="helpers"
+            label="Helpers"
+            min={0}
+            value={profile.helper_count}
+            onChange={(v) => setProfile((p) => ({ ...p, helper_count: v }))}
+          />
+          <SlimNumberField
+            id="trade"
+            label="Trade lead (days)"
+            min={0}
+            value={run.trade_lead_time_days}
+            onChange={(v) => setRun((r) => ({ ...r, trade_lead_time_days: v }))}
+          />
+        </div>
+        <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+          <BoolField
+            id="finance"
+            label="Finance constrained"
+            value={profile.finance_constraint}
+            onChange={(v) => setProfile((p) => ({ ...p, finance_constraint: v }))}
+          />
+          <BoolField
+            id="solo"
+            label="Working solo"
+            value={profile.work_solo}
+            onChange={(v) => setProfile((p) => ({ ...p, work_solo: v }))}
+          />
+          <BoolField
+            id="ppe"
+            label="PPE and ventilation ready"
+            value={run.ppe_ventilation_ready}
+            onChange={(v) => setRun((r) => ({ ...r, ppe_ventilation_ready: v }))}
+          />
+        </div>
       </div>
 
       <Button type="button" onClick={() => void handleSave()} disabled={saving} className="w-full">
-        {saving ? 'Saving…' : 'Save risk context'}
+        {saving ? 'Saving…' : 'Save project context'}
       </Button>
     </div>
   );
