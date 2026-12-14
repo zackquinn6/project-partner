@@ -1,3 +1,11 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -11,7 +19,114 @@ import {
   currentRiskLevelBadgeClass,
   riskFocusSeveritySelectItemClass,
   riskFocusSeveritySelectTriggerClass,
+  type RiskSeverityLevel,
 } from '@/utils/riskSeverityStyles';
+
+const RISK_RADAR_COL_WIDTHS_KEY = 'risk-radar-register-col-widths-v1';
+
+type RiskRadarColKey = 'risk' | 'likelihood' | 'impact' | 'mitigation' | 'status';
+
+/** Defaults in px. Status is ~half of the prior fixed width - just enough for High/Med/Low. */
+const RISK_RADAR_DEFAULT_COL_WIDTHS: Record<RiskRadarColKey, number> = {
+  risk: 168,
+  likelihood: 100,
+  impact: 200,
+  mitigation: 280,
+  /** Previous fixed column was 5.75rem (~92px); half is ~46px, bumped to fit the select. */
+  status: 52,
+};
+
+const RISK_RADAR_COL_MIN: Record<RiskRadarColKey, number> = {
+  risk: 96,
+  likelihood: 72,
+  impact: 120,
+  mitigation: 140,
+  status: 48,
+};
+
+function formatRiskLevelShort(level: RiskSeverityLevel): string {
+  if (level === 'high') return 'High';
+  if (level === 'low') return 'Low';
+  return 'Med';
+}
+
+function readStoredColWidths(): Partial<Record<RiskRadarColKey, number>> {
+  try {
+    const raw = localStorage.getItem(RISK_RADAR_COL_WIDTHS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const next: Partial<Record<RiskRadarColKey, number>> = {};
+    for (const key of Object.keys(RISK_RADAR_DEFAULT_COL_WIDTHS) as RiskRadarColKey[]) {
+      const value = parsed[key];
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+        next[key] = value;
+      }
+    }
+    return next;
+  } catch {
+    return {};
+  }
+}
+
+function ResizableRiskTableHead({
+  colKey,
+  width,
+  onResize,
+  className,
+  children,
+}: {
+  colKey: RiskRadarColKey;
+  width: number;
+  onResize: (key: RiskRadarColKey, nextWidth: number) => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  const onPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLSpanElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      dragRef.current = { startX: event.clientX, startWidth: width };
+      const target = event.currentTarget;
+      target.setPointerCapture(event.pointerId);
+
+      const onMove = (moveEvent: globalThis.PointerEvent) => {
+        const drag = dragRef.current;
+        if (!drag) return;
+        const delta = moveEvent.clientX - drag.startX;
+        onResize(colKey, drag.startWidth + delta);
+      };
+      const onUp = (upEvent: globalThis.PointerEvent) => {
+        dragRef.current = null;
+        target.releasePointerCapture(upEvent.pointerId);
+        target.removeEventListener('pointermove', onMove);
+        target.removeEventListener('pointerup', onUp);
+        target.removeEventListener('pointercancel', onUp);
+      };
+      target.addEventListener('pointermove', onMove);
+      target.addEventListener('pointerup', onUp);
+      target.addEventListener('pointercancel', onUp);
+    },
+    [colKey, onResize, width]
+  );
+
+  return (
+    <TableHead
+      className={cn('relative bg-background align-bottom font-semibold text-foreground', className)}
+      style={{ width, minWidth: width, maxWidth: width }}
+    >
+      {children}
+      <span
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={`Resize ${colKey} column`}
+        onPointerDown={onPointerDown}
+        className="absolute inset-y-0 right-0 z-10 w-1.5 cursor-col-resize touch-none hover:bg-primary/30"
+      />
+    </TableHead>
+  );
+}
 
 export interface RiskRegisterListRisk {
   id: string;
@@ -182,6 +297,27 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
   onAppendMitigationAction,
   onUpdateCurrentRiskLevel,
 }: RiskRegisterListProps<T>) {
+  const [colWidths, setColWidths] = useState<Record<RiskRadarColKey, number>>(() => ({
+    ...RISK_RADAR_DEFAULT_COL_WIDTHS,
+    ...readStoredColWidths(),
+  }));
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RISK_RADAR_COL_WIDTHS_KEY, JSON.stringify(colWidths));
+    } catch {
+      // Ignore quota / private mode failures.
+    }
+  }, [colWidths]);
+
+  const resizeCol = useCallback((key: RiskRadarColKey, nextWidth: number) => {
+    const min = RISK_RADAR_COL_MIN[key];
+    setColWidths((prev) => ({
+      ...prev,
+      [key]: Math.max(min, Math.round(nextWidth)),
+    }));
+  }, []);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                   {risksToShow.length === 0 ? (
@@ -590,30 +726,37 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                       <Table
                         wrapperClassName="overflow-visible"
                         className={cn(
+                          riskFocusRun && 'table-fixed',
                           riskFocusRun &&
                             '[&_td]:!px-3 [&_td]:!py-1.5 [&_td]:!pb-1 [&_th]:!px-3 [&_th]:align-bottom [&_th]:pb-2 [&_th]:pt-2.5'
                         )}
                       >
                       <TableHeader className="sticky top-0 z-20 border-b bg-background shadow-sm [&_tr]:border-b-0">
                         <TableRow className="border-b-0 bg-background hover:bg-background">
-                          <TableHead
-                            className={cn(
-                              'bg-background align-bottom font-semibold text-foreground',
-                              riskFocusRun
-                                ? riskFocusEasyMode
-                                  ? 'w-[16%] min-w-[7.5rem] max-w-[11rem]'
-                                  : 'w-[14%] min-w-[7rem] max-w-[10rem]'
-                                : 'min-w-[180px] max-w-[240px]'
-                            )}
-                          >
-                            {riskFocusRun ? 'Potential Issue' : 'Risk'}
-                          </TableHead>
+                          {riskFocusRun ? (
+                            <ResizableRiskTableHead
+                              colKey="risk"
+                              width={colWidths.risk}
+                              onResize={resizeCol}
+                              className="pr-2"
+                            >
+                              Potential Issue
+                            </ResizableRiskTableHead>
+                          ) : (
+                            <TableHead className="min-w-[180px] max-w-[240px] bg-background align-bottom font-semibold text-foreground">
+                              Risk
+                            </TableHead>
+                          )}
                           {riskFocusRun ? (
                             <>
                               {!riskFocusEasyMode ? (
-                                <TableHead className="w-[100px] bg-background align-bottom font-semibold text-foreground">
+                                <ResizableRiskTableHead
+                                  colKey="likelihood"
+                                  width={colWidths.likelihood}
+                                  onResize={resizeCol}
+                                >
                                   {friendlyRiskRadarRegisterUi ? 'How likely is it?' : 'Likelihood'}
-                                </TableHead>
+                                </ResizableRiskTableHead>
                               ) : null}
                               {advancedMode ? (
                                 <TableHead className="w-[120px] bg-background align-bottom font-semibold text-foreground">
@@ -651,32 +794,49 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                               {wfTableFriendly ? 'How likely is it?' : 'Likelihood'}
                             </TableHead>
                           )}
-                          <TableHead
-                            className={cn(
-                              'bg-background align-bottom font-semibold text-foreground',
-                              riskFocusRun
-                                ? 'w-[28%] min-w-[12rem] max-w-[22rem]'
-                                : 'min-w-[140px] max-w-[200px]'
-                            )}
-                          >
-                            {wfTableFriendly || friendlyRiskRadarRegisterUi
-                              ? 'If it happens, then what?'
-                              : 'Impact'}
-                          </TableHead>
-                          <TableHead
-                            className={cn(
-                              'bg-background align-bottom font-semibold text-foreground',
-                              riskFocusRun ? 'min-w-[18rem] w-[44%]' : 'min-w-[200px]'
-                            )}
-                          >
-                            {wfTableFriendly || friendlyRiskRadarRegisterUi
-                              ? 'What can we do to prevent it?'
-                              : 'Mitigation'}
-                          </TableHead>
-                          {mode === 'run' && variant === 'risk-focus' ? (
-                            <TableHead className="w-[5.75rem] max-w-[5.75rem] bg-background align-bottom font-semibold leading-tight text-foreground">
-                              Whats the new status?
+                          {riskFocusRun ? (
+                            <ResizableRiskTableHead
+                              colKey="impact"
+                              width={colWidths.impact}
+                              onResize={resizeCol}
+                            >
+                              {wfTableFriendly || friendlyRiskRadarRegisterUi
+                                ? 'If it happens, then what?'
+                                : 'Impact'}
+                            </ResizableRiskTableHead>
+                          ) : (
+                            <TableHead className="min-w-[140px] max-w-[200px] bg-background align-bottom font-semibold text-foreground">
+                              {wfTableFriendly || friendlyRiskRadarRegisterUi
+                                ? 'If it happens, then what?'
+                                : 'Impact'}
                             </TableHead>
+                          )}
+                          {riskFocusRun ? (
+                            <ResizableRiskTableHead
+                              colKey="mitigation"
+                              width={colWidths.mitigation}
+                              onResize={resizeCol}
+                            >
+                              {wfTableFriendly || friendlyRiskRadarRegisterUi
+                                ? 'What can we do to prevent it?'
+                                : 'Mitigation'}
+                            </ResizableRiskTableHead>
+                          ) : (
+                            <TableHead className="min-w-[200px] bg-background align-bottom font-semibold text-foreground">
+                              {wfTableFriendly || friendlyRiskRadarRegisterUi
+                                ? 'What can we do to prevent it?'
+                                : 'Mitigation'}
+                            </TableHead>
+                          )}
+                          {mode === 'run' && variant === 'risk-focus' ? (
+                            <ResizableRiskTableHead
+                              colKey="status"
+                              width={colWidths.status}
+                              onResize={resizeCol}
+                              className="!px-1 text-[11px] leading-tight"
+                            >
+                              Whats the new status?
+                            </ResizableRiskTableHead>
                           ) : null}
                           {mode === 'run' && variant !== 'risk-focus' ? (
                             <TableHead className="w-[120px] bg-background align-bottom font-semibold text-foreground">
@@ -711,7 +871,18 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                 : undefined
                             }
                           >
-                            <TableCell className="font-medium">
+                            <TableCell
+                              className="font-medium"
+                              style={
+                                riskFocusRun
+                                  ? {
+                                      width: colWidths.risk,
+                                      minWidth: colWidths.risk,
+                                      maxWidth: colWidths.risk,
+                                    }
+                                  : undefined
+                              }
+                            >
                               <div className="space-y-1.5">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span>{risk.risk}</span>
@@ -738,7 +909,13 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                             {riskFocusRun ? (
                               <>
                                 {!riskFocusEasyMode ? (
-                                  <TableCell>
+                                  <TableCell
+                                    style={{
+                                      width: colWidths.likelihood,
+                                      minWidth: colWidths.likelihood,
+                                      maxWidth: colWidths.likelihood,
+                                    }}
+                                  >
                                     <Badge
                                       className={getRiskLevelColor(
                                         risk.likelihood,
@@ -807,18 +984,30 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                               </TableCell>
                             )}
                             <TableCell
-                              className={cn(
-                                'text-sm align-top',
-                                riskFocusRun && 'max-w-[12.5rem]'
-                              )}
+                              className="text-sm align-top"
+                              style={
+                                riskFocusRun
+                                  ? {
+                                      width: colWidths.impact,
+                                      minWidth: colWidths.impact,
+                                      maxWidth: colWidths.impact,
+                                    }
+                                  : undefined
+                              }
                             >
                               <ImpactIfItDoesContent risk={risk} />
                             </TableCell>
                             <TableCell
-                              className={cn(
-                                'text-sm text-muted-foreground align-top',
-                                riskFocusRun && 'min-w-[16rem]'
-                              )}
+                              className="text-sm text-muted-foreground align-top"
+                              style={
+                                riskFocusRun
+                                  ? {
+                                      width: colWidths.mitigation,
+                                      minWidth: colWidths.mitigation,
+                                      maxWidth: colWidths.mitigation,
+                                    }
+                                  : undefined
+                              }
                               onClick={riskFocusRun ? (e) => e.stopPropagation() : undefined}
                             >
                               {riskFocusRun ? (
@@ -894,16 +1083,17 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                             </TableCell>
                             {mode === 'run' && variant === 'risk-focus' && (
                               <TableCell
-                                className="w-[5.75rem] max-w-[5.75rem] align-top"
+                                className="align-top !px-1"
+                                style={{
+                                  width: colWidths.status,
+                                  minWidth: colWidths.status,
+                                  maxWidth: colWidths.status,
+                                }}
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 {readOnly ? (
                                   <Badge className={currentRiskLevelBadgeClass(riskFocusLevelValue(risk))}>
-                                    {riskFocusLevelValue(risk) === 'high'
-                                      ? 'High'
-                                      : riskFocusLevelValue(risk) === 'low'
-                                        ? 'Low'
-                                        : 'Med'}
+                                    {formatRiskLevelShort(riskFocusLevelValue(risk))}
                                   </Badge>
                                 ) : (
                                   <Select
@@ -914,11 +1104,13 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                   >
                                     <SelectTrigger
                                       className={cn(
-                                        'h-8 w-full text-xs',
+                                        'h-8 w-full min-w-0 px-1.5 text-xs',
                                         riskFocusSeveritySelectTriggerClass(riskFocusLevelValue(risk))
                                       )}
                                     >
-                                      <SelectValue />
+                                      <SelectValue>
+                                        {formatRiskLevelShort(riskFocusLevelValue(risk))}
+                                      </SelectValue>
                                     </SelectTrigger>
                                     <SelectContent>
                                       <SelectItem value="high" className={riskFocusSeveritySelectItemClass('high')}>

@@ -446,6 +446,24 @@ function compareRisksByPriority(a: Risk, b: Risk): number {
   );
 }
 
+/** Impact + mitigation both filled - these rows are ready to act on. */
+function riskRegisterRowHasFullColumnData(risk: Risk): boolean {
+  const hasImpact =
+    (typeof risk.benefit === 'string' && risk.benefit.trim().length > 0) ||
+    (risk.schedule_impact_days != null && Number(risk.schedule_impact_days) > 0) ||
+    (risk.budget_impact_dollars != null && Number(risk.budget_impact_dollars) > 0);
+  const hasMitigation =
+    (Array.isArray(risk.mitigation_actions) &&
+      risk.mitigation_actions.some((a) => String(a.action ?? '').trim().length > 0)) ||
+    (typeof risk.mitigation === 'string' && risk.mitigation.trim().length > 0) ||
+    (typeof risk.mitigation_strategy === 'string' && risk.mitigation_strategy.trim().length > 0);
+  return hasImpact && hasMitigation;
+}
+
+function compareRisksCompleteRowsFirst(a: Risk, b: Risk): number {
+  return Number(riskRegisterRowHasFullColumnData(b)) - Number(riskRegisterRowHasFullColumnData(a));
+}
+
 type PlanningRiskStepKey = 'high' | 'medium' | 'low';
 /** Empty string means every triage accordion is collapsed. */
 type PlanningRiskStepValue = PlanningRiskStepKey | '';
@@ -2040,6 +2058,8 @@ export function RiskManagementWindow({
     const sorted = [...list];
     if (variant === 'risk-focus' && mode === 'run') {
       sorted.sort((a, b) => {
+        const completeness = compareRisksCompleteRowsFirst(a, b);
+        if (completeness !== 0) return completeness;
         if (riskRadarRegisterPrimarySort === 'easiest-mitigation') {
           const pe =
             mitigationEffortSortRank(a.mitigation_effort_level ?? null) -
@@ -2089,7 +2109,11 @@ export function RiskManagementWindow({
     }
     return displayRisks
       .filter((r) => riskTriageLevel(r) === planningRiskStep)
-      .sort(compareRisksByPriority);
+      .sort((a, b) => {
+        const completeness = compareRisksCompleteRowsFirst(a, b);
+        if (completeness !== 0) return completeness;
+        return compareRisksByPriority(a, b);
+      });
   }, [usePlanningToolShell, displayRisks, planningRiskStep]);
 
   const setPlanningRiskStepStable = useCallback((next: string) => {
