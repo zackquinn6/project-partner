@@ -93,6 +93,8 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
   const [activeStep, setActiveStep] = useState(mode === 'unplanned-work' ? 'step-4' : 'step-1');
   const activeStepRef = useRef(activeStep);
   activeStepRef.current = activeStep;
+  const scopeScrollAreaRef = useRef<HTMLDivElement>(null);
+  const skipScopeStepScrollRef = useRef(true);
   /** Open phase row inside step 4 (`spaceId::phaseId`). */
   const [openBuiltInPhaseKey, setOpenBuiltInPhaseKey] = useState<string>('');
   const [customizationState, setCustomizationState] = useState<CustomizationState>({
@@ -126,33 +128,67 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
 
   useEffect(() => {
     if (open) {
+      skipScopeStepScrollRef.current = true;
       setActiveStep(mode === 'unplanned-work' ? 'step-4' : 'step-1');
       setOpenBuiltInPhaseKey('');
     }
   }, [open, mode]);
 
-  // Keep the active customizer step accordion in view when it changes.
+  // When advancing Scope accordions, pin the active step to the top of the scroll area.
   useEffect(() => {
     if (!open || !activeStep) return;
-    const frame = window.requestAnimationFrame(() => {
-      const el = document.querySelector<HTMLElement>(
+    if (skipScopeStepScrollRef.current) {
+      skipScopeStepScrollRef.current = false;
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      const stepEl = scopeScrollAreaRef.current?.querySelector<HTMLElement>(
         `[data-customizer-step="${activeStep}"]`
       );
-      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
-    return () => window.cancelAnimationFrame(frame);
+      const viewport = scopeScrollAreaRef.current?.querySelector<HTMLElement>(
+        '[data-radix-scroll-area-viewport]'
+      );
+      if (!stepEl) return;
+
+      if (!viewport) {
+        stepEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+
+      const stepRect = stepEl.getBoundingClientRect();
+      const viewportRect = viewport.getBoundingClientRect();
+      const nextTop = viewport.scrollTop + (stepRect.top - viewportRect.top);
+      viewport.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+    }, 180);
+
+    return () => window.clearTimeout(timeoutId);
   }, [open, activeStep]);
 
   // Keep the expanded phase accordion in view when browsing built-in work.
   useEffect(() => {
     if (!open || !openBuiltInPhaseKey || activeStep !== 'step-4') return;
-    const frame = window.requestAnimationFrame(() => {
-      const el = document.querySelector<HTMLElement>(
+    const timeoutId = window.setTimeout(() => {
+      const el = scopeScrollAreaRef.current?.querySelector<HTMLElement>(
         `[data-built-in-phase="${openBuiltInPhaseKey}"]`
       );
-      el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    });
-    return () => window.cancelAnimationFrame(frame);
+      const viewport = scopeScrollAreaRef.current?.querySelector<HTMLElement>(
+        '[data-radix-scroll-area-viewport]'
+      );
+      if (!el) return;
+      if (!viewport) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        return;
+      }
+      const elRect = el.getBoundingClientRect();
+      const viewportRect = viewport.getBoundingClientRect();
+      const above = elRect.top < viewportRect.top + 8;
+      const below = elRect.bottom > viewportRect.bottom - 8;
+      if (!above && !below) return;
+      const nextTop = viewport.scrollTop + (elRect.top - viewportRect.top);
+      viewport.scrollTo({ top: Math.max(0, nextTop), behavior: 'smooth' });
+    }, 180);
+    return () => window.clearTimeout(timeoutId);
   }, [open, openBuiltInPhaseKey, activeStep]);
 
   // Get template project to access scaling unit and item type
@@ -1160,13 +1196,16 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
             )}
           />
 
-          <ScrollArea className={cn('flex-1 min-h-0', PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME)}>
+          <ScrollArea
+            ref={scopeScrollAreaRef}
+            className={cn('flex-1 min-h-0', PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME)}
+          >
             <Accordion
               type="single"
               collapsible
               value={activeStep}
               onValueChange={setActiveStep}
-              className="space-y-4 pb-4"
+              className="space-y-4 pb-[40vh]"
             >
               <AccordionItem
                 value="step-1"
@@ -1188,13 +1227,13 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
                       <span className="text-sm text-muted-foreground">Project Home</span>
                     </div>
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                      <div className="min-w-0 flex-1">
+                      <div className="w-full max-w-[12rem] min-w-0 sm:max-w-[14rem]">
                         {currentProjectRun?.home_id && homes.length > 0 ? (
                           <Select
                             value={selectedHomeId || currentProjectRun.home_id}
                             onValueChange={handleHomeChange}
                           >
-                            <SelectTrigger className="h-9 text-sm">
+                            <SelectTrigger className="h-9 w-full text-sm">
                               <SelectValue placeholder="Select a home" />
                             </SelectTrigger>
                             <SelectContent>
