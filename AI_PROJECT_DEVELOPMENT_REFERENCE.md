@@ -53,7 +53,7 @@ Read the current state first, then author. Produce a per-step matrix over **all*
 | Quality goal levels (3 rows) | `project_quality_levels` | 11 |
 | Quality-gated steps | `operation_steps.min_quality_goal` | 11 |
 
-Project-level components audited once: `project_risks` (Step 4, including component and scores on every row), `projects.description` / `project_challenges` (Step 10), `project_quality_levels` (Step 11, all three levels), `scheduling_prerequisites` (§E), catalog header (§D).
+Project-level components audited once: `project_risks` (Step 4, including component and scores on every row), `projects.description` / `project_challenges` / `project_challenge_items` (Step 10), `project_quality_levels` (Step 11, all three levels), `scheduling_prerequisites` (§E), catalog header (§D).
 
 **Check the JSON shape against the component that reads it, not against what is already stored.** Step JSON written by an older authoring surface can be structurally stale (for example tool rows keyed on `coreItemId` render with no name in `CompactToolsTable`). A populated column is not the same as a working one.
 
@@ -301,7 +301,7 @@ Call the **`_internal`** function from migrations. The un-suffixed `rebuild_phas
 - **Migration SQL:** Runnable as-is; **RAISE** when prerequisites missing; **idempotent** stable UUIDs + `ON CONFLICT` where appropriate (e.g. `(step_id, instruction_level)` for `step_instructions`).
 - **UUID literals:** Last group after final hyphen = **exactly 12 hex digits** or PostgreSQL raises `22P02`.
 - **Draft vs ship (§H.5):** During authoring, one SQL file per guide step per project slug so steps can be applied and fixed independently. Before commit, concatenate those files in H.3 order into **one** `<slug>_<scope>_bundle.sql` and remove the per-step drafts from `supabase/migrations/`. Never leave two competing Step N ship files for the same slug/scope; extra templates in one build-out → another `DO $$ … $$` block in the **same** bundle. Filename: `YYYYMMDDHHMMSS_<slug>_…` - **no** `project_id` in the name.
-- **Same template across steps:** Steps **3–9** use the same `v_project_id` and the same **`operation_steps.id`** values from **Step 1**. **Step 2** touches only **`step_instructions`**. **Step 10** touches only **`projects`** (`description`, `project_challenges`).
+- **Same template across steps:** Steps **3–9** use the same `v_project_id` and the same **`operation_steps.id`** values from **Step 1**. **Step 2** touches only **`step_instructions`**. **Step 10** touches only **`projects`** (`description`, `project_challenges`, `project_challenge_items`).
 - **Steps 5–6 bootstrap:** Insert missing **`public.tools`** / **`public.materials`** by `name` when absent (every NOT NULL / constrained column—tool **`category`** ∈ `PPE`, `Hand Tool`, `Power Tool`, `Other`). Step **6** repeats the **same tools** list as step 5. Step **7** = **no** tool/material catalog inserts.
 - After bootstrap, resolve library IDs or **RAISE**—no orphan JSON with fake ids.
 
@@ -376,7 +376,8 @@ Author when creating/revising a template or in Step 10 (description/challenges).
 | `id` | uuid | Stable; resolve root via `parent_project_id IS NULL` for workflow attach |
 | `name` | string | Catalog title; match carefully (see §A name matching) |
 | `description` | string \| null | Step 10; ≤200 chars; structured product blurb |
-| `project_challenges` | string \| null | Step 10; ≤200 chars; 1–2 sentences on the **hardest parts** only (see Step 10) |
+| `project_challenges` | string \| null | Step 10; ≤200 chars; short summary of the **hardest parts** (accordion / admin; see Step 10) |
+| `project_challenge_items` | jsonb array \| null | Step 10; Match bullets `{id, title, detail, display_order}` (see Step 10) |
 | `category` | string[] \| null | Catalog tags |
 | `cover_image`, `images`, `icon` | media URLs | Catalog visuals; do not invent URLs |
 | `effort_level` | string \| null | e.g. Low / Medium / High (app: `Project.effortLevel`) |
@@ -708,14 +709,15 @@ Related tables, all part of a complete PFMEA:
 
 **Scores default to 10 (worst case) until the author sets a lower value with evidence.** Do not invent a driver or a control strength to fill a column - unclassified drivers remain a real state. Do not invent a middle score (for example 5) to make a line look rated.
 
-### Step 10 — `projects.description` + `projects.project_challenges`
+### Step 10 — `projects.description` + `projects.project_challenges` + `projects.project_challenge_items`
 
-≤200 chars each. Touches only those `projects` columns (plus cache rebuild only if somehow structure changed; normally not). No em-dashes in either field (see Non-negotiables).
+Touches those `projects` columns (plus cache rebuild only if somehow structure changed; normally not). No em-dashes in any authored string (see Non-negotiables).
 
 | Field | Authoring rule |
 | ----- | -------------- |
-| `description` | Structured product blurb: what the work is and what it achieves |
-| `project_challenges` | **Informational decision tool:** short 1–2 sentences on the hardest parts so the user can judge fit before proceeding. Neutral tone: do **not** sell the project or scare them away; no major sway for or against. Focus on difficulty (physical demand, precision, prep, mess, failure modes that are hard to recover from), not a full risk register (that is Step 4 / Risk Radar) |
+| `description` | ≤200 chars. Structured product blurb: what the work is and what it achieves |
+| `project_challenges` | ≤200 chars. Short summary of the hardest parts for accordion / admin. Neutral tone: do **not** sell or scare; focus on difficulty (physical demand, precision, prep, mess, hard-to-recover failure modes), not a full risk register (Step 4 / Risk Radar) |
+| `project_challenge_items` | jsonb array or null. **Match decision tool:** ordered bullets shown on Project Match. Each item: `id` (stable slug), `title` (short bullet), `detail` (learn-more body), `display_order` (number). Same neutral tone as `project_challenges`. Omit the array (null) when the template has no Match bullets yet - do not invent filler |
 
 If the user is uncomfortable with the listed challenges, they may choose not to move forward; that is intentional. Write so a quick read surfaces the real hard parts without hype or hedging.
 
@@ -808,7 +810,7 @@ Never invent related-project relationships. Resolve catalog names carefully (§A
 | 7 | `operation_steps.process_variables` |
 | 8 | `time_estimate_*` |
 | 9 | PFMEA tables |
-| 10 | `projects.description`, `projects.project_challenges` |
+| 10 | `projects.description`, `projects.project_challenges`, `projects.project_challenge_items` |
 | 11 | `project_quality_levels` + `operation_steps.min_quality_goal` |
 
 Also: **§H build out a project end to end**, §D catalog header, §E schedule prereqs, §F related projects / revisions, **§G home maintenance templates**.
@@ -920,6 +922,7 @@ Living changelog for **guide and planning-standard rule changes only**. Append a
 | 2026-09-11 | `__decision_tree_config__` / phases ops: `decisionDetailedSummary`, `optionImageUrl`, `optionDetailedDescription` for Project Customizer step 3 workflow decisions (summary = name/description/prompt; detail window via Info) | Tile flooring underlayment decision needed images + deeper copy without replacing short summaries |
 | 2026-09-11 | Step 4 Risk Radar copy rules: no "proper" (define the standard); no slow/speed without a timed rate; quantify contingencies/tolerances/$/days; replace vague hours with concrete windows (e.g. 8-9a to 7-8p, no power tools outside) | Tile Flooring Risk Radar review; DIY guidance must be checkable |
 | 2026-09-11 | Step 4: every risk's `mitigation_actions` must cumulatively reduce residual severity to medium or low (ideally low) | Risk Radar check-offs drive "Whats the new status?"; authored mitigations must be able to get there |
+| 2026-12-14 | Step 10 adds `project_challenge_items` jsonb for Match bullets (`id`/`title`/`detail`/`display_order`); `project_challenges` remains the ≤200-char summary for accordion/admin | Project Match learn-more bullets for Tile Flooring Installation |
 | 2026-09-11 | Step 10 `project_challenges`: clarify purpose as neutral hardest-parts decision tool (1-2 sentences, ≤200 chars; not sales or scare); Non-negotiables: no em-dashes in authored user-facing prose (hyphens OK) | Recreated tile flooring / backsplash challenges; authors need tone+scope+punctuation rules |
 | 2026-09-10 | Expanded field catalogs for catalog header, Steps 1–10, schedule prereqs (§E), related projects (§F); added on-demand Cursor rule `.cursor/rules/ai-project-dev-guide.mdc` | Single guide for template content development + continuous improvement |
 | 2026-09-10 | `materials.category` check allows only `Components` / `Consumables` / `PPE` (not free-form labels like Flooring) | Tile Flooring Installation step 6 bootstrap failed `materials_category_chk` until categories matched the constraint |

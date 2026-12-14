@@ -4342,6 +4342,7 @@ export type Database = {
           ppe_ventilation_ready: boolean | null
           progress: number | null
           progress_reporting_style: string | null
+          project_challenge_items: Json | null
           project_challenges: string | null
           project_id: string | null
           project_leader: string | null
@@ -4409,6 +4410,7 @@ export type Database = {
           ppe_ventilation_ready?: boolean | null
           progress?: number | null
           progress_reporting_style?: string | null
+          project_challenge_items?: Json | null
           project_challenges?: string | null
           project_id?: string | null
           project_leader?: string | null
@@ -4475,6 +4477,7 @@ export type Database = {
           ppe_ventilation_ready?: boolean | null
           progress?: number | null
           progress_reporting_style?: string | null
+          project_challenge_items?: Json | null
           project_challenges?: string | null
           project_id?: string | null
           project_leader?: string | null
@@ -4535,6 +4538,7 @@ export type Database = {
           name: string
           parent_project_id: string | null
           phases: Json | null
+          project_challenge_items: Json | null
           project_challenges: string | null
           project_type: string | null
           public_key: string | null
@@ -4576,6 +4580,7 @@ export type Database = {
           name: string
           parent_project_id?: string | null
           phases?: Json | null
+          project_challenge_items?: Json | null
           project_challenges?: string | null
           project_type?: string | null
           public_key?: string | null
@@ -4616,6 +4621,7 @@ export type Database = {
           name?: string
           parent_project_id?: string | null
           phases?: Json | null
+          project_challenge_items?: Json | null
           project_challenges?: string | null
           project_type?: string | null
           public_key?: string | null

@@ -7,6 +7,8 @@
  * - library_tools, library_materials: tool/material library
  */
 
+import type { ProjectChallengeItem } from '@/utils/projectChallengeItems';
+
 // Legacy interfaces for embedded materials/tools (deprecated)
 export interface Material {
   id: string;
@@ -312,7 +314,9 @@ export interface Project {
   id: string;
   name: string;
   description: string;
-  projectChallenges?: string; // Admin-defined field explaining most difficult aspects
+  projectChallenges?: string; // Short hardest-parts summary (accordion / admin)
+  /** Match bullets: title + learn-more detail. From projects.project_challenge_items. */
+  projectChallengeItems?: ProjectChallengeItem[];
   /** Citations or notes for where step instruction content is sourced (admin workflow editor). */
   instructionsDataSources?: string | null;
   image?: string;

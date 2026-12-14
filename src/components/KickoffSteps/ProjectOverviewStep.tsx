@@ -35,6 +35,13 @@ import { RiskManagementWindow } from '@/components/RiskManagementWindow';
 import { ProjectVisualizerDialog } from '@/components/ProjectVisualizerDialog';
 import { reportUserFacingError } from '@/utils/errorReporting';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
   computeProjectMatchExplanation,
   physicalCapabilityToEffortSegment,
   projectSkillLevelToIndex,
@@ -43,6 +50,10 @@ import {
   type ProjectMatchExplanation,
   type ProjectMatchRecommendationTier,
 } from '@/utils/projectMatchRecommendation';
+import {
+  parseProjectChallengeItems,
+  type ProjectChallengeItem,
+} from '@/utils/projectChallengeItems';
 
 function MatchReasonRow({ axis, text }: { axis: MatchAxisSentiment | null; text: string }) {
   const icon =
@@ -249,6 +260,7 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
     skillLevel?: string | null;
     effortLevel?: string | null;
     projectChallenges?: string | null;
+    projectChallengeItems?: ProjectChallengeItem[];
     estimatedTime?: string | null;
     estimatedTotalTime?: string | null;
     typicalProjectSize?: number | null;
@@ -257,6 +269,7 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
     budgetPerUnit?: string | null;
     budgetPerTypicalSize?: string | null;
   } | null>(null);
+  const [learnMoreChallenge, setLearnMoreChallenge] = useState<ProjectChallengeItem | null>(null);
   
   // Handle both camelCase (from transformed Project interface) and snake_case (from raw database)
   // estimated_total_time is the "Total time for typical project size" field from project info editor
@@ -275,7 +288,7 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
         try {
           const { data, error } = await supabase
             .from('projects')
-            .select('skill_level, effort_level, project_challenges, estimated_time, estimated_total_time, typical_project_size, scaling_unit, item_type, budget_per_unit, budget_per_typical_size')
+            .select('skill_level, effort_level, project_challenges, project_challenge_items, estimated_time, estimated_total_time, typical_project_size, scaling_unit, item_type, budget_per_unit, budget_per_typical_size')
             .eq('id', templateProject.id)
             .maybeSingle();
           
@@ -299,6 +312,7 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
               skillLevel: data.skill_level,
               effortLevel: data.effort_level,
               projectChallenges: data.project_challenges,
+              projectChallengeItems: parseProjectChallengeItems(data.project_challenge_items),
               estimatedTime: data.estimated_time,
               estimatedTotalTime: data.estimated_total_time,
               typicalProjectSize: data.typical_project_size,
@@ -330,6 +344,14 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
   // Use templateProject fields first (already transformed), then fetched info, then currentProjectRun
   const displayScalingUnit = templateProject?.scalingUnit ?? fetchedProjectInfo?.scalingUnit ?? (currentProjectRun as any)?.scalingUnit;
   const displayProjectChallenges = templateProject?.projectChallenges ?? fetchedProjectInfo?.projectChallenges ?? (currentProjectRun as any)?.projectChallenges;
+  const displayChallengeItems = (() => {
+    const fromTemplate = templateProject?.projectChallengeItems;
+    if (Array.isArray(fromTemplate) && fromTemplate.length > 0) return fromTemplate;
+    const fromFetch = fetchedProjectInfo?.projectChallengeItems;
+    if (Array.isArray(fromFetch) && fromFetch.length > 0) return fromFetch;
+    const fromRun = (currentProjectRun as { projectChallengeItems?: ProjectChallengeItem[] } | null)?.projectChallengeItems;
+    return parseProjectChallengeItems(fromRun);
+  })();
   const displaySkillLevel = templateProject?.skillLevel ?? fetchedProjectInfo?.skillLevel ?? (currentProjectRun as any)?.skillLevel;
   const displayEstimatedTime = templateProject?.estimatedTime ?? fetchedProjectInfo?.estimatedTime ?? (currentProjectRun as any)?.estimatedTime;
   const displayEffortLevel = templateProject?.effortLevel ?? fetchedProjectInfo?.effortLevel ?? (currentProjectRun as any)?.effortLevel;
@@ -945,14 +967,34 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
               </p>
             ) : null}
 
-            {matchExplanation.challengesParagraph?.trim() ? (
-              <p className="flex gap-2 text-sm text-muted-foreground">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                <span className="min-w-0 leading-snug">
-                  <span className="font-medium text-foreground/80">Challenges: </span>
-                  {matchExplanation.challengesParagraph}
-                </span>
-              </p>
+            {displayChallengeItems.length > 0 ? (
+              <section className="space-y-2" aria-label="Project challenges">
+                <p className="text-sm font-medium leading-snug text-foreground">
+                  The right match is one you're ready for the challenges
+                </p>
+                <ul className="space-y-2">
+                  {displayChallengeItems.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-start justify-between gap-2 text-sm text-muted-foreground"
+                    >
+                      <span className="flex min-w-0 items-start gap-2">
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                        <span className="min-w-0 leading-snug text-foreground">{item.title}</span>
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 shrink-0 px-2 text-[11px]"
+                        onClick={() => setLearnMoreChallenge(item)}
+                      >
+                        Learn more
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ) : null}
 
             <div
@@ -1013,6 +1055,23 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
         typicalProjectSize={typeof rawTypicalProjectSize === 'number' ? rawTypicalProjectSize : null}
         scalingUnit={formattedScalingUnit}
       />
+      <Dialog
+        open={learnMoreChallenge != null}
+        onOpenChange={(open) => {
+          if (!open) setLearnMoreChallenge(null);
+        }}
+      >
+        <DialogContent className="max-w-md gap-3 p-4 sm:p-5">
+          <DialogHeader className="space-y-1 text-left">
+            <DialogTitle className="text-base sm:text-lg">
+              {learnMoreChallenge?.title ?? 'Challenge'}
+            </DialogTitle>
+            <DialogDescription className="text-xs sm:text-sm whitespace-pre-line">
+              {learnMoreChallenge?.detail ?? ''}
+            </DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

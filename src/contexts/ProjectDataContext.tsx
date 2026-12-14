@@ -2,6 +2,7 @@ import React, { createContext, useContext, ReactNode, useEffect } from 'react';
 import { Project } from '@/interfaces/Project';
 import { ProjectRun } from '@/interfaces/ProjectRun';
 import { projectRunFromSupabaseRow } from '@/utils/projectRunFromSupabaseRow';
+import { parseProjectChallengeItems } from '@/utils/projectChallengeItems';
 import { useDataFetch } from '@/hooks/useDataFetch';
 import { useAuth } from './AuthContext';
 import { useGuest } from './GuestContext';
@@ -139,6 +140,7 @@ export const ProjectDataProvider: React.FC<ProjectDataProviderProps> = ({ childr
           name: project.name,
           description: project.description || '',
           projectChallenges: project.project_challenges,
+          projectChallengeItems: parseProjectChallengeItems(project.project_challenge_items),
           instructionsDataSources: project.instructions_data_sources,
           projectType: project.project_type?.toLowerCase() === 'secondary' ? 'Secondary' : 'Primary',
           image: project.image,

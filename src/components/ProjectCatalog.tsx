@@ -524,7 +524,8 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
       effortLevel: selectedTemplate.effortLevel,
       skillLevel: selectedTemplate.skillLevel,
       estimatedTime: selectedTemplate.estimatedTime,
-      projectChallenges: selectedTemplate.projectChallenges
+      projectChallenges: selectedTemplate.projectChallenges,
+      projectChallengeItems: selectedTemplate.projectChallengeItems,
     };
     
     // Pass navigation callback to addProjectRun
@@ -821,7 +822,8 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
       effortLevel: selectedTemplate.effortLevel,
       skillLevel: selectedTemplate.skillLevel,
       estimatedTime: selectedTemplate.estimatedTime,
-      projectChallenges: selectedTemplate.projectChallenges
+      projectChallenges: selectedTemplate.projectChallenges,
+      projectChallengeItems: selectedTemplate.projectChallengeItems,
     };
     
     // Pass navigation callback to addProjectRun
