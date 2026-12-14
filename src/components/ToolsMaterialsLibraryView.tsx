@@ -453,34 +453,34 @@ export function ToolsMaterialsLibraryView({ open, onOpenChange, onEditMode, onAd
                     </div>
                   ) : (
                     <div className="max-h-[50vh] overflow-y-auto overflow-x-hidden overscroll-contain px-0.5 py-2">
-                      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-1.5 sm:gap-2">
+                      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-2 sm:gap-3">
                       {sortedFilteredTools.map((tool) => (
                         <button
                           type="button"
                           key={tool.id} 
-                          className="group relative flex flex-col items-center gap-0.5 rounded-md p-0 text-center transition-colors hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                          className="group relative flex flex-col items-center gap-1 rounded-md p-0 text-center transition-colors hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                           onClick={() => {
                             setSelectedItem(tool);
                             setSelectedType('tool');
                           }}
                         >
-                          <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-visible rounded-md bg-primary/10">
+                          <div className="relative flex h-[5.5rem] w-[5.5rem] shrink-0 items-center justify-center overflow-visible rounded-md bg-primary/10">
                             {(tool.user_photo_url || tool.photo_url) ? (
                               <img 
                                 src={tool.user_photo_url || tool.photo_url} 
                                 alt={tool.item}
-                                className="h-9 w-9 rounded object-cover"
+                                className="h-[4.5rem] w-[4.5rem] rounded object-cover"
                               />
                             ) : (
-                              <Wrench className="h-6 w-6 shrink-0 text-primary" />
+                              <Wrench className="h-12 w-12 shrink-0 text-primary" />
                             )}
                             {tool.quantity >= 1 && (
-                              <div className="absolute bottom-0 right-0 flex h-4 min-w-[1rem] translate-x-px translate-y-px items-center justify-center rounded-full bg-primary px-0.5 text-[10px] font-semibold leading-none text-primary-foreground shadow-sm ring-1 ring-background">
+                              <div className="absolute bottom-0 right-0 flex h-5 min-w-[1.25rem] translate-x-px translate-y-px items-center justify-center rounded-full bg-primary px-1 text-xs font-semibold leading-none text-primary-foreground shadow-sm ring-1 ring-background">
                                 {tool.quantity}
                               </div>
                             )}
                           </div>
-                          <span className="text-[10px] font-medium leading-[1.15] line-clamp-2">{tool.item}</span>
+                          <span className="text-xs font-medium leading-[1.15] line-clamp-2">{tool.item}</span>
                         </button>
                       ))}
                       </div>
@@ -496,34 +496,34 @@ export function ToolsMaterialsLibraryView({ open, onOpenChange, onEditMode, onAd
                     </div>
                   ) : (
                     <div className="max-h-[50vh] overflow-y-auto overflow-x-hidden overscroll-contain px-0.5 py-2">
-                      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-1.5 sm:gap-2">
+                      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-2 sm:gap-3">
                       {filteredMaterials.map((material) => (
                         <button
                           type="button"
                           key={material.id} 
-                          className="group relative flex flex-col items-center gap-0.5 rounded-md p-0 text-center transition-colors hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                          className="group relative flex flex-col items-center gap-1 rounded-md p-0 text-center transition-colors hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
                           onClick={() => {
                             setSelectedItem(material);
                             setSelectedType('material');
                           }}
                         >
-                          <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-visible rounded-md bg-accent/10">
+                          <div className="relative flex h-[5.5rem] w-[5.5rem] shrink-0 items-center justify-center overflow-visible rounded-md bg-accent/10">
                             {(material.user_photo_url || material.photo_url) ? (
                               <img 
                                 src={material.user_photo_url || material.photo_url} 
                                 alt={material.item}
-                                className="h-9 w-9 rounded object-cover"
+                                className="h-[4.5rem] w-[4.5rem] rounded object-cover"
                               />
                             ) : (
-                              <Package className="h-6 w-6 shrink-0 text-accent-foreground" />
+                              <Package className="h-12 w-12 shrink-0 text-accent-foreground" />
                             )}
                             {material.quantity >= 1 && (
-                              <div className="absolute bottom-0 right-0 flex h-4 min-w-[1rem] translate-x-px translate-y-px items-center justify-center rounded-full bg-accent px-0.5 text-[10px] font-semibold leading-none text-accent-foreground shadow-sm ring-1 ring-background">
+                              <div className="absolute bottom-0 right-0 flex h-5 min-w-[1.25rem] translate-x-px translate-y-px items-center justify-center rounded-full bg-accent px-1 text-xs font-semibold leading-none text-accent-foreground shadow-sm ring-1 ring-background">
                                 {material.quantity}
                               </div>
                             )}
                           </div>
-                          <span className="text-[10px] font-medium leading-[1.15] line-clamp-2">{material.item}</span>
+                          <span className="text-xs font-medium leading-[1.15] line-clamp-2">{material.item}</span>
                         </button>
                       ))}
                       </div>
