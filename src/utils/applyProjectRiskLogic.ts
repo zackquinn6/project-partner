@@ -443,6 +443,19 @@ function appliedScoringFields(item: AppliedRiskItem) {
   };
 }
 
+/** Bounded parallel map so Start Project does not open hundreds of PostgREST connections. */
+async function mapInChunks<T>(
+  items: readonly T[],
+  chunkSize: number,
+  fn: (item: T) => Promise<void>
+): Promise<void> {
+  const size = Math.max(1, chunkSize);
+  for (let i = 0; i < items.length; i += size) {
+    const chunk = items.slice(i, i + size);
+    await Promise.all(chunk.map((item) => fn(item)));
+  }
+}
+
 /**
  * Repair rows that still lack likelihood/severity after scoring writes.
  * Uses Action Priority when present; otherwise worst-case high (not invented medium).
@@ -457,24 +470,27 @@ async function fillMissingRunRiskLevels(projectRunId: string): Promise<void> {
     throw new Error(`Applied risk list could not read missing severity rows: ${error.message}`);
   }
 
-  for (const row of data ?? []) {
-    const level = legacyLevelFromActionPriority(
-      isActionPriority(row.action_priority) ? row.action_priority : null
-    );
-    const patch: { severity?: string; likelihood?: string } = {};
-    if (row.severity == null) patch.severity = level;
-    if (row.likelihood == null) patch.likelihood = level;
-    if (Object.keys(patch).length === 0) continue;
-    const { error: updateError } = await supabase
-      .from('project_run_risks')
-      .update(patch)
-      .eq('id', row.id);
+  const patches = (data ?? [])
+    .map((row) => {
+      const level = legacyLevelFromActionPriority(
+        isActionPriority(row.action_priority) ? row.action_priority : null
+      );
+      const patch: { severity?: string; likelihood?: string } = {};
+      if (row.severity == null) patch.severity = level;
+      if (row.likelihood == null) patch.likelihood = level;
+      if (Object.keys(patch).length === 0) return null;
+      return { id: row.id as string, patch };
+    })
+    .filter((row): row is { id: string; patch: { severity?: string; likelihood?: string } } => row != null);
+
+  await mapInChunks(patches, 12, async ({ id, patch }) => {
+    const { error: updateError } = await supabase.from('project_run_risks').update(patch).eq('id', id);
     if (updateError) {
       throw new Error(
         `Applied risk list could not default missing severity/likelihood: ${updateError.message}`
       );
     }
-  }
+  });
 }
 
 /**
@@ -538,13 +554,7 @@ export async function applyProjectRiskLogicToRun(
     actionPriorityTable,
   });
 
-  for (const item of applied) {
-    if (item.targetKind === 'pfmea_failure_mode') {
-      await writeQualityRow(projectRunId, item, stage1);
-      continue;
-    }
-    await writeRegisterRow(projectRunId, item);
-  }
+  await writeAppliedRiskItemsBatched(projectRunId, applied, stage1);
 
   await fillMissingRunRiskLevels(projectRunId);
   await recomputeProjectRunRiskProfile(projectRunId);
@@ -590,98 +600,114 @@ export async function reevaluateProjectRunRiskLogic(projectRunId: string): Promi
   await applyProjectRiskLogicToRun(projectRunId, templateRootIdForRisks);
 }
 
-async function writeQualityRow(
+/**
+ * Prefetch run risk rows once, then score with bulk quality inserts + bounded parallel updates.
+ * Same fail-closed semantics as the old per-item sequential writes (missing register row throws).
+ */
+async function writeAppliedRiskItemsBatched(
   projectRunId: string,
-  item: AppliedRiskItem,
+  applied: AppliedRiskItem[],
   stage1: Stage1Load
 ): Promise<void> {
-  const context = stage1.qualityContext.get(item.targetId);
-  if (!context) {
-    throw new Error(`No requirement text was loaded for failure mode ${item.targetId}.`);
-  }
-
-  const translation = translateQualityItem({
-    failureMode: context.failureMode,
-    requirementText: context.requirementText,
-    stepTitle: context.stepTitle,
-    effectDescriptions: context.effectDescriptions,
-    rationales: item.rationales,
-  });
-
-  const { data: existing, error: existingError } = await supabase
+  const { data: existingRows, error: existingError } = await supabase
     .from('project_run_risks')
-    .select('id')
-    .eq('project_run_id', projectRunId)
-    .eq('source', 'pfmea')
-    .eq('source_template_id', item.targetId)
-    .maybeSingle();
+    .select('id, source, source_template_id, template_risk_id')
+    .eq('project_run_id', projectRunId);
 
   if (existingError) {
     throw new Error(`Applied risk list could not read the run's risks: ${existingError.message}`);
   }
 
-  const legacyLevel = legacyLevelFromActionPriority(item.actionPriority);
+  const registerRowIdByTemplateRiskId = new Map<string, string>();
+  const qualityRowIdBySourceTemplateId = new Map<string, string>();
+  for (const row of existingRows ?? []) {
+    const id = typeof row.id === 'string' ? row.id : null;
+    if (!id) continue;
+    if (typeof row.template_risk_id === 'string' && row.template_risk_id.length > 0) {
+      registerRowIdByTemplateRiskId.set(row.template_risk_id, id);
+    }
+    if (
+      row.source === 'pfmea' &&
+      typeof row.source_template_id === 'string' &&
+      row.source_template_id.length > 0
+    ) {
+      qualityRowIdBySourceTemplateId.set(row.source_template_id, id);
+    }
+  }
 
-  if (existing) {
-    const { error } = await supabase
-      .from('project_run_risks')
-      .update({
+  type RowUpdate = { id: string; payload: Record<string, unknown> };
+  const updates: RowUpdate[] = [];
+  const qualityInserts: Record<string, unknown>[] = [];
+
+  for (const item of applied) {
+    const legacyLevel = legacyLevelFromActionPriority(item.actionPriority);
+    const scoring = appliedScoringFields(item);
+
+    if (item.targetKind === 'pfmea_failure_mode') {
+      const context = stage1.qualityContext.get(item.targetId);
+      if (!context) {
+        throw new Error(`No requirement text was loaded for failure mode ${item.targetId}.`);
+      }
+      const translation = translateQualityItem({
+        failureMode: context.failureMode,
+        requirementText: context.requirementText,
+        stepTitle: context.stepTitle,
+        effectDescriptions: context.effectDescriptions,
+        rationales: item.rationales,
+      });
+      const payload = {
         risk_title: translation.title,
         risk_description: translation.description,
         likelihood: legacyLevel,
         severity: legacyLevel,
-        ...appliedScoringFields(item),
-      })
-      .eq('id', existing.id);
-    if (error) {
-      throw new Error(`Applied risk list could not update a quality risk: ${error.message}`);
+        ...scoring,
+      };
+      const existingId = qualityRowIdBySourceTemplateId.get(item.targetId);
+      if (existingId) {
+        updates.push({ id: existingId, payload });
+      } else {
+        qualityInserts.push({
+          project_run_id: projectRunId,
+          source: 'pfmea',
+          source_template_id: item.targetId,
+          ...payload,
+        });
+      }
+      continue;
     }
-    return;
+
+    const existingId = registerRowIdByTemplateRiskId.get(item.targetId);
+    if (!existingId) {
+      throw new Error(
+        `Template risk ${item.targetId} is scored but has no row on run ${projectRunId}. ` +
+          'The template risk sync must run before risk logic is applied.'
+      );
+    }
+    updates.push({
+      id: existingId,
+      payload: {
+        source: 'register',
+        source_template_id: item.targetId,
+        likelihood: legacyLevel,
+        severity: legacyLevel,
+        ...scoring,
+      },
+    });
   }
 
-  const { error } = await supabase.from('project_run_risks').insert({
-    project_run_id: projectRunId,
-    source: 'pfmea',
-    source_template_id: item.targetId,
-    risk_title: translation.title,
-    risk_description: translation.description,
-    likelihood: legacyLevel,
-    severity: legacyLevel,
-    ...appliedScoringFields(item),
+  if (qualityInserts.length > 0) {
+    const { error: insertError } = await supabase.from('project_run_risks').insert(qualityInserts);
+    if (insertError) {
+      throw new Error(`Applied risk list could not add quality risks: ${insertError.message}`);
+    }
+  }
+
+  await mapInChunks(updates, 12, async ({ id, payload }) => {
+    const { error: updateError } = await supabase.from('project_run_risks').update(payload).eq('id', id);
+    if (updateError) {
+      throw new Error(`Applied risk list could not score a risk row: ${updateError.message}`);
+    }
   });
-  if (error) {
-    throw new Error(`Applied risk list could not add a quality risk: ${error.message}`);
-  }
-}
-
-/**
- * A register risk already reached the run through the template sync, so this only lays the
- * scoring on top of the row that is there.
- */
-async function writeRegisterRow(projectRunId: string, item: AppliedRiskItem): Promise<void> {
-  const legacyLevel = legacyLevelFromActionPriority(item.actionPriority);
-  const { data, error } = await supabase
-    .from('project_run_risks')
-    .update({
-      source: 'register',
-      source_template_id: item.targetId,
-      likelihood: legacyLevel,
-      severity: legacyLevel,
-      ...appliedScoringFields(item),
-    })
-    .eq('project_run_id', projectRunId)
-    .eq('template_risk_id', item.targetId)
-    .select('id');
-
-  if (error) {
-    throw new Error(`Applied risk list could not score a register risk: ${error.message}`);
-  }
-  if (!data || data.length === 0) {
-    throw new Error(
-      `Template risk ${item.targetId} is scored but has no row on run ${projectRunId}. ` +
-        'The template risk sync must run before risk logic is applied.'
-    );
-  }
 }
 
 export type RunRiskComponentProfile = RiskComponentRollup;
