@@ -1152,8 +1152,31 @@ function RiskFocusDashboard({
 
             {showGoals ? (
               <div className={sectionShellClass}>
-                <div className={sectionHeaderClass}>Project Goals</div>
                 <TooltipProvider>
+                  <div className={sectionHeaderClass}>
+                    <span className="inline-flex items-center justify-center gap-1">
+                      Project Goals
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            className="inline-flex items-center justify-center rounded-full border border-muted-foreground/20 bg-background/80 p-0.5 text-muted-foreground hover:bg-muted"
+                            aria-label="About project goals"
+                          >
+                            <Info className="h-3 w-3" />
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom" sideOffset={6} className="max-w-xs text-xs">
+                          The finish you chose across safety, time, spend, and quality. Status under
+                          each tile is whether that promise is still fragile - not a grade for the
+                          whole project.
+                        </TooltipContent>
+                      </Tooltip>
+                    </span>
+                  </div>
+                  <p className="mb-1 text-center text-[11px] leading-4 text-muted-foreground">
+                    This is what the finish line looks like
+                  </p>
                   <div className="grid min-w-0 grid-cols-2 items-stretch gap-1 sm:grid-cols-[minmax(0,0.97fr)_minmax(0,0.97fr)_minmax(0,0.97fr)_minmax(0,1.09fr)]">
                     <div className={cn(goalTileClass, 'border-l-[3px] border-l-success')}>
                       {goalTitleRow(
@@ -1261,7 +1284,31 @@ function RiskFocusDashboard({
             ) : null}
 
             <div className={sectionShellClass}>
-              <div className={sectionHeaderClass}>Current risk summary</div>
+              <TooltipProvider>
+                <div className={sectionHeaderClass}>
+                  <span className="inline-flex items-center justify-center gap-1">
+                    Current risk summary
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          className="inline-flex items-center justify-center rounded-full border border-muted-foreground/20 bg-background/80 p-0.5 text-muted-foreground hover:bg-muted"
+                          aria-label="About current risk summary"
+                        >
+                          <Info className="h-3 w-3" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom" sideOffset={6} className="max-w-xs text-xs">
+                        Open uncertainty still on the board. High is what can still rewrite the
+                        ending if you leave it alone - knock those down before the quieter ones.
+                      </TooltipContent>
+                    </Tooltip>
+                  </span>
+                </div>
+                <p className="mb-1 text-center text-[11px] leading-4 text-muted-foreground">
+                  These might stop you
+                </p>
+              </TooltipProvider>
               <div className="mt-auto flex min-h-0 flex-1 items-center">
                 <div className="grid w-full grid-cols-3 divide-x divide-border">
                   <div className="flex flex-col items-center justify-center gap-0.5 px-1 py-0.5">
