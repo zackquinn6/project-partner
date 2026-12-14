@@ -975,7 +975,7 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
-          <div className="flex min-h-full flex-col">{renderCurrentStep()}</div>
+          <div>{renderCurrentStep()}</div>
         </div>
       </div>
 

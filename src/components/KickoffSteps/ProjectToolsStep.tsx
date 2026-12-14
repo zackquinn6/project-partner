@@ -464,11 +464,11 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
 
   if (compact) {
     return (
-      <Card className="flex min-h-full flex-1 flex-col">
+      <Card>
         <CardHeader className="shrink-0 p-2 sm:p-3 lg:pb-1">
           <CardTitle className="font-display text-xl font-semibold lg:text-lg">Plan Setup</CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-1 flex-col space-y-3 p-2 sm:space-y-3 sm:p-3 lg:space-y-2">
+        <CardContent className="space-y-3 p-2 sm:space-y-3 sm:p-3 lg:space-y-2">
           {inner}
         </CardContent>
       </Card>

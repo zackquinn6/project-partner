@@ -3093,7 +3093,7 @@ export default function UserView({
     }
     
     return (
-      <div className="flex h-[100dvh] min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex h-[100dvh] min-h-0 flex-1 flex-col overflow-hidden md:h-[calc(100dvh-4rem)]">
       <KickoffWorkflow 
         onBeforeFinalKickoffPersistence={() => {
           // Open Planning Studio before kickoff persistence so kickoff never reappears

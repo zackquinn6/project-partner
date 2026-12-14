@@ -458,8 +458,8 @@ export const DIYProfileStep: React.FC<DIYProfileStepProps> = ({
   }
 
   return (
-    <div className="flex min-h-full flex-1 flex-col">
-      <Card className="flex min-h-full flex-1 flex-col">
+    <div>
+      <Card>
         <CardHeader className="shrink-0 p-2 sm:p-3">
           <CardTitle className="font-display text-xl font-semibold leading-tight">
             Profile
@@ -470,7 +470,7 @@ export const DIYProfileStep: React.FC<DIYProfileStepProps> = ({
             ) : null}
           </CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-1 flex-col space-y-2 p-2 sm:space-y-3 sm:p-3">
+        <CardContent className="space-y-2 p-2 sm:space-y-3 sm:p-3">
           {renderProfileView()}
 
           {user?.id && existingProfile && (
