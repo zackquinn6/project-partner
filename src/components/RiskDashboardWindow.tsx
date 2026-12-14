@@ -25,6 +25,10 @@ import {
   PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME,
   PLANNING_TOOL_WINDOW_TITLE_CLASSNAME,
 } from '@/components/PlanningWizardSteps/planningToolWindowChrome';
+import {
+  belowAppHeaderCenteredWindowClasses,
+  belowAppHeaderOverlayClasses,
+} from '@/utils/responsive';
 import { useActionPriorityTable } from '@/hooks/useActionPriorityTable';
 import { actionPriorityLabel, type ActionPriorityTable } from '@/utils/actionPriorityTable';
 import { useRunRiskDashboard, type DashboardRisk, type ScoreCriterion } from '@/hooks/useRunRiskDashboard';
@@ -599,8 +603,14 @@ export function RiskDashboardWindow({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent
-          overlayClassName="z-[200]"
-          className="z-[200] flex h-screen max-h-full w-full max-w-full flex-col gap-0 overflow-hidden p-0 [&>button]:hidden md:h-[min(90vh,calc(100dvh-5rem))] md:max-h-[calc(100dvh-5rem)] md:max-w-[min(90vw,calc(100vw-2rem))] md:rounded-lg"
+          overlayClassName={cn('z-[200]', belowAppHeaderOverlayClasses)}
+          className={cn(
+            'z-[200] flex flex-col gap-0 overflow-hidden p-0 [&>button]:hidden',
+            // Mobile: edge-to-edge. Desktop: float in the region below the app header.
+            'h-[100dvh] max-h-[100dvh] w-full max-w-full translate-x-0 translate-y-0 left-0 top-0 rounded-none',
+            belowAppHeaderCenteredWindowClasses,
+            'md:rounded-lg'
+          )}
         >
           <DialogHeader className={PLANNING_TOOL_WINDOW_HEADER_CLASSNAME}>
             <div className="min-w-0">
