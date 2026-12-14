@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-hidden="true">
+  <rect width="512" height="512" fill="#F2EBE1"/>
+  
+    <g opacity="0.14" transform="translate(5 5)" fill="#3A4150"><circle cx="256" cy="256" r="150" fill="#3A4150"/></g>
+  <g><circle cx="256" cy="256" r="150" fill="#3A4150"/></g>
+    <circle cx="256" cy="256" r="118" fill="none" stroke="#FFF8F0" stroke-width="3" opacity="0.35"/>
+    <circle cx="256" cy="256" r="82" fill="none" stroke="#FFF8F0" stroke-width="3" opacity="0.35"/>
+    <circle cx="256" cy="256" r="46" fill="none" stroke="#FFF8F0" stroke-width="3" opacity="0.35"/>
+    <line x1="256" y1="106" x2="256" y2="406" stroke="#FFF8F0" stroke-width="2" opacity="0.35"/>
+    <line x1="106" y1="256" x2="406" y2="256" stroke="#FFF8F0" stroke-width="2" opacity="0.35"/>
+    <path d="M256 256 L360 170 A150 150 0 0 1 390 230 Z" fill="#E4572E"/>
+    <path d="M230 208 L282 208 L256 252 Z" fill="#E4572E" stroke="#FFF8F0" stroke-width="4" stroke-linejoin="miter"/>
+    <rect x="250" y="220" width="12" height="20" fill="#FFF8F0"/>
+    <rect x="250" y="244" width="12" height="10" fill="#FFF8F0"/>
+    <rect x="248" y="98" width="16" height="20" fill="#FFF8F0"/>
+    <rect x="248" y="394" width="16" height="20" fill="#FFF8F0"/>
+    <rect x="98" y="248" width="20" height="16" fill="#FFF8F0"/>
+    <rect x="394" y="248" width="20" height="16" fill="#FFF8F0"/>
+  
+</svg>

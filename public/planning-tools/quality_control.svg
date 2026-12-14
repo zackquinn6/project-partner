@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-hidden="true">
+  <rect width="512" height="512" fill="#F2EBE1"/>
+  
+    <g opacity="0.14" transform="translate(5 5)" fill="#3A4150">
+      <rect x="120" y="120" width="170" height="220" rx="8" fill="#3A4150"/>
+    </g>
+  <g>
+      <rect x="120" y="120" width="170" height="220" rx="8" fill="#3A4150"/>
+    </g>
+    <rect x="120" y="120" width="170" height="220" rx="8" fill="#FFF8F0" stroke="#3A4150" stroke-width="5"/>
+    <path d="M145 170 h120 M145 210 h120 M145 250 h90" stroke="#5A6272" stroke-width="5" stroke-linecap="square"/>
+    <path d="M145 290 l14 14 26-28" fill="none" stroke="#E4572E" stroke-width="6" stroke-linecap="square" stroke-linejoin="miter"/>
+    <g transform="translate(280 200)">
+      <circle cx="70" cy="70" r="70" fill="none" stroke="#3A4150" stroke-width="14"/>
+      <circle cx="70" cy="70" r="52" fill="#FFF8F0" stroke="#E4572E" stroke-width="6"/>
+      <path d="M50 72 l16 16 30-34" fill="none" stroke="#E4572E" stroke-width="8" stroke-linecap="square" stroke-linejoin="miter"/>
+      <rect x="118" y="118" width="22" height="70" rx="4" transform="rotate(40 118 118)" fill="#3A4150"/>
+    </g>
+    <circle cx="360" cy="140" r="36" fill="#E4572E" stroke="#3A4150" stroke-width="4"/>
+    <path d="M348 140 l8 8 16-18" fill="none" stroke="#FFF8F0" stroke-width="5" stroke-linecap="square"/>
+  
+</svg>

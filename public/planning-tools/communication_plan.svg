@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-hidden="true">
+  <rect width="512" height="512" fill="#F2EBE1"/>
+  
+    <g opacity="0.14" transform="translate(5 5)" fill="#3A4150">
+      <path d="M120 160 h160 v110 h-40 l-36 36 v-36 h-84 z" fill="#3A4150"/>
+    </g>
+  <g>
+      <path d="M120 160 h160 v110 h-40 l-36 36 v-36 h-84 z" fill="#3A4150"/>
+    </g>
+    <path d="M120 160 h160 v110 h-40 l-36 36 v-36 h-84 z" fill="#FFF8F0" stroke="#3A4150" stroke-width="5" stroke-linejoin="miter"/>
+    <path d="M145 195 h110 M145 220 h90" stroke="#5A6272" stroke-width="5" stroke-linecap="square"/>
+    <path d="M210 210 h150 v100 h-34 l-30 30 v-30 h-86 z" fill="#E4572E" stroke="#3A4150" stroke-width="5" stroke-linejoin="miter"/>
+    <path d="M236 245 h100 M236 270 h72" stroke="#FFF8F0" stroke-width="5" stroke-linecap="square"/>
+    <g transform="translate(340 120) rotate(18)">
+      <path d="M20 80 L20 30 L70 10 L70 100 Z" fill="#E4572E" stroke="#3A4150" stroke-width="4" stroke-linejoin="miter"/>
+      <rect x="8" y="40" width="14" height="40" fill="#3A4150"/>
+      <path d="M78 28 Q108 55 78 82" fill="none" stroke="#3A4150" stroke-width="5" stroke-linecap="square"/>
+      <path d="M90 18 Q132 55 90 92" fill="none" stroke="#5A6272" stroke-width="4" stroke-linecap="square"/>
+    </g>
+  
+</svg>

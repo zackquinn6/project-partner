@@ -97,16 +97,16 @@ export type PlanningToolId = (typeof PLANNING_TOOL_IDS)[number];
 
 /** Kickoff selection card artwork under /public/planning-tools. */
 export const PLANNING_TOOL_GRAPHICS: Record<PlanningToolId, string> = {
-  scope: '/planning-tools/scope.png',
-  schedule: '/planning-tools/schedule.png',
-  communication_plan: '/planning-tools/communication_plan.png',
-  risk: '/planning-tools/risk.png',
-  budget: '/planning-tools/budget.png',
-  shopping_list: '/planning-tools/shopping_list.png',
-  tool_rentals: '/planning-tools/tool_rentals.png',
-  waste_removal: '/planning-tools/waste_removal.png',
-  quality_control: '/planning-tools/quality_control.png',
-  expert_support: '/planning-tools/expert_support.png',
+  scope: '/planning-tools/scope.svg',
+  schedule: '/planning-tools/schedule.svg',
+  communication_plan: '/planning-tools/communication_plan.svg',
+  risk: '/planning-tools/risk.svg',
+  budget: '/planning-tools/budget.svg',
+  shopping_list: '/planning-tools/shopping_list.svg',
+  tool_rentals: '/planning-tools/tool_rentals.svg',
+  waste_removal: '/planning-tools/waste_removal.svg',
+  quality_control: '/planning-tools/quality_control.svg',
+  expert_support: '/planning-tools/expert_support.svg',
 };
 
 /** Shared display/walk-through order for Discover step 4 and Planning Studio. */

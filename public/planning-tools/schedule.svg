@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-hidden="true">
+  <rect width="512" height="512" fill="#F2EBE1"/>
+  
+    <g opacity="0.14" transform="translate(5 5)" fill="#3A4150">
+      <rect x="118" y="140" width="180" height="200" rx="10" fill="#3A4150"/>
+    </g>
+  <g>
+      <rect x="118" y="140" width="180" height="200" rx="10" fill="#3A4150"/>
+    </g>
+    <rect x="118" y="140" width="180" height="200" rx="10" fill="#FFF8F0" stroke="#3A4150" stroke-width="5"/>
+    <rect x="118" y="140" width="180" height="44" rx="10" fill="#E4572E"/>
+    <rect x="118" y="168" width="180" height="16" fill="#E4572E"/>
+    <rect x="148" y="128" width="14" height="28" rx="3" fill="#3A4150"/>
+    <rect x="254" y="128" width="14" height="28" rx="3" fill="#3A4150"/>
+    <g fill="#5A6272">
+      <circle cx="158" cy="220" r="7"/><circle cx="198" cy="220" r="7"/><circle cx="238" cy="220" r="7"/>
+      <circle cx="158" cy="258" r="7"/><circle cx="198" cy="258" r="7"/><circle cx="238" cy="258" r="7"/>
+      <circle cx="158" cy="296" r="7"/><circle cx="198" cy="296" r="7"/>
+    </g>
+    <circle cx="198" cy="258" r="7" fill="#E4572E"/>
+    <g opacity="0.14" transform="translate(4 4)" fill="#3A4150"><circle cx="340" cy="280" r="88" fill="#3A4150"/></g>
+  <g><circle cx="340" cy="280" r="88" fill="#3A4150"/></g>
+    <circle cx="340" cy="280" r="88" fill="#FFF8F0" stroke="#3A4150" stroke-width="6"/>
+    <circle cx="340" cy="280" r="6" fill="#E4572E"/>
+    <line x1="340" y1="280" x2="340" y2="220" stroke="#3A4150" stroke-width="6" stroke-linecap="square"/>
+    <line x1="340" y1="280" x2="388" y2="280" stroke="#E4572E" stroke-width="5" stroke-linecap="square"/>
+    <g fill="#3A4150">
+      <rect x="336" y="204" width="8" height="14"/>
+      <rect x="336" y="342" width="8" height="14"/>
+      <rect x="264" y="276" width="14" height="8"/>
+      <rect x="402" y="276" width="14" height="8"/>
+    </g>
+  
+</svg>
