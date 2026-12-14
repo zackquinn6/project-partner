@@ -22,6 +22,8 @@ import {
   HelpCircle,
   Ban,
   Hammer,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
@@ -55,6 +57,7 @@ import {
   type ProjectChallengeItem,
 } from '@/utils/projectChallengeItems';
 import { resolveCatalogCoverUrl } from '@/utils/catalogCoverImage';
+import { cn } from '@/lib/utils';
 
 function MatchReasonRow({ axis, text }: { axis: MatchAxisSentiment | null; text: string }) {
   const icon =
@@ -147,6 +150,90 @@ function collectMatchProjectPhotos(project: {
     for (const url of project.images) push(url);
   }
   return out;
+}
+
+function MatchProjectPhotoGallery({
+  photos,
+  projectName,
+  className,
+}: {
+  photos: string[];
+  projectName: string | null | undefined;
+  className?: string;
+}) {
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const canScroll = photos.length > 1;
+  const activeUrl = photos[selectedIndex];
+
+  if (photos.length === 0 || activeUrl == null) return null;
+
+  const goPrev = () => {
+    setSelectedIndex((current) => (current - 1 + photos.length) % photos.length);
+  };
+  const goNext = () => {
+    setSelectedIndex((current) => (current + 1) % photos.length);
+  };
+
+  return (
+    <div
+      className={cn(
+        'relative min-h-[14rem] overflow-hidden rounded-lg border border-border/60 bg-muted sm:min-h-[16rem] md:min-h-[20rem]',
+        className
+      )}
+      aria-label="Project photos"
+      role="region"
+    >
+      <img
+        src={resolveCatalogCoverUrl(activeUrl, 'grid')}
+        alt={
+          projectName
+            ? `${projectName} photo${canScroll ? ` ${selectedIndex + 1} of ${photos.length}` : ''}`
+            : 'Project photo'
+        }
+        className="absolute inset-0 h-full w-full object-cover"
+        loading={selectedIndex === 0 ? 'eager' : 'lazy'}
+        decoding="async"
+      />
+      {canScroll ? (
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon"
+            className="absolute left-2 top-1/2 z-10 h-8 w-8 -translate-y-1/2 border-0 bg-background/90 shadow-md"
+            onClick={goPrev}
+            aria-label="Previous project photo"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="icon"
+            className="absolute right-2 top-1/2 z-10 h-8 w-8 -translate-y-1/2 border-0 bg-background/90 shadow-md"
+            onClick={goNext}
+            aria-label="Next project photo"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+          <div className="absolute inset-x-0 bottom-2 z-10 flex justify-center gap-1.5">
+            {photos.map((url, index) => (
+              <button
+                key={url}
+                type="button"
+                className={cn(
+                  'h-1.5 w-1.5 rounded-full bg-background/70 shadow-sm transition-opacity',
+                  index === selectedIndex ? 'bg-background ring-1 ring-foreground/30' : 'opacity-70'
+                )}
+                aria-label={`Show photo ${index + 1}`}
+                onClick={() => setSelectedIndex(index)}
+              />
+            ))}
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 interface ProjectOverviewStepProps {
@@ -965,9 +1052,10 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
 
   const tierVisual = MATCH_TIER_COPY[matchExplanation.tier];
   const TierIcon = tierVisual.Icon;
-  const matchProjectPhotos = collectMatchProjectPhotos(templateProject).slice(0, 2);
+  const matchProjectPhotos = collectMatchProjectPhotos(templateProject);
   const matchIconShapeClass =
     matchExplanation.tier === 'ready_to_start' ? 'rounded-xl' : 'rounded-full';
+  const hasMatchPhotos = matchProjectPhotos.length > 0;
 
   return (
     <div>
@@ -979,8 +1067,14 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
         </CardHeader>
         <CardContent className="space-y-3 p-2 sm:p-3">
           <section className="space-y-3" aria-label="Project fit recommendation">
-            <div className="flex items-start gap-3">
-              <div className="min-w-0 flex-1 space-y-2">
+            <div
+              className={cn(
+                'grid gap-3',
+                hasMatchPhotos &&
+                  'md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] md:grid-rows-[auto_1fr] md:items-stretch'
+              )}
+            >
+              <div className="min-w-0 space-y-2 md:col-start-1 md:row-start-1">
                 {matchProjectName ? (
                   <p className="font-display text-base font-semibold leading-tight text-foreground sm:text-lg">
                     {matchProjectName}
@@ -997,61 +1091,48 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
                 ) : null}
               </div>
 
-              {matchProjectPhotos.length > 0 ? (
-                <div
-                  className={`grid shrink-0 gap-1.5 ${
-                    matchProjectPhotos.length > 1 ? 'grid-cols-2' : 'grid-cols-1'
-                  }`}
-                  aria-label="Project photos"
+              {hasMatchPhotos ? (
+                <MatchProjectPhotoGallery
+                  photos={matchProjectPhotos}
+                  projectName={matchProjectName}
+                  className="md:col-start-2 md:row-span-2 md:row-start-1 md:h-full"
+                />
+              ) : null}
+
+              {displayChallengeItems.length > 0 ? (
+                <section
+                  className="space-y-2 md:col-start-1 md:row-start-2"
+                  aria-label="Project challenges"
                 >
-                  {matchProjectPhotos.map((url) => (
-                    <div
-                      key={url}
-                      className="h-20 w-20 overflow-hidden rounded-md border border-border/60 bg-muted sm:h-24 sm:w-24"
-                    >
-                      <img
-                        src={resolveCatalogCoverUrl(url, 'thumb')}
-                        alt={matchProjectName ? `${matchProjectName} photo` : 'Project photo'}
-                        className="h-full w-full object-cover"
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    </div>
-                  ))}
-                </div>
+                  <p className="text-sm font-medium leading-snug text-foreground">
+                    The right match is one you're ready for the challenges
+                  </p>
+                  <ul className="space-y-2">
+                    {displayChallengeItems.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex flex-wrap items-start gap-x-2 gap-y-1 text-sm text-muted-foreground"
+                      >
+                        <AlertCircle
+                          className="mt-0.5 h-4 w-4 shrink-0 text-warning-soft"
+                          aria-hidden
+                        />
+                        <span className="min-w-0 leading-snug text-foreground">{item.title}</span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 shrink-0 px-2 text-[11px]"
+                          onClick={() => setLearnMoreChallenge(item)}
+                        >
+                          Learn more
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               ) : null}
             </div>
-
-            {displayChallengeItems.length > 0 ? (
-              <section className="space-y-2" aria-label="Project challenges">
-                <p className="text-sm font-medium leading-snug text-foreground">
-                  The right match is one you're ready for the challenges
-                </p>
-                <ul className="space-y-2">
-                  {displayChallengeItems.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex flex-wrap items-start gap-x-2 gap-y-1 text-sm text-muted-foreground"
-                    >
-                      <AlertCircle
-                        className="mt-0.5 h-4 w-4 shrink-0 text-warning-soft"
-                        aria-hidden
-                      />
-                      <span className="min-w-0 leading-snug text-foreground">{item.title}</span>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-7 shrink-0 px-2 text-[11px]"
-                        onClick={() => setLearnMoreChallenge(item)}
-                      >
-                        Learn more
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ) : null}
 
             <div
               className={`rounded-lg border px-4 py-4 ${tierVisual.cardClass}`}
