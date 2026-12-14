@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import {
   AlertCircle,
   CheckCircle,
-  CircleCheckBig,
+  BadgeCheck,
   Edit3,
   Save,
   X,
@@ -54,6 +54,7 @@ import {
   parseProjectChallengeItems,
   type ProjectChallengeItem,
 } from '@/utils/projectChallengeItems';
+import { resolveCatalogCoverUrl } from '@/utils/catalogCoverImage';
 
 function MatchReasonRow({ axis, text }: { axis: MatchAxisSentiment | null; text: string }) {
   const icon =
@@ -115,15 +116,38 @@ const MATCH_TIER_COPY: Record<
     subtitleClass: 'text-muted-foreground',
   },
   ready_to_start: {
-    title: 'Good fit',
+    title: 'This project is a great fit',
     subtitle: 'Skill and physical effort alignment supports starting this project.',
-    Icon: CircleCheckBig,
+    Icon: BadgeCheck,
     cardClass: 'border-success/40 bg-success/10',
-    iconWrapClass: 'bg-success/15 text-success',
+    iconWrapClass: 'bg-success text-success-foreground shadow-sm shadow-success/25',
     titleClass: 'text-success',
     subtitleClass: 'text-muted-foreground',
   },
 };
+
+function collectMatchProjectPhotos(project: {
+  cover_image?: string | null;
+  image?: string | null;
+  images?: string[] | null;
+} | null): string[] {
+  if (!project) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (value: string | null | undefined) => {
+    if (typeof value !== 'string') return;
+    const trimmed = value.trim();
+    if (trimmed.length === 0 || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    out.push(trimmed);
+  };
+  push(project.cover_image);
+  push(project.image);
+  if (Array.isArray(project.images)) {
+    for (const url of project.images) push(url);
+  }
+  return out;
+}
 
 interface ProjectOverviewStepProps {
   onComplete: () => void;
@@ -449,7 +473,7 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
       <div className="mt-2 relative pt-1 pb-1 min-h-[52px]">
         {/* Slider track with colored sections */}
         <div className="relative h-6 rounded-full flex items-center overflow-hidden">
-          {/* Color blocks — token ramp (success → warning-soft → muted-foreground) */}
+          {/* Color blocks - token ramp (success → warning-soft → muted-foreground) */}
           <div className="absolute inset-0 flex">
             <div className="w-1/3 bg-success"></div>
             <div className="w-1/3 bg-warning-soft"></div>
@@ -941,6 +965,9 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
 
   const tierVisual = MATCH_TIER_COPY[matchExplanation.tier];
   const TierIcon = tierVisual.Icon;
+  const matchProjectPhotos = collectMatchProjectPhotos(templateProject).slice(0, 2);
+  const matchIconShapeClass =
+    matchExplanation.tier === 'ready_to_start' ? 'rounded-xl' : 'rounded-full';
 
   return (
     <div>
@@ -952,20 +979,48 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
         </CardHeader>
         <CardContent className="space-y-3 p-2 sm:p-3">
           <section className="space-y-3" aria-label="Project fit recommendation">
-            {matchProjectName ? (
-              <p className="font-display text-base font-semibold leading-tight text-foreground sm:text-lg">
-                {matchProjectName}
-              </p>
-            ) : null}
+            <div className="flex items-start gap-3">
+              <div className="min-w-0 flex-1 space-y-2">
+                {matchProjectName ? (
+                  <p className="font-display text-base font-semibold leading-tight text-foreground sm:text-lg">
+                    {matchProjectName}
+                  </p>
+                ) : null}
 
-            {resolvedProjectDescription ? (
-              <p className="flex gap-2 text-sm text-muted-foreground">
-                <Hammer className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                <span className="min-w-0 leading-snug whitespace-pre-line">
-                  {resolvedProjectDescription}
-                </span>
-              </p>
-            ) : null}
+                {resolvedProjectDescription ? (
+                  <p className="flex gap-2 text-sm text-muted-foreground">
+                    <Hammer className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                    <span className="min-w-0 max-w-prose leading-snug whitespace-pre-line">
+                      {resolvedProjectDescription}
+                    </span>
+                  </p>
+                ) : null}
+              </div>
+
+              {matchProjectPhotos.length > 0 ? (
+                <div
+                  className={`grid shrink-0 gap-1.5 ${
+                    matchProjectPhotos.length > 1 ? 'grid-cols-2' : 'grid-cols-1'
+                  }`}
+                  aria-label="Project photos"
+                >
+                  {matchProjectPhotos.map((url) => (
+                    <div
+                      key={url}
+                      className="h-20 w-20 overflow-hidden rounded-md border border-border/60 bg-muted sm:h-24 sm:w-24"
+                    >
+                      <img
+                        src={resolveCatalogCoverUrl(url, 'thumb')}
+                        alt={matchProjectName ? `${matchProjectName} photo` : 'Project photo'}
+                        className="h-full w-full object-cover"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
 
             {displayChallengeItems.length > 0 ? (
               <section className="space-y-2" aria-label="Project challenges">
@@ -976,12 +1031,13 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
                   {displayChallengeItems.map((item) => (
                     <li
                       key={item.id}
-                      className="flex items-start justify-between gap-2 text-sm text-muted-foreground"
+                      className="flex flex-wrap items-start gap-x-2 gap-y-1 text-sm text-muted-foreground"
                     >
-                      <span className="flex min-w-0 items-start gap-2">
-                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                        <span className="min-w-0 leading-snug text-foreground">{item.title}</span>
-                      </span>
+                      <AlertCircle
+                        className="mt-0.5 h-4 w-4 shrink-0 text-warning-soft"
+                        aria-hidden
+                      />
+                      <span className="min-w-0 leading-snug text-foreground">{item.title}</span>
                       <Button
                         type="button"
                         variant="outline"
@@ -1002,13 +1058,13 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
             >
               <div className="flex items-start gap-3">
                 <div
-                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full ${tierVisual.iconWrapClass}`}
+                  className={`flex h-11 w-11 shrink-0 items-center justify-center ${matchIconShapeClass} ${tierVisual.iconWrapClass}`}
                   aria-hidden
                 >
-                  <TierIcon className="h-6 w-6 stroke-[2.5]" />
+                  <TierIcon className="h-6 w-6" strokeWidth={2.25} />
                 </div>
                 <div className="min-w-0 space-y-1">
-                  <p className={`font-display text-2xl font-semibold leading-tight ${tierVisual.titleClass}`}>
+                  <p className={`font-display text-xl font-semibold leading-tight sm:text-2xl ${tierVisual.titleClass}`}>
                     {tierVisual.title}
                   </p>
                   <p className={`text-xs leading-snug ${tierVisual.subtitleClass}`}>
