@@ -1330,7 +1330,7 @@ export default function DIYSurveyPopup({
             {showProfileWizardNav && (
               <>
                 <nav
-                  className="hidden md:flex w-52 shrink-0 flex-col gap-1 border-r border-border bg-muted/20 p-3 overflow-y-auto"
+                  className="scrollbar-modern hidden md:flex w-52 shrink-0 flex-col gap-1 border-r border-border bg-muted/20 p-3 overflow-y-auto"
                   aria-label="Profile sections"
                 >
                   {PROFILE_SECTIONS.map((s) => (
@@ -1375,7 +1375,7 @@ export default function DIYSurveyPopup({
                 </div>
               </>
             )}
-            <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6 md:py-6">
+            <div className="scrollbar-modern min-h-0 flex-1 overflow-y-auto px-3 py-4 md:px-6 md:py-6">
               {initialDataLoading && enableProgressSave ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-2 py-24 text-muted-foreground">
                   <p className="text-sm">Loading profile…</p>

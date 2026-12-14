@@ -3177,7 +3177,7 @@ export function RiskManagementWindow({
         <DialogHeader className="shrink-0 space-y-1 border-b px-4 py-3 text-left sm:px-5 sm:py-4">
           <DialogTitle>{editingRisk ? 'Edit risk' : 'Add risk'}</DialogTitle>
         </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+        <div className="scrollbar-modern min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
           <div className="space-y-4">
               <div>
                 <Label htmlFor="risk">Risk *</Label>

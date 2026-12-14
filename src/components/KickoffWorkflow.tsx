@@ -897,7 +897,7 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
       : 'Project');
 
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-2 overflow-hidden p-2 sm:gap-3 sm:p-3">
+    <div className="kickoff-shell mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-2 overflow-hidden p-2 sm:gap-3 sm:p-3">
       <div className="flex shrink-0 items-start justify-between gap-2">
         <Card className="min-w-0 flex-1">
           <CardContent className="space-y-2 p-2.5 sm:p-3">
@@ -974,7 +974,7 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
+        <div className="scrollbar-modern min-h-0 flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
           <div>{renderCurrentStep()}</div>
         </div>
       </div>

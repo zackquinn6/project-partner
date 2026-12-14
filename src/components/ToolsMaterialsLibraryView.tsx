@@ -399,7 +399,7 @@ export function ToolsMaterialsLibraryView({ open, onOpenChange, onEditMode, onAd
           </div>
         </DialogHeader>
 
-        <div className="flex-1 overflow-y-auto">
+        <div className="scrollbar-modern flex-1 overflow-y-auto">
           {viewMode === 'library' ? (
             <div className="p-4 md:p-6">
               <div className="flex flex-col lg:flex-row gap-4 lg:gap-6 min-h-0">
@@ -452,7 +452,7 @@ export function ToolsMaterialsLibraryView({ open, onOpenChange, onEditMode, onAd
                       <p>No tools in your library yet</p>
                     </div>
                   ) : (
-                    <div className="max-h-[50vh] overflow-y-auto overflow-x-hidden overscroll-contain px-0.5 py-2">
+                    <div className="scrollbar-modern max-h-[50vh] overflow-y-auto overflow-x-hidden overscroll-contain px-0.5 py-2">
                       <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-2 sm:gap-3">
                       {sortedFilteredTools.map((tool) => (
                         <button
@@ -495,7 +495,7 @@ export function ToolsMaterialsLibraryView({ open, onOpenChange, onEditMode, onAd
                       <p>No materials in your library yet</p>
                     </div>
                   ) : (
-                    <div className="max-h-[50vh] overflow-y-auto overflow-x-hidden overscroll-contain px-0.5 py-2">
+                    <div className="scrollbar-modern max-h-[50vh] overflow-y-auto overflow-x-hidden overscroll-contain px-0.5 py-2">
                       <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-2 sm:gap-3">
                       {filteredMaterials.map((material) => (
                         <button
@@ -535,7 +535,7 @@ export function ToolsMaterialsLibraryView({ open, onOpenChange, onEditMode, onAd
 
             {/* Detail Panel */}
             {selectedItem && (
-              <div className="w-full min-w-0 lg:w-80 border-t lg:border-t-0 lg:border-l pt-4 lg:pt-0 lg:pl-6 lg:pr-2 px-2 sm:px-3 space-y-4 lg:space-y-6 max-h-[50vh] overflow-y-auto overflow-x-hidden overscroll-contain lg:max-h-full">
+              <div className="scrollbar-modern w-full min-w-0 lg:w-80 border-t lg:border-t-0 lg:border-l pt-4 lg:pt-0 lg:pl-6 lg:pr-2 px-2 sm:px-3 space-y-4 lg:space-y-6 max-h-[50vh] overflow-y-auto overflow-x-hidden overscroll-contain lg:max-h-full">
                 <div className="flex items-center gap-3">
                   <div className="w-16 h-16 bg-muted rounded-lg flex items-center justify-center">
                     {(selectedItem.user_photo_url || selectedItem.photo_url) ? (
