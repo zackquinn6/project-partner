@@ -598,7 +598,10 @@ export function RiskDashboardWindow({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="flex h-screen max-h-full w-full max-w-full flex-col gap-0 overflow-hidden p-0 [&>button]:hidden md:h-[min(90vh,calc(100dvh-5rem))] md:max-h-[calc(100dvh-5rem)] md:max-w-[min(90vw,calc(100vw-2rem))] md:rounded-lg">
+        <DialogContent
+          overlayClassName="z-[200]"
+          className="z-[200] flex h-screen max-h-full w-full max-w-full flex-col gap-0 overflow-hidden p-0 [&>button]:hidden md:h-[min(90vh,calc(100dvh-5rem))] md:max-h-[calc(100dvh-5rem)] md:max-w-[min(90vw,calc(100vw-2rem))] md:rounded-lg"
+        >
           <DialogHeader className={PLANNING_TOOL_WINDOW_HEADER_CLASSNAME}>
             <div className="min-w-0">
               <DialogTitle className={cn(PLANNING_TOOL_WINDOW_TITLE_CLASSNAME, 'flex items-center gap-2')}>
@@ -652,7 +655,11 @@ export function RiskDashboardWindow({
       </Dialog>
 
       <Sheet open={selectedRisk != null} onOpenChange={(next) => (!next ? setSelectedRiskId(null) : undefined)}>
-        <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
+        <SheetContent
+          side="right"
+          overlayClassName="z-[220]"
+          className="z-[220] w-full overflow-y-auto sm:max-w-lg"
+        >
           {selectedRisk ? (
             <>
               <SheetHeader className="text-left">
