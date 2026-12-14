@@ -14,6 +14,8 @@ import {
   Flame,
   Target,
   ChevronRight,
+  AlertCircle,
+  CheckCircle2,
 } from 'lucide-react';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { supabase } from '@/integrations/supabase/client';
@@ -24,7 +26,10 @@ import {
   DIYTraitEditDialog,
   type DIYTraitKind,
 } from '@/components/KickoffSteps/DIYTraitEditDialog';
-import { KeySkillAssessmentForm } from '@/components/KeySkillAssessmentForm';
+import {
+  KeySkillAssessmentForm,
+  loadKeySkillAssessmentRows,
+} from '@/components/KeySkillAssessmentForm';
 import {
   collectOwnedToolCoreIds,
   enrichOwnedToolsWithCatalogPhotos,
@@ -116,6 +121,9 @@ export const DIYProfileStep: React.FC<DIYProfileStepProps> = ({
   const [showSurveyEditor, setShowSurveyEditor] = useState(false);
   const [profileReloadToken, setProfileReloadToken] = useState(0);
   const [editingTrait, setEditingTrait] = useState<DIYTraitKind | null>(null);
+  const [keySkillsAccordionValue, setKeySkillsAccordionValue] = useState<string | undefined>(undefined);
+  const [keySkillsReviewed, setKeySkillsReviewed] = useState(false);
+  const [keySkillsAllAdjusted, setKeySkillsAllAdjusted] = useState(false);
 
   useEffect(() => {
     if (!user?.id) {
@@ -209,6 +217,31 @@ export const DIYProfileStep: React.FC<DIYProfileStepProps> = ({
     if (isLoading || !user?.id || existingProfile) return;
     setShowSurveyEditor(true);
   }, [isLoading, existingProfile, user?.id]);
+
+  useEffect(() => {
+    if (!user?.id || !existingProfile) {
+      setKeySkillsAllAdjusted(false);
+      setKeySkillsReviewed(false);
+      return;
+    }
+
+    let cancelled = false;
+    void loadKeySkillAssessmentRows(user.id, templateProjectId)
+      .then((rows) => {
+        if (cancelled) return;
+        const allAdjusted =
+          rows.length === 0 || rows.every((row) => row.hasUserRating);
+        setKeySkillsAllAdjusted(allAdjusted);
+        if (allAdjusted) setKeySkillsReviewed(true);
+      })
+      .catch(() => {
+        if (!cancelled) setKeySkillsAllAdjusted(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, existingProfile, templateProjectId, profileReloadToken]);
 
   const handleStartEdit = () => {
     setShowSurveyEditor(true);
@@ -481,17 +514,52 @@ export const DIYProfileStep: React.FC<DIYProfileStepProps> = ({
           {renderProfileView()}
 
           {user?.id && existingProfile && (
-            <Accordion type="single" collapsible className="w-full rounded-lg border bg-muted/20 px-1.5 sm:px-2">
+            <Accordion
+              type="single"
+              collapsible
+              value={keySkillsAccordionValue ?? ''}
+              onValueChange={(value) => {
+                const nextValue = value.length > 0 ? value : undefined;
+                const wasOpen = keySkillsAccordionValue === 'key-skills';
+                const willClose = wasOpen && nextValue !== 'key-skills';
+                if (willClose) {
+                  setKeySkillsReviewed(true);
+                }
+                setKeySkillsAccordionValue(nextValue);
+              }}
+              className="w-full rounded-lg border bg-muted/20 px-1.5 sm:px-2"
+            >
               <AccordionItem value="key-skills" className="border-none">
                 <AccordionTrigger className="py-2 text-xs font-semibold hover:no-underline sm:py-2.5 sm:text-sm">
-                  Key skills for this project
+                  <span className="flex min-w-0 items-center gap-2">
+                    {keySkillsReviewed || keySkillsAllAdjusted ? (
+                      <CheckCircle2
+                        className="h-4 w-4 shrink-0 text-success"
+                        aria-label="Key skills complete"
+                      />
+                    ) : (
+                      <AlertCircle
+                        className="h-4 w-4 shrink-0 animate-pulse text-warning-soft"
+                        aria-label="Key skills need attention"
+                      />
+                    )}
+                    <span className="truncate">Key skills for this project</span>
+                  </span>
                 </AccordionTrigger>
                 <AccordionContent className="pb-2 pt-0 sm:pb-3">
                   <KeySkillAssessmentForm
                     userId={user.id}
                     templateProjectId={templateProjectId}
                     description="Set your estimated skill level for each task - best guess is okay"
-                    onSaved={() => onProfileSaved?.()}
+                    onSaved={() => {
+                      setKeySkillsAllAdjusted(true);
+                      setKeySkillsReviewed(true);
+                      onProfileSaved?.();
+                    }}
+                    onAllAdjustedChange={(allAdjusted) => {
+                      setKeySkillsAllAdjusted(allAdjusted);
+                      if (allAdjusted) setKeySkillsReviewed(true);
+                    }}
                   />
                 </AccordionContent>
               </AccordionItem>

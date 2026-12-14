@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -14,6 +14,8 @@ export type KeySkillAssessmentRow = {
   proficiency: number;
   experienceHours: number;
   requiredForKickoff: boolean;
+  /** True when the user has a real rating (not the assumed-low floor). */
+  hasUserRating: boolean;
 };
 
 interface KeySkillAssessmentFormProps {
@@ -23,6 +25,8 @@ interface KeySkillAssessmentFormProps {
   description?: string;
   onSaved?: () => void;
   showSaveButton?: boolean;
+  /** Fires when every listed skill has a real rating or has been adjusted this session. */
+  onAllAdjustedChange?: (allAdjusted: boolean) => void;
 }
 
 export async function loadKeySkillAssessmentRows(
@@ -58,7 +62,7 @@ export async function loadKeySkillAssessmentRows(
 
   const { data: ratings } = await supabase
     .from('user_skill_ratings')
-    .select('skill_id, proficiency')
+    .select('skill_id, proficiency, assumed_low')
     .eq('user_id', userId);
   const { data: experience } = await supabase
     .from('user_skill_experience')
@@ -66,6 +70,11 @@ export async function loadKeySkillAssessmentRows(
     .eq('user_id', userId);
 
   const ratingMap = new Map((ratings ?? []).map((r) => [r.skill_id, r.proficiency]));
+  const userRatedIds = new Set(
+    (ratings ?? [])
+      .filter((r) => r.assumed_low !== true)
+      .map((r) => r.skill_id)
+  );
   const expMap = new Map(
     (experience ?? []).map((r) => [r.skill_id, (Number(r.experience_seconds) || 0) / 3600])
   );
@@ -78,6 +87,7 @@ export async function loadKeySkillAssessmentRows(
     proficiency: ratingMap.get(d.id) ?? ASSUMED_LOW_PROFICIENCY,
     experienceHours: expMap.get(d.id) ?? 0,
     requiredForKickoff: requiredMap.get(d.id) ?? false,
+    hasUserRating: userRatedIds.has(d.id),
   }));
 }
 
@@ -125,11 +135,14 @@ export function KeySkillAssessmentForm({
   description = 'Rate proficiency 0-100 for each skill. Experience hours come from completed work.',
   onSaved,
   showSaveButton = true,
+  onAllAdjustedChange,
 }: KeySkillAssessmentFormProps) {
   const { toast } = useToast();
   const [rows, setRows] = useState<KeySkillAssessmentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [adjustedSkillIds, setAdjustedSkillIds] = useState<Set<string>>(() => new Set());
+  const lastAllAdjustedRef = useRef<boolean | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -137,7 +150,11 @@ export function KeySkillAssessmentForm({
       setLoading(true);
       try {
         const loaded = await loadKeySkillAssessmentRows(userId, templateProjectId);
-        if (!cancelled) setRows(loaded);
+        if (!cancelled) {
+          setRows(loaded);
+          setAdjustedSkillIds(new Set(loaded.filter((row) => row.hasUserRating).map((row) => row.skillId)));
+          lastAllAdjustedRef.current = null;
+        }
       } catch (e) {
         toast({
           title: 'Could not load skills',
@@ -153,9 +170,27 @@ export function KeySkillAssessmentForm({
     };
   }, [userId, templateProjectId, toast]);
 
+  useEffect(() => {
+    if (loading) return;
+    const allAdjusted =
+      rows.length === 0 ||
+      rows.every((row) => row.hasUserRating || adjustedSkillIds.has(row.skillId));
+    if (lastAllAdjustedRef.current === allAdjusted) return;
+    lastAllAdjustedRef.current = allAdjusted;
+    onAllAdjustedChange?.(allAdjusted);
+  }, [adjustedSkillIds, loading, onAllAdjustedChange, rows]);
+
   const setProficiency = (skillId: string, value: number) => {
+    setAdjustedSkillIds((prev) => {
+      if (prev.has(skillId)) return prev;
+      const next = new Set(prev);
+      next.add(skillId);
+      return next;
+    });
     setRows((prev) =>
-      prev.map((row) => (row.skillId === skillId ? { ...row, proficiency: value } : row))
+      prev.map((row) =>
+        row.skillId === skillId ? { ...row, proficiency: value, hasUserRating: true } : row
+      )
     );
   };
 
@@ -163,7 +198,8 @@ export function KeySkillAssessmentForm({
     setSaving(true);
     try {
       await saveKeySkillAssessmentRows(userId, rows);
-      toast({ title: 'Skills saved' });
+      setRows((prev) => prev.map((row) => ({ ...row, hasUserRating: true })));
+      setAdjustedSkillIds(new Set(rows.map((row) => row.skillId)));
       onSaved?.();
     } catch (e) {
       toast({
