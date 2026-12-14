@@ -728,7 +728,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                         className={cn(
                           riskFocusRun && 'table-fixed',
                           riskFocusRun &&
-                            '[&_td]:!px-3 [&_td]:!py-1.5 [&_td]:!pb-1 [&_th]:!px-3 [&_th]:align-bottom [&_th]:pb-2 [&_th]:pt-2.5'
+                            '[&_td]:!px-3 [&_td]:!py-1.5 [&_td]:!pb-1 [&_td]:!align-top [&_th]:!px-3 [&_th]:align-bottom [&_th]:pb-2 [&_th]:pt-2.5'
                         )}
                       >
                       <TableHeader className="sticky top-0 z-20 border-b bg-background shadow-sm [&_tr]:border-b-0">
@@ -872,7 +872,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                             }
                           >
                             <TableCell
-                              className="font-medium"
+                              className={cn('font-medium', riskFocusRun && 'align-top')}
                               style={
                                 riskFocusRun
                                   ? {
