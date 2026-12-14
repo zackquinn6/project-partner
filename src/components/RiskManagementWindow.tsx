@@ -2997,7 +2997,7 @@ export function RiskManagementWindow({
                         '[&[data-state=open]>[role=region]>div]:flex [&[data-state=open]>[role=region]>div]:h-full [&[data-state=open]>[role=region]>div]:min-h-0 [&[data-state=open]>[role=region]>div]:flex-1 [&[data-state=open]>[role=region]>div]:flex-col [&[data-state=open]>[role=region]>div]:overflow-hidden [&[data-state=open]>[role=region]>div]:pb-3 [&[data-state=open]>[role=region]>div]:pt-0'
                       )}
                     >
-                      <AccordionTrigger className="shrink-0 items-center py-3 hover:no-underline">
+                      <AccordionTrigger className="group/risk-triage shrink-0 items-center justify-between gap-3 py-3 hover:no-underline [&>svg]:hidden">
                         <div className="flex min-w-0 flex-1 items-center gap-3 text-left">
                           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
                             {index + 1}
@@ -3014,6 +3014,10 @@ export function RiskManagementWindow({
                             ) : null}
                           </div>
                         </div>
+                        <ChevronDown
+                          className="h-5 w-5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]/risk-triage:rotate-180"
+                          aria-hidden
+                        />
                       </AccordionTrigger>
                       <AccordionContent className="!pb-0 !pt-0">
                         {planningRiskStep === step.key ? (
