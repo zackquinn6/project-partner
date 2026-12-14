@@ -1522,7 +1522,7 @@ function RiskFocusDashboard({
       <Dialog open={qualityGoalOpen} onOpenChange={setQualityGoalOpen}>
         <DialogContent
           overlayClassName="z-[200]"
-          className="z-[200] max-h-[90vh] max-w-lg overflow-y-auto border bg-background shadow-xl"
+          className="z-[200] max-h-[90vh] w-[min(100vw-2rem,48rem)] max-w-3xl overflow-y-auto border bg-background shadow-xl"
         >
           <DialogHeader>
             <DialogTitle>Quality goal</DialogTitle>
