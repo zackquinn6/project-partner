@@ -1579,29 +1579,10 @@ function RiskFocusDashboard({
           <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-end">
             <Button
               type="button"
-              variant="outline"
               disabled={goalActionBusy}
               onClick={() => void saveQualityGoalLevel()}
             >
               Save quality
-            </Button>
-            <Button
-              type="button"
-              disabled={goalActionBusy}
-              onClick={() => {
-                void (async () => {
-                  await persistPlanningToolAndOpen(
-                    'quality_control',
-                    { kind: 'app', actionKey: 'quality-check' },
-                    {
-                      initial_quality_goal: draftQualityGoal,
-                    }
-                  );
-                  setQualityGoalOpen(false);
-                })();
-              }}
-            >
-              {hasQualityTool ? 'Open Quality Control' : 'Add Quality Control and open'}
             </Button>
           </DialogFooter>
         </DialogContent>
