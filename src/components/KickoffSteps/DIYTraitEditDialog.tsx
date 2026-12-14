@@ -19,7 +19,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { toast } from 'sonner';
 import { type PMFocus, PM_FOCUS_OPTIONS } from '@/components/landing/OnboardingDialog';
 import { reportUserFacingError } from '@/utils/errorReporting';
 
@@ -204,7 +203,6 @@ export function DIYTraitEditDialog({
       }
       onSaved(trait, selected);
       onOpenChange(false);
-      toast.success(`${copy.title} updated`);
     } catch (error) {
       await reportUserFacingError({
         source: 'kickoff',

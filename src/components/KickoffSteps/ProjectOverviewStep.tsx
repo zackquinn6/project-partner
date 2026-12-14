@@ -30,7 +30,6 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useProject } from '@/contexts/ProjectContext';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
-import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { useGlobalPublicSettings } from '@/hooks/useGlobalPublicSettings';
 import { RiskManagementWindow } from '@/components/RiskManagementWindow';
