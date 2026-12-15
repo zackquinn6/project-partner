@@ -273,6 +273,10 @@ export default function UserView({
     typeof projectRunId === 'string' && projectRunId.length > 0 ? 'workflow' : 'listing'
   );
   const [workflowMainView, setWorkflowMainView] = useState<'overview' | 'steps'>('overview');
+  const workflowMainScrollRef = useRef<HTMLElement | null>(null);
+  const scrollWorkflowMainToTop = useCallback(() => {
+    workflowMainScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
   const lastWorkflowProjectRunIdRef = useRef<string | null>(null);
   const handleLaunchAppRef = useRef<(app: AppReference) => void>(() => {});
   /** Run ids for which we already applied profile-based instruction level (no DB preference yet). */
@@ -1197,10 +1201,10 @@ export default function UserView({
       
       if (shouldAutoNavigate) {
         setCurrentStepIndex(firstIncompleteIndex);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        scrollWorkflowMainToTop();
       }
     }
-  }, [viewMode, allSteps.length, isKickoffComplete, completedSteps]);
+  }, [viewMode, allSteps.length, isKickoffComplete, completedSteps, scrollWorkflowMainToTop]);
 
   // Load project run if projectRunId is provided
   useEffect(() => {
@@ -1762,9 +1766,9 @@ export default function UserView({
       if (firstIncompleteIndex >= 0) {
         setCurrentStepIndex(firstIncompleteIndex);
       }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      scrollWorkflowMainToTop();
     },
-    [allSteps]
+    [allSteps, scrollWorkflowMainToTop]
   );
 
   const firstIncompleteWorkflowStep = React.useMemo(() => {
@@ -1847,7 +1851,7 @@ export default function UserView({
     const stepIndex = allSteps.findIndex(step => step.id === stepId);
     if (stepIndex !== -1) {
       setCurrentStepIndex(stepIndex);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      scrollWorkflowMainToTop();
       return true;
     } else {
       console.error(`❌ Step not found: ${stepId}`);
@@ -1864,7 +1868,7 @@ export default function UserView({
 
     if (stepIndex !== -1) {
       setCurrentStepIndex(stepIndex);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      scrollWorkflowMainToTop();
       return true;
     }
 
@@ -1874,7 +1878,7 @@ export default function UserView({
 
   const handleProjectNameClick = () => {
     setWorkflowMainView('overview');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    scrollWorkflowMainToTop();
   };
 
   const workflowTemplateProject =
@@ -3608,9 +3612,12 @@ export default function UserView({
           isKickoffComplete={isKickoffComplete}
         />
       ) : (
-        /* Desktop Workflow View */
-        <SidebarProvider defaultOpen>
-          <div className="min-h-screen flex w-full">
+        /* Desktop Workflow View - height-capped below fixed Navigation so main scrolls, not the document */
+        <SidebarProvider
+          defaultOpen
+          className="mt-16 h-[calc(100dvh-4rem)] min-h-0 overflow-hidden"
+        >
+          <div className="flex h-full min-h-0 w-full overflow-hidden">
           <WorkflowSidebar
             allSteps={allSteps}
             currentStep={currentStep}
@@ -3631,7 +3638,7 @@ export default function UserView({
               if (stepIndex >= 0 && isKickoffComplete) {
                 setWorkflowMainView('steps');
                 setCurrentStepIndex(stepIndex);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                scrollWorkflowMainToTop();
               }
             }}
             onHelpClick={() => setExpertHelpOpen(true)}
@@ -3660,7 +3667,7 @@ export default function UserView({
             projectPlanningWizardOpen={projectPlanningWizardOpen}
           />
 
-          <main className="flex-1 overflow-auto">
+          <main ref={workflowMainScrollRef} className="min-h-0 flex-1 overflow-auto">
             <WorkflowNavCollapseToggle visibleWhen="collapsed" />
             <div className="w-full px-6 py-8">
               {workflowMainView === 'overview' ? (
