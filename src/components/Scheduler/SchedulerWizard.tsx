@@ -107,6 +107,10 @@ interface SchedulerWizardProps {
   noWorkOnHolidays?: boolean;
   setNoWorkOnHolidays?: (value: boolean) => void;
   onOpenAvailabilityAi?: (focusMemberId?: string | null) => void;
+  /** Parent schedule dialog open - reset to Target dates on each open. */
+  open?: boolean;
+  /** When false, auto-advance is paused (e.g. while kickoff dates hydrate). */
+  autoAdvanceReady?: boolean;
 }
 
 type SchedulerAccordionKey = 'dates' | 'availability' | 'tempo' | 'advanced';
@@ -147,12 +151,23 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
   noWorkOnHolidays = false,
   setNoWorkOnHolidays,
   onOpenAvailabilityAi,
+  open = true,
+  autoAdvanceReady = true,
 }) => {
   /** Which collapsible step (1–4) is expanded; Generate is always visible below. */
   const [openSection, setOpenSection] = useState<SchedulerAccordionKey | null>('dates');
   const [schedulingAlgorithmHelpOpen, setSchedulingAlgorithmHelpOpen] = useState(false);
   /** User confirmed tempo on this visit (defaults alone do not count as completing the step). */
   const [tempoConfirmed, setTempoConfirmed] = useState(false);
+  /** Bumps on each dialog open so auto-advance re-seeds without skipping Target dates. */
+  const [openSessionKey, setOpenSessionKey] = useState(0);
+
+  useEffect(() => {
+    if (!open) return;
+    setOpenSection('dates');
+    setTempoConfirmed(false);
+    setOpenSessionKey((n) => n + 1);
+  }, [open]);
 
   useEffect(() => {
     if (collapseAccordionSignal <= 0) return;
@@ -176,6 +191,8 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
   }, []);
 
   useSteppedAutoAdvance({
+    enabled: open && autoAdvanceReady,
+    resetKey: openSessionKey,
     activeStep: openSection,
     setActiveStep: setOpenSectionStable,
     steps: [

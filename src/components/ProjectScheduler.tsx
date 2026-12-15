@@ -69,6 +69,21 @@ import {
 } from '@/utils/persistContractorAvailability';
 import type { ContractorAvailabilityShape } from '@/utils/applyAvailabilityPatches';
 import { cn } from '@/lib/utils';
+import { instructionLevelFromProfileSkill } from '@/utils/instructionLevelFromProfile';
+
+/** New/mid skill → Extended; high skill → Steady. */
+function defaultScheduleTempoForProfileSkill(
+  skillLevel: string | null | undefined
+): ScheduleTempo {
+  return instructionLevelFromProfileSkill(skillLevel) === 'advanced'
+    ? 'steady'
+    : 'extended';
+}
+
+function isScheduleTempo(value: unknown): value is ScheduleTempo {
+  return value === 'extended' || value === 'steady' || value === 'fast_track';
+}
+
 interface ProjectSchedulerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -269,9 +284,11 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
 
   // Enhanced scheduling state
   const [planningMode, setPlanningMode] = useState<PlanningMode>('standard');
-  const [scheduleTempo, setScheduleTempo] = useState<ScheduleTempo>('steady');
+  const [scheduleTempo, setScheduleTempo] = useState<ScheduleTempo>('extended');
   const [schedulingResult, setSchedulingResult] = useState<SchedulingResult | null>(null);
   const [schedulerAccordionCollapseSignal, setSchedulerAccordionCollapseSignal] = useState(0);
+  /** True after kickoff dates have been loaded for this open - keeps Target dates accordion open. */
+  const [schedulerWizardReady, setSchedulerWizardReady] = useState(false);
   const [isComputing, setIsComputing] = useState(false);
   const [showCalendarView, setShowCalendarView] = useState(false);
   const [showScheduleView, setShowScheduleView] = useState(false);
@@ -343,8 +360,18 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
 
   // Load kickoff timeline → target; seed latest = target+30 once; keep lastScheduledAt
   useEffect(() => {
+    if (!open) {
+      setSchedulerWizardReady(false);
+      return;
+    }
+
     const fetchAndSetDates = async () => {
-      if (!open || !projectRun?.id) return;
+      if (!projectRun?.id) {
+        setSchedulerWizardReady(true);
+        return;
+      }
+
+      setSchedulerWizardReady(false);
 
       const contextTarget = toDateInputValue(projectRun.initial_timeline);
       if (contextTarget) {
@@ -405,6 +432,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
         setDropDeadDate(latest ?? '');
       } catch (e) {
         console.error('ProjectScheduler: Exception fetching/parsing date fields:', e);
+      } finally {
+        setSchedulerWizardReady(true);
       }
     };
 
@@ -412,6 +441,42 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     // Only re-sync when the dialog opens or kickoff timeline changes — not on every projectRun identity change
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately omit full projectRun to avoid clobbering local edits
   }, [open, projectRun?.id, projectRun.initial_timeline]);
+
+  // Default tempo from profile skill (new/mid → Extended, high → Steady); keep saved tempo if present
+  useEffect(() => {
+    if (!open || !user?.id) return;
+
+    let cancelled = false;
+    const savedTempo = (projectRun?.schedule_events as { scheduleTempo?: unknown } | null | undefined)
+      ?.scheduleTempo;
+
+    const applyDefault = async () => {
+      if (isScheduleTempo(savedTempo)) {
+        if (!cancelled) setScheduleTempo(savedTempo);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('user_profiles')
+        .select('skill_level')
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (cancelled) return;
+      if (error) {
+        console.error('ProjectScheduler: failed to load skill_level for tempo default', error);
+        setScheduleTempo('extended');
+        return;
+      }
+
+      setScheduleTempo(defaultScheduleTempoForProfileSkill(data?.skill_level));
+    };
+
+    void applyDefault();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, user?.id, projectRun?.schedule_events]);
   
   // Fetch project risks when dialog opens
   useEffect(() => {
@@ -1766,6 +1831,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
         <ScrollArea className={cn('min-h-0 flex-1', PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME)}>
           <div className="space-y-6">
             <SchedulerWizard 
+              open={open}
+              autoAdvanceReady={schedulerWizardReady}
               targetDate={targetDate} 
               setTargetDate={handleTargetDateChange} 
               dropDeadDate={dropDeadDate} 
