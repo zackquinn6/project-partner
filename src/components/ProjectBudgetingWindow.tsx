@@ -798,7 +798,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                   This amount is stored as the project budget goal and drives Budgeted vs Goal comparisons.
                 </CardDescription>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                  <div className="flex-1 space-y-2">
+                  <div className="w-40 space-y-2">
                     <Label htmlFor="project-budget-goal-input">Amount (USD)</Label>
                     <Input
                       id="project-budget-goal-input"
