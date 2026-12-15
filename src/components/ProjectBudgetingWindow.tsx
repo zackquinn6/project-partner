@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Dialog, DialogHeader, DialogTitle, DialogPortal, DialogOverlay } from '@/components/ui/dialog';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { cn } from '@/lib/utils';
@@ -29,8 +29,6 @@ import { useProject } from '@/contexts/ProjectContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { reportUserFacingError } from '@/utils/errorReporting';
 import { supabase } from '@/integrations/supabase/client';
-import { useSteppedAutoAdvance } from '@/hooks/useSteppedAutoAdvance';
-
 interface BudgetLineItem {
   id: string;
   section: string;
@@ -260,30 +258,6 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
     }
   }, [editingItem]);
 
-  const projectBudgetGoalComplete =
-    budgetGoal !== null &&
-    budgetGoal !== undefined &&
-    String(budgetGoal).trim() !== '' &&
-    !isNaN(parseFloat(String(budgetGoal))) &&
-    parseFloat(String(budgetGoal)) > 0;
-
-  const setBudgetingAccordionValueStable = useCallback((next: string) => {
-    setBudgetingAccordionValue(next);
-  }, []);
-
-  useSteppedAutoAdvance({
-    enabled: open,
-    activeStep: budgetingAccordionValue || null,
-    setActiveStep: setBudgetingAccordionValueStable,
-    steps: [
-      {
-        key: 'set-project-budget',
-        isComplete: projectBudgetGoalComplete,
-        next: 'advanced-budget',
-      },
-    ],
-  });
-
   const applyProjectBudgetGoal = async () => {
     if (!currentProjectRun) {
       toast({ title: 'No project selected', variant: 'destructive' });
@@ -314,8 +288,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
         initial_budget: asString,
       });
       setBudgetGoal(asString);
-      setBudgetingAccordionValue('advanced-budget');
-          } catch (error) {
+    } catch (error) {
       await reportUserFacingError({
         source: 'project_budget',
         operation: 'update_budget_goal',
