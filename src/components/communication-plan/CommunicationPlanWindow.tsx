@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Dialog, DialogHeader, DialogTitle, DialogPortal, DialogOverlay } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
@@ -41,6 +41,9 @@ import {
   Clock,
   ChevronDown,
   ChevronRight,
+  CalendarDays,
+  ShieldAlert,
+  Check,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -60,11 +63,43 @@ import {
   type TemplateKey,
   type TriggerType,
   type DisruptionType,
+  type AudienceContext,
+  type SelectedRiskSnippet,
   buildDraftContextFromRun,
   buildUpdateDraft,
   buildDisruptionDraft,
   templateKeyForTrigger,
+  upcomingScheduleBlocksFromRun,
 } from './buildUpdateDraft';
+import {
+  buildCommunicationObligations,
+  advanceDueAt,
+  suggestDisruptionRecipients,
+  DISRUPTION_LEAD_DAYS,
+  type CommunicationObligation,
+  type ObligationStatus,
+} from './buildCommunicationObligations';
+import {
+  PLAN_DISABLED_HINT,
+  AUTOMATION_OFF_HINT,
+  CONCERN_OPTIONS,
+  ROLE_PRESETS,
+  FREQUENCY_OPTIONS,
+  QUICK_ADD_INFORMED_PRESETS,
+  QUICK_ADD_GUIDANCE_PRESETS,
+  type CommunicationMode,
+  type StakeholderPurpose,
+  type PlanRow,
+  type StakeholderRow,
+  type DisruptionWindowRow,
+  type ScheduleRow,
+  type TriggerRow,
+  type LogRow,
+  type RiskShareRow,
+  type CommunicationPlanSectionKey,
+  type AdvancedSubKey,
+  type QuickAddPreset,
+} from './communicationPlanTypes';
 import { PlanningToolWindowHeaderActions } from '@/components/PlanningWizardSteps/PlanningToolWindowHeaderActions';
 import { PlanningToolContextBanner } from '@/components/PlanningWizardSteps/PlanningToolContextBanner';
 import {
@@ -75,197 +110,24 @@ import {
   PLANNING_TOOL_WINDOW_TITLE_CLASSNAME,
 } from '@/components/PlanningWizardSteps/planningToolWindowChrome';
 
-type CommunicationMode = 'reminders' | 'automated';
-type StakeholderPurpose = 'keep_informed' | 'ask_guidance';
-
-type PlanRow = {
+type RunRiskRow = {
   id: string;
-  project_run_id: string;
-  enabled: boolean;
-  communication_mode: CommunicationMode;
+  risk_title: string;
+  status: string | null;
+  risk_dimension: string | null;
+  risk_description: string | null;
+  impact: string | null;
 };
 
-type StakeholderRow = {
-  id: string;
-  plan_id: string;
-  display_name: string;
-  role_label: string;
-  concerns: string[];
-  preferred_frequency: string;
-  delivery_method: string;
-  email: string | null;
-  sort_order: number;
-  purpose: StakeholderPurpose;
-};
+/** The row a successful send, copy, or Mark shared closes out. */
+type LoopTarget =
+  | { kind: 'cadence'; scheduleItemId: string }
+  | { kind: 'disruption_notice'; disruptionWindowId: string }
+  | { kind: 'risk_share'; riskShareId: string };
 
-type DisruptionWindowRow = {
-  id: string;
-  plan_id: string;
-  disruption_type: DisruptionType;
-  window_start: string;
-  window_end: string;
-  notes: string | null;
-  linked_risk_id: string | null;
-};
+type ComposeLoop = { target: LoopTarget; label: string };
 
-type ScheduleRow = {
-  id: string;
-  plan_id: string;
-  stakeholder_id: string | null;
-  template_key: string;
-  cadence: string;
-  next_due_at: string | null;
-  last_sent_at: string | null;
-};
-
-type TriggerRow = {
-  id: string;
-  plan_id: string;
-  trigger_type: string;
-  enabled: boolean;
-};
-
-type LogRow = {
-  id: string;
-  channel: string;
-  recipient_email: string | null;
-  subject: string;
-  body_text: string;
-  template_key: string;
-  sent_at: string;
-};
-
-type CommunicationPlanSectionKey =
-  | 'overview'
-  | 'people'
-  | 'ask_guidance'
-  | 'compose'
-  | 'schedule'
-  | 'triggers'
-  | 'sent';
-
-const PLAN_DISABLED_HINT =
-  'Add Communication Plan in project planning to use this section.';
-
-const AUTOMATION_OFF_HINT =
-  'Automated schedules and progress triggers stay off in Reminders mode. Individual messages still work.';
-
-type QuickAddPreset = {
-  id: string;
-  label: string;
-  role_label: string;
-  preferred_frequency: string;
-  concerns: string[];
-  delivery_method: 'email' | 'off_app';
-  defaultName: string;
-  purpose: StakeholderPurpose;
-};
-
-const CONCERN_OPTIONS: { id: string; label: string }[] = [
-  { id: 'budget', label: 'Budget' },
-  { id: 'timeline', label: 'Timeline' },
-  { id: 'decisions', label: 'Decisions' },
-  { id: 'safety', label: 'Safety' },
-  { id: 'access', label: 'Access to the space' },
-  { id: 'noise_disruption', label: 'Noise / disruption' },
-  { id: 'general', label: 'General updates' },
-];
-
-const ROLE_PRESETS: { value: string; label: string }[] = [
-  { value: 'spouse_or_partner', label: 'Spouse or partner' },
-  { value: 'sibling_co_owner', label: 'Sibling or co-owner' },
-  { value: 'tenant', label: 'Tenant' },
-  { value: 'friend', label: 'Friend' },
-  { value: 'contractor', label: 'Contractor' },
-  { value: 'neighbor', label: 'Neighbor affected by work' },
-  { value: 'other', label: 'Other' },
-];
-
-const FREQUENCY_OPTIONS: { value: string; label: string }[] = [
-  { value: 'as_needed', label: 'As needed' },
-  { value: 'weekly', label: 'Weekly' },
-  { value: 'biweekly', label: 'Every two weeks' },
-  { value: 'monthly', label: 'Monthly' },
-  { value: 'milestone', label: 'At milestones' },
-];
-
-/** One-tap people to keep informed (one-way updates). */
-const QUICK_ADD_INFORMED_PRESETS: QuickAddPreset[] = [
-  {
-    id: 'neighbor',
-    label: 'Neighbor',
-    role_label: 'neighbor',
-    preferred_frequency: 'as_needed',
-    concerns: ['noise_disruption', 'access', 'safety'],
-    delivery_method: 'off_app',
-    defaultName: 'Neighbor',
-    purpose: 'keep_informed',
-  },
-  {
-    id: 'spouse',
-    label: 'Spouse',
-    role_label: 'spouse_or_partner',
-    preferred_frequency: 'weekly',
-    concerns: ['budget', 'timeline', 'decisions', 'general'],
-    delivery_method: 'off_app',
-    defaultName: 'Spouse',
-    purpose: 'keep_informed',
-  },
-  {
-    id: 'tenant',
-    label: 'Tenant',
-    role_label: 'tenant',
-    preferred_frequency: 'as_needed',
-    concerns: ['access', 'noise_disruption', 'timeline', 'safety'],
-    delivery_method: 'off_app',
-    defaultName: 'Tenant',
-    purpose: 'keep_informed',
-  },
-  {
-    id: 'friend',
-    label: 'Friend',
-    role_label: 'friend',
-    preferred_frequency: 'milestone',
-    concerns: ['general', 'timeline'],
-    delivery_method: 'off_app',
-    defaultName: 'Friend',
-    purpose: 'keep_informed',
-  },
-];
-
-/** One-tap people who can review progress and advise. */
-const QUICK_ADD_GUIDANCE_PRESETS: QuickAddPreset[] = [
-  {
-    id: 'contractor_friend',
-    label: 'Contractor friend',
-    role_label: 'contractor',
-    preferred_frequency: 'as_needed',
-    concerns: ['timeline', 'decisions', 'budget', 'safety'],
-    delivery_method: 'off_app',
-    defaultName: 'Contractor friend',
-    purpose: 'ask_guidance',
-  },
-  {
-    id: 'experienced_friend',
-    label: 'Experienced friend',
-    role_label: 'friend',
-    preferred_frequency: 'weekly',
-    concerns: ['timeline', 'decisions', 'general'],
-    delivery_method: 'off_app',
-    defaultName: 'Experienced friend',
-    purpose: 'ask_guidance',
-  },
-  {
-    id: 'co_owner_advisor',
-    label: 'Co-owner',
-    role_label: 'sibling_co_owner',
-    preferred_frequency: 'weekly',
-    concerns: ['budget', 'timeline', 'decisions'],
-    delivery_method: 'off_app',
-    defaultName: 'Co-owner',
-    purpose: 'ask_guidance',
-  },
-];
+const NO_SELECTION = '_none';
 
 function addDays(d: Date, n: number): Date {
   const x = new Date(d);
@@ -285,6 +147,186 @@ function cadenceFromFreq(freq: string): 'weekly' | 'biweekly' | 'monthly' | null
   if (freq === 'biweekly') return 'biweekly';
   if (freq === 'monthly') return 'monthly';
   return null;
+}
+
+function toLocalDateString(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function toLocalDateTimeInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${toLocalDateString(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatShortDate(d: Date): string {
+  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function formatEventDate(isoDate: string): string {
+  const d = new Date(`${isoDate}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  return formatShortDate(d);
+}
+
+function isTemplateKey(value: string): value is TemplateKey {
+  return (TEMPLATE_KEYS as readonly string[]).includes(value);
+}
+
+function audienceFor(s: StakeholderRow | null | undefined): AudienceContext | null {
+  if (!s) return null;
+  return { role_label: s.role_label, concerns: s.concerns, purpose: s.purpose };
+}
+
+function obligationTarget(ob: CommunicationObligation): LoopTarget {
+  if (ob.kind === 'cadence') {
+    if (!ob.scheduleItemId) throw new Error('Cadence obligation is missing its schedule item.');
+    return { kind: 'cadence', scheduleItemId: ob.scheduleItemId };
+  }
+  if (ob.kind === 'disruption_notice') {
+    if (!ob.disruptionWindowId) throw new Error('Disruption obligation is missing its window.');
+    return { kind: 'disruption_notice', disruptionWindowId: ob.disruptionWindowId };
+  }
+  if (!ob.riskShareId) throw new Error('Risk share obligation is missing its share row.');
+  return { kind: 'risk_share', riskShareId: ob.riskShareId };
+}
+
+const STATUS_LABELS: Record<ObligationStatus, string> = {
+  overdue: 'Overdue',
+  due: 'Due today',
+  upcoming: 'This week',
+};
+
+const SHARE_LEVEL_LABELS: Record<RiskShareRow['share_level'], string> = {
+  heads_up: 'Heads-up',
+  ask_guidance: 'Ask for guidance',
+};
+
+function normalizePlanRow(row: {
+  id: string;
+  project_run_id: string;
+  enabled: boolean;
+  communication_mode?: string | null;
+}): PlanRow {
+  return {
+    id: row.id,
+    project_run_id: row.project_run_id,
+    enabled: row.enabled,
+    communication_mode: row.communication_mode === 'automated' ? 'automated' : 'reminders',
+  };
+}
+
+function normalizeStakeholder(row: StakeholderRow & { purpose?: string | null }): StakeholderRow {
+  return {
+    ...row,
+    purpose: row.purpose === 'ask_guidance' ? 'ask_guidance' : 'keep_informed',
+  };
+}
+
+function normalizeRiskShare(row: {
+  id: string;
+  plan_id: string;
+  risk_id: string;
+  stakeholder_id: string;
+  share_level: string;
+  shared_at: string | null;
+  created_at: string;
+}): RiskShareRow {
+  return {
+    id: row.id,
+    plan_id: row.plan_id,
+    risk_id: row.risk_id,
+    stakeholder_id: row.stakeholder_id,
+    share_level: row.share_level === 'ask_guidance' ? 'ask_guidance' : 'heads_up',
+    shared_at: row.shared_at,
+    created_at: row.created_at,
+  };
+}
+
+function SectionCard({
+  index,
+  title,
+  subtitle,
+  open,
+  onOpenChange,
+  badge,
+  children,
+}: {
+  index: number;
+  title: string;
+  subtitle: string;
+  open: boolean;
+  onOpenChange: (next: boolean) => void;
+  badge?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Card className="border-border/70 shadow-sm">
+      <Collapsible open={open} onOpenChange={onOpenChange}>
+        <CardContent className="space-y-4 p-4">
+          <CollapsibleTrigger asChild>
+            <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
+              <div className="flex items-center gap-3">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                  {index}
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold">{title}</h3>
+                  <p className="text-xs text-muted-foreground">{subtitle}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {badge}
+                {open ? (
+                  <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                )}
+              </div>
+            </button>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <div className="space-y-4 pt-1">{children}</div>
+          </CollapsibleContent>
+        </CardContent>
+      </Collapsible>
+    </Card>
+  );
+}
+
+function SubCollapsible({
+  title,
+  open,
+  onOpenChange,
+  badge,
+  children,
+}: {
+  title: string;
+  open: boolean;
+  onOpenChange: (next: boolean) => void;
+  badge?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Collapsible open={open} onOpenChange={onOpenChange} className="rounded-lg border border-border/70">
+      <CollapsibleTrigger asChild>
+        <button type="button" className="flex w-full items-center justify-between gap-3 p-3 text-left">
+          <span className="text-sm font-semibold">{title}</span>
+          <span className="flex items-center gap-2">
+            {badge}
+            {open ? (
+              <ChevronDown className="h-4 w-4 text-muted-foreground" />
+            ) : (
+              <ChevronRight className="h-4 w-4 text-muted-foreground" />
+            )}
+          </span>
+        </button>
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="space-y-3 border-t border-border/70 p-3">{children}</div>
+      </CollapsibleContent>
+    </Collapsible>
+  );
 }
 
 export interface CommunicationPlanWindowProps {
@@ -326,18 +368,21 @@ export function CommunicationPlanWindow({
   const [scheduleItems, setScheduleItems] = useState<ScheduleRow[]>([]);
   const [triggers, setTriggers] = useState<TriggerRow[]>([]);
   const [disruptionWindows, setDisruptionWindows] = useState<DisruptionWindowRow[]>([]);
+  const [riskShares, setRiskShares] = useState<RiskShareRow[]>([]);
   const [log, setLog] = useState<LogRow[]>([]);
-  const [openRisks, setOpenRisks] = useState<
-    { id: string; risk_title: string; status: string | null; risk_dimension: string | null }[]
-  >([]);
+  const [runRisks, setRunRisks] = useState<RunRiskRow[]>([]);
 
-  const [openSection, setOpenSection] = useState<CommunicationPlanSectionKey>('overview');
+  const [openSection, setOpenSection] = useState<CommunicationPlanSectionKey | null>('this_week');
+  const [advancedSub, setAdvancedSub] = useState<AdvancedSubKey>('');
+  const [sentOpen, setSentOpen] = useState(false);
   const tabBodyPad = PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME;
 
   const [composeTemplate, setComposeTemplate] = useState<TemplateKey>('weekly_summary');
   const [composeSubject, setComposeSubject] = useState('');
   const [composeBody, setComposeBody] = useState('');
   const [composeStakeholderId, setComposeStakeholderId] = useState<string>('');
+  const [composeDirty, setComposeDirty] = useState(false);
+  const [composeLoop, setComposeLoop] = useState<ComposeLoop | null>(null);
 
   const [stakeFormOpen, setStakeFormOpen] = useState(false);
   const [editingStakeholder, setEditingStakeholder] = useState<StakeholderRow | null>(null);
@@ -351,32 +396,31 @@ export function CommunicationPlanWindow({
   const [sfEmail, setSfEmail] = useState('');
 
   const [disruptionFormType, setDisruptionFormType] = useState<DisruptionType | null>(null);
+  const [dwEventId, setDwEventId] = useState<string>(NO_SELECTION);
   const [dwStart, setDwStart] = useState('');
   const [dwEnd, setDwEnd] = useState('');
   const [dwNotes, setDwNotes] = useState('');
   const [linkRiskWindowId, setLinkRiskWindowId] = useState<string | null>(null);
 
-  const draftCtx = useMemo(() => {
-    if (!currentProjectRun) return null;
-    const openTitles = openRisks.filter((r) => r.status !== 'closed');
-    return buildDraftContextFromRun(currentProjectRun, openTitles);
-  }, [currentProjectRun, openRisks]);
+  const [rsRiskId, setRsRiskId] = useState<string>(NO_SELECTION);
+  const [rsStakeholderIds, setRsStakeholderIds] = useState<string[] | null>(null);
+  const [rsLevel, setRsLevel] = useState<RiskShareRow['share_level']>('heads_up');
 
-  const refreshOpenRisks = useCallback(async () => {
+  const openRisks = useMemo(() => runRisks.filter((r) => r.status !== 'closed'), [runRisks]);
+
+  const refreshRunRisks = useCallback(async (): Promise<RunRiskRow[]> => {
     if (!runId) {
-      setOpenRisks([]);
-      return;
+      setRunRisks([]);
+      return [];
     }
     const { data, error } = await supabase
       .from('project_run_risks')
-      .select('id, risk_title, status, risk_dimension')
+      .select('id, risk_title, status, risk_dimension, risk_description, impact')
       .eq('project_run_id', runId);
-    if (error) {
-      console.error(error);
-      setOpenRisks([]);
-      return;
-    }
-    setOpenRisks(data ?? []);
+    if (error) throw error;
+    const rows = (data ?? []) as RunRiskRow[];
+    setRunRisks(rows);
+    return rows;
   }, [runId]);
 
   const isAutomatedMode = plan?.communication_mode === 'automated';
@@ -389,6 +433,49 @@ export function CommunicationPlanWindow({
     [stakeholders],
   );
 
+  const riskSharesView = useMemo<RiskShareRow[]>(
+    () =>
+      riskShares.map((s) => ({
+        ...s,
+        risk_title: runRisks.find((r) => r.id === s.risk_id)?.risk_title ?? null,
+      })),
+    [riskShares, runRisks],
+  );
+
+  const obligations = useMemo(
+    () =>
+      buildCommunicationObligations({
+        scheduleItems,
+        disruptionWindows,
+        riskShares: riskSharesView,
+        stakeholders,
+      }),
+    [scheduleItems, disruptionWindows, riskSharesView, stakeholders],
+  );
+
+  const upcomingEvents = useMemo(
+    () => (currentProjectRun ? upcomingScheduleBlocksFromRun(currentProjectRun, 500) : []),
+    [currentProjectRun],
+  );
+
+  const suggestedEvents = useMemo(() => {
+    const limit = toLocalDateString(addDays(new Date(), 14));
+    return upcomingEvents.filter(
+      (e) => e.date <= limit && !disruptionWindows.some((w) => w.schedule_event_id === e.id),
+    );
+  }, [upcomingEvents, disruptionWindows]);
+
+  const scheduleEventLabel = useCallback(
+    (eventId: string | null): string | null => {
+      if (!eventId) return null;
+      const ev = currentProjectRun?.schedule_events?.events?.find((e) => e.id === eventId);
+      if (!ev) return 'Linked event is no longer on the schedule';
+      const notes = ev.notes?.trim();
+      return notes ? `${formatEventDate(ev.date)}: ${notes}` : formatEventDate(ev.date);
+    },
+    [currentProjectRun?.schedule_events],
+  );
+
   const ensureTriggerRows = useCallback(async (planId: string) => {
     const rows = TRIGGER_TYPES.map((trigger_type) => ({
       plan_id: planId,
@@ -399,184 +486,373 @@ export function CommunicationPlanWindow({
     if (error && error.code !== '23505') console.error('trigger seed', error);
   }, []);
 
-  const normalizePlanRow = (row: {
-    id: string;
-    project_run_id: string;
-    enabled: boolean;
-    communication_mode?: string | null;
-  }): PlanRow => ({
-    id: row.id,
-    project_run_id: row.project_run_id,
-    enabled: row.enabled,
-    communication_mode: row.communication_mode === 'automated' ? 'automated' : 'reminders',
-  });
-
-  const normalizeStakeholder = (row: StakeholderRow & { purpose?: string | null }): StakeholderRow => ({
-    ...row,
-    purpose: row.purpose === 'ask_guidance' ? 'ask_guidance' : 'keep_informed',
-  });
-
-  const loadAll = useCallback(async () => {
-    if (!runId) {
-      setPlan(null);
-      setStakeholders([]);
-      setScheduleItems([]);
-      setTriggers([]);
-      setDisruptionWindows([]);
-      setLog([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      await refreshOpenRisks();
-
-      const decisions = parseCustomizationDecisions(currentProjectRun?.customization_decisions);
-      const selectedTools = decisions.selected_planning_tools;
-      const inProjectPlanning =
-        Array.isArray(selectedTools) &&
-        selectedTools.some((tool) => tool === 'communication_plan');
-
-      let { data: planRow, error: pErr } = await supabase
-        .from('project_communication_plans')
-        .select('id, project_run_id, enabled, communication_mode')
-        .eq('project_run_id', runId)
-        .maybeSingle();
-
-      if (pErr) throw pErr;
-
-      if (inProjectPlanning) {
-        if (!planRow) {
-          if (!user?.id) {
-            setPlan(null);
-            setStakeholders([]);
-            setScheduleItems([]);
-            setTriggers([]);
-            setDisruptionWindows([]);
-            setLog([]);
-            return;
-          }
-          const { data: inserted, error: insertErr } = await supabase
-            .from('project_communication_plans')
-            .insert({
-              project_run_id: runId,
-              enabled: true,
-              communication_mode: 'reminders',
-            })
-            .select('id, project_run_id, enabled, communication_mode')
-            .single();
-          if (insertErr) throw insertErr;
-          planRow = inserted;
-          await ensureTriggerRows(inserted.id);
-          await logCommunicationChange('Communication plan enabled.', {
-            action: 'enable',
-            enabled: true,
-            auto: true,
-          });
-        } else if (!planRow.enabled) {
-          const { error: enableErr } = await supabase
-            .from('project_communication_plans')
-            .update({ enabled: true })
-            .eq('id', planRow.id);
-          if (enableErr) throw enableErr;
-          planRow = { ...planRow, enabled: true };
-          await logCommunicationChange('Communication plan enabled.', {
-            action: 'enable',
-            enabled: true,
-            auto: true,
-          });
-        }
-      }
-
-      if (!planRow) {
+  const loadAll = useCallback(
+    async (silent = false) => {
+      const clearAll = () => {
         setPlan(null);
         setStakeholders([]);
         setScheduleItems([]);
         setTriggers([]);
         setDisruptionWindows([]);
+        setRiskShares([]);
         setLog([]);
+      };
+
+      if (!runId) {
+        clearAll();
+        setRunRisks([]);
+        setLoading(false);
         return;
       }
+      if (!silent) setLoading(true);
+      try {
+        await refreshRunRisks();
 
-      setPlan(normalizePlanRow(planRow));
+        const decisions = parseCustomizationDecisions(currentProjectRun?.customization_decisions);
+        const selectedTools = decisions.selected_planning_tools;
+        const inProjectPlanning =
+          Array.isArray(selectedTools) &&
+          selectedTools.some((tool) => tool === 'communication_plan');
 
-      const pid = planRow.id;
-
-      const [stRes, schRes, trRes, dwRes, logRes] = await Promise.all([
-        supabase
-          .from('communication_stakeholders')
-          .select('*')
-          .eq('plan_id', pid)
-          .order('sort_order', { ascending: true }),
-        supabase
-          .from('communication_schedule_items')
-          .select('*')
-          .eq('plan_id', pid)
-          .order('next_due_at', { ascending: true }),
-        supabase.from('communication_trigger_rules').select('*').eq('plan_id', pid),
-        supabase
-          .from('communication_disruption_windows')
-          .select('id, plan_id, disruption_type, window_start, window_end, notes, linked_risk_id')
-          .eq('plan_id', pid)
-          .order('window_start', { ascending: true }),
-        supabase
-          .from('communication_outbound_log')
-          .select('id, channel, recipient_email, subject, body_text, template_key, sent_at')
+        let { data: planRow, error: pErr } = await supabase
+          .from('project_communication_plans')
+          .select('id, project_run_id, enabled, communication_mode')
           .eq('project_run_id', runId)
-          .order('sent_at', { ascending: false })
-          .limit(100),
-      ]);
+          .maybeSingle();
 
-      if (stRes.error) throw stRes.error;
-      if (schRes.error) throw schRes.error;
-      if (trRes.error) throw trRes.error;
-      if (dwRes.error) throw dwRes.error;
-      if (logRes.error) throw logRes.error;
+        if (pErr) throw pErr;
 
-      let triggerRows = (trRes.data ?? []) as TriggerRow[];
-      if (triggerRows.length === 0) {
-        await ensureTriggerRows(pid);
-        const tr2 = await supabase.from('communication_trigger_rules').select('*').eq('plan_id', pid);
-        if (!tr2.error && tr2.data) triggerRows = tr2.data as TriggerRow[];
+        if (inProjectPlanning) {
+          if (!planRow) {
+            if (!user?.id) {
+              clearAll();
+              return;
+            }
+            const { data: inserted, error: insertErr } = await supabase
+              .from('project_communication_plans')
+              .insert({
+                project_run_id: runId,
+                enabled: true,
+                communication_mode: 'reminders',
+              })
+              .select('id, project_run_id, enabled, communication_mode')
+              .single();
+            if (insertErr) throw insertErr;
+            planRow = inserted;
+            await ensureTriggerRows(inserted.id);
+            await logCommunicationChange('Communication plan enabled.', {
+              action: 'enable',
+              enabled: true,
+              auto: true,
+            });
+          } else if (!planRow.enabled) {
+            const { error: enableErr } = await supabase
+              .from('project_communication_plans')
+              .update({ enabled: true })
+              .eq('id', planRow.id);
+            if (enableErr) throw enableErr;
+            planRow = { ...planRow, enabled: true };
+            await logCommunicationChange('Communication plan enabled.', {
+              action: 'enable',
+              enabled: true,
+              auto: true,
+            });
+          }
+        }
+
+        if (!planRow) {
+          clearAll();
+          return;
+        }
+
+        setPlan(normalizePlanRow(planRow));
+
+        const pid = planRow.id;
+
+        const [stRes, schRes, trRes, dwRes, rsRes, logRes] = await Promise.all([
+          supabase
+            .from('communication_stakeholders')
+            .select('*')
+            .eq('plan_id', pid)
+            .order('sort_order', { ascending: true }),
+          supabase
+            .from('communication_schedule_items')
+            .select('*')
+            .eq('plan_id', pid)
+            .order('next_due_at', { ascending: true }),
+          supabase.from('communication_trigger_rules').select('*').eq('plan_id', pid),
+          supabase
+            .from('communication_disruption_windows')
+            .select(
+              'id, plan_id, disruption_type, window_start, window_end, notes, linked_risk_id, schedule_event_id, notified_at',
+            )
+            .eq('plan_id', pid)
+            .order('window_start', { ascending: true }),
+          supabase
+            .from('communication_risk_shares')
+            .select('id, plan_id, risk_id, stakeholder_id, share_level, shared_at, created_at')
+            .eq('plan_id', pid)
+            .order('created_at', { ascending: true }),
+          supabase
+            .from('communication_outbound_log')
+            .select('id, channel, recipient_email, subject, body_text, template_key, sent_at')
+            .eq('project_run_id', runId)
+            .order('sent_at', { ascending: false })
+            .limit(100),
+        ]);
+
+        if (stRes.error) throw stRes.error;
+        if (schRes.error) throw schRes.error;
+        if (trRes.error) throw trRes.error;
+        if (dwRes.error) throw dwRes.error;
+        if (rsRes.error) throw rsRes.error;
+        if (logRes.error) throw logRes.error;
+
+        let triggerRows = (trRes.data ?? []) as TriggerRow[];
+        if (triggerRows.length === 0) {
+          await ensureTriggerRows(pid);
+          const tr2 = await supabase.from('communication_trigger_rules').select('*').eq('plan_id', pid);
+          if (!tr2.error && tr2.data) triggerRows = tr2.data as TriggerRow[];
+        }
+
+        setStakeholders(((stRes.data ?? []) as StakeholderRow[]).map(normalizeStakeholder));
+        setScheduleItems((schRes.data ?? []) as ScheduleRow[]);
+        setTriggers(triggerRows);
+        setDisruptionWindows((dwRes.data ?? []) as DisruptionWindowRow[]);
+        setRiskShares((rsRes.data ?? []).map(normalizeRiskShare));
+        setLog((logRes.data ?? []) as LogRow[]);
+      } catch (e) {
+        console.error(e);
+        toast.error('Could not load communication plan.');
+      } finally {
+        setLoading(false);
       }
-
-      setStakeholders(((stRes.data ?? []) as StakeholderRow[]).map(normalizeStakeholder));
-      setScheduleItems((schRes.data ?? []) as ScheduleRow[]);
-      setTriggers(triggerRows);
-      setDisruptionWindows((dwRes.data ?? []) as DisruptionWindowRow[]);
-      setLog((logRes.data ?? []) as LogRow[]);
-    } catch (e) {
-      console.error(e);
-      toast.error('Could not load communication plan.');
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    runId,
-    refreshOpenRisks,
-    ensureTriggerRows,
-    currentProjectRun?.customization_decisions,
-    user?.id,
-    logCommunicationChange,
-  ]);
+    },
+    [
+      runId,
+      refreshRunRisks,
+      ensureTriggerRows,
+      currentProjectRun?.customization_decisions,
+      user?.id,
+      logCommunicationChange,
+    ],
+  );
 
   useEffect(() => {
     if (open) void loadAll();
   }, [open, loadAll]);
 
   useEffect(() => {
-    if (!draftCtx || composeSubject || composeBody) return;
-    const { subject, body } = buildUpdateDraft(composeTemplate, draftCtx);
-    setComposeSubject(subject);
-    setComposeBody(body);
-  }, [draftCtx, composeTemplate, composeSubject, composeBody]);
+    if (!open) return;
+    const onSchedulerUpdated = () => {
+      void loadAll(true);
+    };
+    window.addEventListener('project-scheduler-updated', onSchedulerUpdated);
+    return () => window.removeEventListener('project-scheduler-updated', onSchedulerUpdated);
+  }, [open, loadAll]);
+
+  const buildCtx = useCallback(
+    (selectedRisks?: SelectedRiskSnippet[]) => {
+      if (!currentProjectRun) return null;
+      return buildDraftContextFromRun(
+        currentProjectRun,
+        openRisks.map((r) => ({ risk_title: r.risk_title })),
+        { selectedRisks },
+      );
+    },
+    [currentProjectRun, openRisks],
+  );
+
+  const snippetsForShare = (shareId: string): SelectedRiskSnippet[] | undefined => {
+    const share = riskShares.find((s) => s.id === shareId);
+    if (!share) return undefined;
+    const risk = runRisks.find((r) => r.id === share.risk_id);
+    if (!risk) return undefined;
+    return [
+      {
+        id: risk.id,
+        risk_title: risk.risk_title,
+        impact: risk.impact?.trim() ? risk.impact : risk.risk_description,
+      },
+    ];
+  };
+
+  const makeDraft = (
+    template: TemplateKey,
+    stakeholder: StakeholderRow | null | undefined,
+    loop: LoopTarget | null,
+  ): { subject: string; body: string } | null => {
+    const selectedRisks = loop?.kind === 'risk_share' ? snippetsForShare(loop.riskShareId) : undefined;
+    const ctx = buildCtx(selectedRisks);
+    if (!ctx) return null;
+    const audience = audienceFor(stakeholder);
+    if (loop?.kind === 'disruption_notice' && template === 'heads_up') {
+      const w = disruptionWindows.find((x) => x.id === loop.disruptionWindowId);
+      if (w) return buildDisruptionDraft(w.disruption_type, ctx, w, audience);
+    }
+    return buildUpdateDraft(template, ctx, audience);
+  };
+
+  const selectedComposeStakeholder = () =>
+    composeStakeholderId && composeStakeholderId !== NO_SELECTION
+      ? stakeholders.find((s) => s.id === composeStakeholderId)
+      : undefined;
+
+  useEffect(() => {
+    if (composeSubject || composeBody) return;
+    const draft = makeDraft(composeTemplate, selectedComposeStakeholder(), composeLoop?.target ?? null);
+    if (!draft) return;
+    setComposeSubject(draft.subject);
+    setComposeBody(draft.body);
+    // makeDraft closes over current state; refill only while the compose fields are empty.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentProjectRun, openRisks, composeTemplate, composeSubject, composeBody]);
 
   const onComposeTemplateChange = (next: TemplateKey) => {
     setComposeTemplate(next);
-    if (!draftCtx) return;
-    const { subject, body } = buildUpdateDraft(next, draftCtx);
-    setComposeSubject(subject);
-    setComposeBody(body);
+    const draft = makeDraft(next, selectedComposeStakeholder(), composeLoop?.target ?? null);
+    if (!draft) return;
+    setComposeSubject(draft.subject);
+    setComposeBody(draft.body);
+    setComposeDirty(false);
+  };
+
+  const onComposeStakeholderChange = (id: string) => {
+    setComposeStakeholderId(id);
+    if (composeDirty) return;
+    const stakeholder = id !== NO_SELECTION ? stakeholders.find((s) => s.id === id) : undefined;
+    const draft = makeDraft(composeTemplate, stakeholder, composeLoop?.target ?? null);
+    if (!draft) return;
+    setComposeSubject(draft.subject);
+    setComposeBody(draft.body);
+  };
+
+  const openCompose = (args: {
+    template: TemplateKey;
+    stakeholderId: string | null;
+    loop: ComposeLoop | null;
+  }) => {
+    const stakeholder = args.stakeholderId
+      ? stakeholders.find((s) => s.id === args.stakeholderId)
+      : undefined;
+    const draft = makeDraft(args.template, stakeholder, args.loop?.target ?? null);
+    setComposeTemplate(args.template);
+    setComposeStakeholderId(args.stakeholderId ?? NO_SELECTION);
+    setComposeLoop(args.loop);
+    setComposeDirty(false);
+    if (draft) {
+      setComposeSubject(draft.subject);
+      setComposeBody(draft.body);
+    }
+    setOpenSection('share');
+  };
+
+  const startDraft = (target: LoopTarget) => {
+    if (target.kind === 'cadence') {
+      const item = scheduleItems.find((s) => s.id === target.scheduleItemId);
+      if (!item) {
+        toast.error('That reminder is no longer on the schedule.');
+        return;
+      }
+      if (!isTemplateKey(item.template_key)) {
+        toast.error('That reminder uses a template that no longer exists.');
+        return;
+      }
+      const name = item.stakeholder_id
+        ? stakeholders.find((s) => s.id === item.stakeholder_id)?.display_name
+        : null;
+      openCompose({
+        template: item.template_key,
+        stakeholderId: item.stakeholder_id,
+        loop: { target, label: name ? `Update ${name}` : 'Progress update' },
+      });
+      return;
+    }
+    if (target.kind === 'disruption_notice') {
+      const w = disruptionWindows.find((x) => x.id === target.disruptionWindowId);
+      if (!w) {
+        toast.error('That disruption window no longer exists.');
+        return;
+      }
+      const recipient = suggestDisruptionRecipients(stakeholders)[0];
+      openCompose({
+        template: 'heads_up',
+        stakeholderId: recipient?.id ?? null,
+        loop: { target, label: `Warn about ${DISRUPTION_LABELS[w.disruption_type].toLowerCase()}` },
+      });
+      return;
+    }
+    const share = riskShares.find((s) => s.id === target.riskShareId);
+    if (!share) {
+      toast.error('That risk share no longer exists.');
+      return;
+    }
+    const risk = runRisks.find((r) => r.id === share.risk_id);
+    const person = stakeholders.find((s) => s.id === share.stakeholder_id);
+    openCompose({
+      template: share.share_level === 'ask_guidance' ? 'ask_guidance' : 'risk_active',
+      stakeholderId: share.stakeholder_id,
+      loop: {
+        target,
+        label: `${share.share_level === 'ask_guidance' ? 'Ask' : 'Tell'} ${person?.display_name ?? 'someone'} about ${risk?.risk_title ?? 'a risk'}`,
+      },
+    });
+  };
+
+  /** Writes the follow-up state for a delivered or confirmed communication. */
+  const closeLoop = async (target: LoopTarget, at: Date): Promise<boolean> => {
+    try {
+      if (target.kind === 'cadence') {
+        const item = scheduleItems.find((s) => s.id === target.scheduleItemId);
+        if (!item) throw new Error('Schedule item not found.');
+        const next = advanceDueAt(at, item.cadence);
+        const { error } = await supabase
+          .from('communication_schedule_items')
+          .update({
+            last_sent_at: at.toISOString(),
+            next_due_at: next ? next.toISOString() : null,
+          })
+          .eq('id', item.id);
+        if (error) throw error;
+      } else if (target.kind === 'disruption_notice') {
+        const { error } = await supabase
+          .from('communication_disruption_windows')
+          .update({ notified_at: at.toISOString() })
+          .eq('id', target.disruptionWindowId);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase
+          .from('communication_risk_shares')
+          .update({ shared_at: at.toISOString() })
+          .eq('id', target.riskShareId);
+        if (error) throw error;
+      }
+      await logCommunicationChange('Communication marked shared.', {
+        action: 'loop_close',
+        kind: target.kind,
+      });
+      return true;
+    } catch (e) {
+      console.error(e);
+      toast.error('Sent, but the reminder could not be updated.');
+      return false;
+    }
+  };
+
+  const markShared = async (ob: CommunicationObligation) => {
+    const target = obligationTarget(ob);
+    const ok = await closeLoop(target, new Date());
+    if (ok) toast.success('Marked as shared.');
+    await loadAll(true);
+  };
+
+  const finishComposeDelivery = async () => {
+    if (composeLoop) {
+      await closeLoop(composeLoop.target, new Date());
+      setComposeLoop(null);
+    }
+    await loadAll(true);
+    setSentOpen(true);
   };
 
   const setCommunicationMode = async (mode: CommunicationMode) => {
@@ -726,7 +1002,7 @@ export function CommunicationPlanWindow({
         { action: editingStakeholder ? 'stakeholder_update' : 'stakeholder_insert', purpose: sfPurpose },
       );
       setStakeFormOpen(false);
-      await loadAll();
+      await loadAll(true);
     } catch (e) {
       console.error(e);
       toast.error('Could not save stakeholder.');
@@ -740,7 +1016,7 @@ export function CommunicationPlanWindow({
       return;
     }
     await logCommunicationChange('Stakeholder removed.', { action: 'stakeholder_delete' });
-        await loadAll();
+    await loadAll(true);
   };
 
   const toggleTrigger = async (row: TriggerRow, enabled: boolean) => {
@@ -763,18 +1039,32 @@ export function CommunicationPlanWindow({
     );
   };
 
-  const openDisruptionForm = (type: DisruptionType) => {
+  const applyEventToDisruptionForm = (eventId: string) => {
+    setDwEventId(eventId);
+    if (eventId === NO_SELECTION) return;
+    const ev = upcomingEvents.find((e) => e.id === eventId);
+    if (!ev) return;
+    setDwStart(`${ev.date}T00:00`);
+    setDwEnd(`${ev.date}T23:59`);
+  };
+
+  const openDisruptionForm = (type: DisruptionType, eventId?: string) => {
     setDisruptionFormType(type);
+    setDwNotes('');
+    if (eventId) {
+      setDwEventId(eventId);
+      const ev = upcomingEvents.find((e) => e.id === eventId);
+      if (ev) {
+        setDwStart(`${ev.date}T00:00`);
+        setDwEnd(`${ev.date}T23:59`);
+        return;
+      }
+    }
+    setDwEventId(NO_SELECTION);
     const start = new Date();
     start.setMinutes(0, 0, 0);
-    const end = addDays(start, 1);
-    const toLocalInput = (d: Date) => {
-      const pad = (n: number) => String(n).padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    };
-    setDwStart(toLocalInput(start));
-    setDwEnd(toLocalInput(end));
-    setDwNotes('');
+    setDwStart(toLocalDateTimeInput(start));
+    setDwEnd(toLocalDateTimeInput(addDays(start, 1)));
   };
 
   const saveDisruptionWindow = async () => {
@@ -796,14 +1086,16 @@ export function CommunicationPlanWindow({
         window_start: startIso,
         window_end: endIso,
         notes: dwNotes.trim() ? dwNotes.trim() : null,
+        schedule_event_id: dwEventId === NO_SELECTION ? null : dwEventId,
       });
       if (error) throw error;
       await logCommunicationChange('Disruption window added.', {
         action: 'disruption_window_insert',
         disruption_type: disruptionFormType,
+        schedule_event_id: dwEventId === NO_SELECTION ? null : dwEventId,
       });
       setDisruptionFormType(null);
-      await loadAll();
+      await loadAll(true);
     } catch (e) {
       console.error(e);
       toast.error('Could not save disruption window.');
@@ -817,16 +1109,7 @@ export function CommunicationPlanWindow({
       return;
     }
     await logCommunicationChange('Disruption window removed.', { action: 'disruption_window_delete' });
-    await loadAll();
-  };
-
-  const draftForDisruption = (row: DisruptionWindowRow) => {
-    if (!draftCtx) return;
-    const { subject, body } = buildDisruptionDraft(row.disruption_type, draftCtx, row);
-    setComposeTemplate('heads_up');
-    setComposeSubject(subject);
-    setComposeBody(body);
-    setOpenSection('compose');
+    await loadAll(true);
   };
 
   const createRiskForDisruption = async (row: DisruptionWindowRow) => {
@@ -859,7 +1142,7 @@ export function CommunicationPlanWindow({
         disruption_type: row.disruption_type,
         risk_id: inserted.id,
       });
-      await loadAll();
+      await loadAll(true);
     } catch (e) {
       console.error(e);
       toast.error('Could not create risk for this disruption.');
@@ -869,7 +1152,7 @@ export function CommunicationPlanWindow({
   const linkRiskToDisruption = async (windowId: string, riskId: string) => {
     const { error } = await supabase
       .from('communication_disruption_windows')
-      .update({ linked_risk_id: riskId === '_none' ? null : riskId })
+      .update({ linked_risk_id: riskId === NO_SELECTION ? null : riskId })
       .eq('id', windowId);
     if (error) {
       toast.error('Could not link risk.');
@@ -878,9 +1161,71 @@ export function CommunicationPlanWindow({
     setLinkRiskWindowId(null);
     await logCommunicationChange('Disruption risk link updated.', {
       action: 'disruption_link_risk',
-      risk_id: riskId === '_none' ? null : riskId,
+      risk_id: riskId === NO_SELECTION ? null : riskId,
     });
-    await loadAll();
+    await loadAll(true);
+  };
+
+  const defaultRiskShareStakeholderIds = useMemo(
+    () =>
+      stakeholders
+        .filter(
+          (s) =>
+            s.role_label !== 'neighbor' &&
+            (s.purpose === 'ask_guidance' || s.role_label === 'spouse_or_partner'),
+        )
+        .map((s) => s.id),
+    [stakeholders],
+  );
+  const effectiveRsStakeholderIds = rsStakeholderIds ?? defaultRiskShareStakeholderIds;
+
+  const addRiskShares = async () => {
+    if (!plan) return;
+    if (rsRiskId === NO_SELECTION) {
+      toast.error('Choose a risk to communicate.');
+      return;
+    }
+    const pending = new Set(
+      riskShares.filter((s) => s.risk_id === rsRiskId && !s.shared_at).map((s) => s.stakeholder_id),
+    );
+    const ids = effectiveRsStakeholderIds.filter((id) => !pending.has(id));
+    if (ids.length === 0) {
+      toast.error('Choose at least one person who has not already been queued for this risk.');
+      return;
+    }
+    try {
+      const { error } = await supabase.from('communication_risk_shares').insert(
+        ids.map((stakeholder_id) => ({
+          plan_id: plan.id,
+          risk_id: rsRiskId,
+          stakeholder_id,
+          share_level: rsLevel,
+        })),
+      );
+      if (error) throw error;
+      await logCommunicationChange('Risk queued to share.', {
+        action: 'risk_share_insert',
+        risk_id: rsRiskId,
+        share_level: rsLevel,
+        count: ids.length,
+      });
+      setRsRiskId(NO_SELECTION);
+      setRsStakeholderIds(null);
+      await loadAll(true);
+    } catch (e) {
+      console.error(e);
+      toast.error('Could not queue this risk.');
+    }
+  };
+
+  const deleteRiskShare = async (id: string) => {
+    const { error } = await supabase.from('communication_risk_shares').delete().eq('id', id);
+    if (error) {
+      toast.error('Could not remove this risk share.');
+      return;
+    }
+    await logCommunicationChange('Risk share removed.', { action: 'risk_share_delete' });
+    await loadAll(true);
   };
 
   const autoGenerateSchedule = async () => {
@@ -894,12 +1239,6 @@ export function CommunicationPlanWindow({
       return;
     }
     try {
-      const { error: delErr } = await supabase
-        .from('communication_schedule_items')
-        .delete()
-        .eq('plan_id', plan.id);
-      if (delErr) throw delErr;
-
       const now = new Date();
       const rows: {
         plan_id: string;
@@ -929,22 +1268,28 @@ export function CommunicationPlanWindow({
         return;
       }
 
+      const { error: delErr } = await supabase
+        .from('communication_schedule_items')
+        .delete()
+        .eq('plan_id', plan.id);
+      if (delErr) throw delErr;
+
       const { error: insErr } = await supabase.from('communication_schedule_items').insert(rows);
       if (insErr) throw insErr;
       await logCommunicationChange('Communication schedule generated.', {
         action: 'schedule_generate',
         count: rows.length,
       });
-      await loadAll();
-      setOpenSection('schedule');
+      await loadAll(true);
+      setAdvancedSub('cadence');
     } catch (e) {
       console.error(e);
       toast.error('Could not generate schedule.');
     }
   };
 
-  const logOutboundCopy = async (stakeholderId: string | null, templateKey: string) => {
-    if (!plan || !runId || !user?.id) return;
+  const logOutboundCopy = async (stakeholderId: string | null, templateKey: string): Promise<boolean> => {
+    if (!plan || !runId || !user?.id) return false;
     const { error } = await supabase.from('communication_outbound_log').insert({
       plan_id: plan.id,
       project_run_id: runId,
@@ -959,24 +1304,23 @@ export function CommunicationPlanWindow({
     if (error) {
       console.error(error);
       toast.error('Copied, but history log failed to save.');
-      return;
+      return false;
     }
-    await loadAll();
+    return true;
   };
 
   const copyToClipboard = async () => {
     try {
-      await navigator.clipboard.writeText(
-        `${composeSubject}\n\n${composeBody}`,
-      );
-      const sid =
-        composeStakeholderId && composeStakeholderId !== '_none'
-          ? composeStakeholderId
-          : null;
-      await logOutboundCopy(sid, composeTemplate);
-          } catch {
+      await navigator.clipboard.writeText(`${composeSubject}\n\n${composeBody}`);
+    } catch {
       toast.error('Clipboard not available.');
+      return;
     }
+    const sid =
+      composeStakeholderId && composeStakeholderId !== NO_SELECTION ? composeStakeholderId : null;
+    await logOutboundCopy(sid, composeTemplate);
+    toast.success('Copied.');
+    await finishComposeDelivery();
   };
 
   const downloadTxt = () => {
@@ -988,10 +1332,10 @@ export function CommunicationPlanWindow({
     a.download = `project-update-${new Date().toISOString().slice(0, 10)}.txt`;
     a.click();
     URL.revokeObjectURL(a.href);
-      };
+  };
 
   const sendEmail = async () => {
-    if (!plan || !runId || !composeStakeholderId || composeStakeholderId === '_none') {
+    if (!plan || !runId || !composeStakeholderId || composeStakeholderId === NO_SELECTION) {
       toast.error('Choose a stakeholder who receives email.');
       return;
     }
@@ -1037,67 +1381,48 @@ export function CommunicationPlanWindow({
       });
       return;
     }
-        await loadAll();
-    setOpenSection('sent');
+    await finishComposeDelivery();
   };
 
   const draftForTrigger = (tt: TriggerType) => {
-    const tk = templateKeyForTrigger(tt);
-    if (draftCtx) {
-      const { subject, body } = buildUpdateDraft(tk, draftCtx);
-      setComposeTemplate(tk);
-      setComposeSubject(subject);
-      setComposeBody(body);
-    } else {
-      setComposeTemplate(tk);
-    }
-    setOpenSection('compose');
+    openCompose({
+      template: templateKeyForTrigger(tt),
+      stakeholderId: null,
+      loop: null,
+    });
   };
 
+  const openScheduler = () => window.dispatchEvent(new CustomEvent('openProjectScheduler'));
+  const openRiskManagement = () =>
+    window.dispatchEvent(new CustomEvent('open-app', { detail: { actionKey: 'risk-management' } }));
+
   const now = new Date();
-  const dueItems = scheduleItems.filter(
-    (s) => s.next_due_at && new Date(s.next_due_at) <= now,
-  );
-  const upcomingItems = scheduleItems.filter(
-    (s) => s.next_due_at && new Date(s.next_due_at) > now,
-  );
 
   const stakeholderName = (id: string | null) => {
     if (!id) return '-';
     return stakeholders.find((s) => s.id === id)?.display_name ?? '-';
   };
 
-  const focusSection = (section: CommunicationPlanSectionKey) => () => setOpenSection(section);
-
   const setOpenSectionStable = useCallback((next: string) => {
     setOpenSection(next as CommunicationPlanSectionKey);
   }, []);
 
   const anyTriggerEnabled = triggers.some((t) => t.enabled);
+  const actionableNowCount = obligations.filter((o) => o.status !== 'upcoming').length;
 
   useSteppedAutoAdvance({
     enabled: open && !loading,
     activeStep: openSection,
     setActiveStep: setOpenSectionStable,
     steps: [
-      { key: 'overview', isComplete: Boolean(plan?.communication_mode), next: 'people' },
-      { key: 'people', isComplete: informedStakeholders.length > 0, next: 'ask_guidance' },
-      { key: 'ask_guidance', isComplete: guidanceStakeholders.length > 0, next: 'compose' },
-      // Compose stays open for drafting; send/download handlers move forward explicitly.
       {
-        key: 'schedule',
-        isComplete: isAutomatedMode && scheduleItems.length > 0,
-        next: 'triggers',
+        key: 'this_week',
+        isComplete: Boolean(plan?.enabled) && actionableNowCount === 0,
+        next: 'people',
       },
-      {
-        key: 'triggers',
-        isComplete: isAutomatedMode ? anyTriggerEnabled : disruptionWindows.length > 0,
-        next: 'sent',
-      },
+      { key: 'people', isComplete: informedStakeholders.length > 0, next: 'share' },
     ],
   });
-
-  const openLinkableRisks = openRisks.filter((r) => r.status !== 'closed');
 
   const renderStakeholderList = (rows: StakeholderRow[]) =>
     rows.length === 0 ? null : (
@@ -1184,6 +1509,111 @@ export function CommunicationPlanWindow({
       </>
     );
 
+  const renderQuickAdds = (presets: QuickAddPreset[]) => (
+    <div className="flex flex-wrap gap-2">
+      {presets.map((preset) => {
+        const freqLabel =
+          FREQUENCY_OPTIONS.find((f) => f.value === preset.preferred_frequency)?.label ??
+          preset.preferred_frequency;
+        const uniqueTaken = isQuickAddUniqueRole(preset.role_label) && hasQuickAddRole(preset);
+        return (
+          <Button
+            key={preset.id}
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={uniqueTaken}
+            onClick={() => void quickAddStakeholder(preset)}
+          >
+            {preset.label}
+            <span className="ml-1.5 font-normal text-muted-foreground">{freqLabel}</span>
+          </Button>
+        );
+      })}
+    </div>
+  );
+
+  const renderObligation = (ob: CommunicationObligation) => {
+    const recipientNames =
+      ob.kind === 'disruption_notice'
+        ? suggestDisruptionRecipients(stakeholders)
+            .map((s) => s.display_name)
+            .join(', ')
+        : '';
+    const eventLabel = ob.kind === 'disruption_notice' ? scheduleEventLabel(ob.scheduleEventId) : null;
+    return (
+      <Card key={ob.id} className="border-border/70 bg-background">
+        <CardContent className="space-y-3 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="font-medium">{ob.title}</div>
+              <div className="text-xs text-muted-foreground">
+                {ob.kind === 'disruption_notice'
+                  ? `Notice goes out ${DISRUPTION_LEAD_DAYS} days ahead, by ${formatShortDate(ob.dueAt)}`
+                  : ob.kind === 'cadence'
+                    ? `Due ${formatShortDate(ob.dueAt)}`
+                    : `Queued ${formatShortDate(ob.dueAt)}`}
+              </div>
+              {recipientNames ? (
+                <div className="text-xs text-muted-foreground">Suggested: {recipientNames}</div>
+              ) : null}
+              {eventLabel ? (
+                <div className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
+                  <CalendarDays className="h-3.5 w-3.5" />
+                  {eventLabel}
+                </div>
+              ) : null}
+            </div>
+            <Badge variant={ob.status === 'overdue' ? 'destructive' : ob.status === 'due' ? 'default' : 'secondary'}>
+              {STATUS_LABELS[ob.status]}
+            </Badge>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              onClick={() => {
+                try {
+                  startDraft(obligationTarget(ob));
+                } catch (e) {
+                  console.error(e);
+                  toast.error('Could not open this draft.');
+                }
+              }}
+            >
+              <Mail className="mr-1.5 h-4 w-4" />
+              Draft
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                void markShared(ob).catch((e) => {
+                  console.error(e);
+                  toast.error('Could not mark this as shared.');
+                });
+              }}
+            >
+              <Check className="mr-1.5 h-4 w-4" />
+              Mark shared
+            </Button>
+            {ob.kind === 'disruption_notice' ? (
+              <Button size="sm" variant="outline" onClick={openScheduler}>
+                <CalendarDays className="mr-1.5 h-4 w-4" />
+                Open Schedule
+              </Button>
+            ) : null}
+            {ob.kind === 'risk_share' ? (
+              <Button size="sm" variant="outline" onClick={openRiskManagement}>
+                <ShieldAlert className="mr-1.5 h-4 w-4" />
+                Open Risk
+              </Button>
+            ) : null}
+          </div>
+        </CardContent>
+      </Card>
+    );
+  };
+
   if (!currentProjectRun) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1211,6 +1641,13 @@ export function CommunicationPlanWindow({
       </Dialog>
     );
   }
+
+  const composeStakeholder = selectedComposeStakeholder();
+  const suggestedDisruptionRecipients =
+    composeLoop?.target.kind === 'disruption_notice' ? suggestDisruptionRecipients(stakeholders) : [];
+
+  const sectionOpenChange = (key: CommunicationPlanSectionKey) => (next: boolean) =>
+    setOpenSection(next ? key : null);
 
   return (
     <>
@@ -1254,657 +1691,720 @@ export function CommunicationPlanWindow({
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {loading ? (
               <div className={tabBodyPad}>
-                <p className="text-sm text-muted-foreground">Loading…</p>
+                <p className="text-sm text-muted-foreground">Loading...</p>
               </div>
             ) : (
               <ScrollArea className="min-h-0 flex-1">
-                <div
-                  className={cn(
-                    tabBodyPad,
-                    'space-y-4 pt-3 md:pt-4'
-                  )}
-                >
-                  <Card className="border-border/70 shadow-sm">
-                    <Collapsible
-                      open={openSection === 'overview'}
-                      onOpenChange={(next) => setOpenSection(next ? 'overview' : openSection === 'overview' ? 'people' : openSection)}
-                    >
-                      <CardContent className="space-y-4 p-4">
-                        <CollapsibleTrigger asChild>
-                          <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                1
-                              </div>
-                              <div>
-                                <h3 className="text-sm font-semibold">Overview</h3>
-                                <p className="text-xs text-muted-foreground">How much of this runs for you vs goes out automatically.</p>
-                              </div>
-                            </div>
-                            {openSection === 'overview' ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-                          </button>
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>
-                          <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('overview')}>
-                            {!plan?.enabled ? (
-                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
-                            ) : (
-                              <>
-                                <p className="text-sm text-muted-foreground">
-                                  Staying in touch keeps you accountable to your goals - others are expecting updates and can help when you need them.
-                                </p>
-                                <div className="grid gap-3 md:grid-cols-2">
-                                  <button
-                                    type="button"
-                                    className={cn(
-                                      'rounded-lg border p-4 text-left transition-colors',
-                                      plan.communication_mode === 'reminders'
-                                        ? 'border-primary bg-primary/5'
-                                        : 'border-border/70 hover:bg-muted/40',
-                                    )}
-                                    onClick={() => void setCommunicationMode('reminders')}
-                                  >
-                                    <div className="text-sm font-semibold">Reminders to myself</div>
-                                    <p className="mt-1 text-xs text-muted-foreground">
-                                      Progress cues and reminders to share with people you choose. Automated cadences and progress triggers stay off; you can still send individual messages.
-                                    </p>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className={cn(
-                                      'rounded-lg border p-4 text-left transition-colors',
-                                      plan.communication_mode === 'automated'
-                                        ? 'border-primary bg-primary/5'
-                                        : 'border-border/70 hover:bg-muted/40',
-                                    )}
-                                    onClick={() => void setCommunicationMode('automated')}
-                                  >
-                                    <div className="text-sm font-semibold">Automated</div>
-                                    <p className="mt-1 text-xs text-muted-foreground">
-                                      Set who needs to know and when recurring updates and progress triggers should go out.
-                                    </p>
-                                  </button>
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        </CollapsibleContent>
-                      </CardContent>
-                    </Collapsible>
-                  </Card>
+                <div className={cn(tabBodyPad, 'space-y-4 pt-3 md:pt-4')}>
+                  <SectionCard
+                    index={1}
+                    title="This week"
+                    subtitle="Others are expecting updates - and can help when you ask."
+                    open={openSection === 'this_week'}
+                    onOpenChange={sectionOpenChange('this_week')}
+                    badge={
+                      plan?.enabled && obligations.length > 0 ? (
+                        <Badge variant={actionableNowCount > 0 ? 'destructive' : 'secondary'}>
+                          {obligations.length}
+                        </Badge>
+                      ) : null
+                    }
+                  >
+                    {!plan?.enabled ? (
+                      <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
+                    ) : obligations.length === 0 ? null : (
+                      <div className="space-y-3">{obligations.map(renderObligation)}</div>
+                    )}
+                  </SectionCard>
 
-                  <Card className="border-border/70 shadow-sm">
-                    <Collapsible
-                      open={openSection === 'people'}
-                      onOpenChange={(next) => setOpenSection(next ? 'people' : openSection === 'people' ? 'ask_guidance' : openSection)}
-                    >
-                      <CardContent className="space-y-4 p-4">
-                        <CollapsibleTrigger asChild>
-                          <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                2
-                              </div>
-                              <div>
-                                <h3 className="text-sm font-semibold">People</h3>
-                                <p className="text-xs text-muted-foreground">One-way updates - neighbors, tenants, status recipients.</p>
-                              </div>
-                            </div>
-                            {openSection === 'people' ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-                          </button>
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>
-                          <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('people')}>
-                            {!plan?.enabled ? (
-                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
-                            ) : (
-                              <>
-                                <p className="text-sm text-muted-foreground">
-                                  Example: &quot;Hey neighbor, we&apos;ll be busy for the next 2 days with demo and loud noise.&quot;
-                                </p>
-                                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                                  <div className="space-y-2">
-                                    <p className="text-xs font-medium text-muted-foreground">Quick-add</p>
-                                    <div className="flex flex-wrap gap-2">
-                                      {QUICK_ADD_INFORMED_PRESETS.map((preset) => {
-                                        const freqLabel =
-                                          FREQUENCY_OPTIONS.find((f) => f.value === preset.preferred_frequency)
-                                            ?.label ?? preset.preferred_frequency;
-                                        const uniqueTaken =
-                                          isQuickAddUniqueRole(preset.role_label) && hasQuickAddRole(preset);
-                                        return (
-                                          <Button
-                                            key={preset.id}
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            disabled={uniqueTaken}
-                                            onClick={() => void quickAddStakeholder(preset)}
-                                          >
-                                            {preset.label}
-                                            <span className="ml-1.5 font-normal text-muted-foreground">
-                                              {freqLabel}
-                                            </span>
-                                          </Button>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                  <Button size="sm" className="shrink-0 self-start" onClick={() => openNewStakeholder('keep_informed')}>
-                                    <Plus className="mr-1 h-4 w-4" />
-                                    Add person
-                                  </Button>
-                                </div>
-                                {renderStakeholderList(informedStakeholders)}
-                              </>
-                            )}
+                  <SectionCard
+                    index={2}
+                    title="People"
+                    subtitle="Who gets updates and who you ask for help."
+                    open={openSection === 'people'}
+                    onOpenChange={sectionOpenChange('people')}
+                    badge={
+                      plan?.enabled && stakeholders.length > 0 ? (
+                        <Badge variant="secondary">{stakeholders.length}</Badge>
+                      ) : null
+                    }
+                  >
+                    {!plan?.enabled ? (
+                      <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="inline-flex gap-1 rounded-md border border-border/70 p-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={plan.communication_mode === 'reminders' ? 'default' : 'ghost'}
+                              className="h-7"
+                              onClick={() => void setCommunicationMode('reminders')}
+                            >
+                              Reminders
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={plan.communication_mode === 'automated' ? 'default' : 'ghost'}
+                              className="h-7"
+                              onClick={() => void setCommunicationMode('automated')}
+                            >
+                              Automated
+                            </Button>
                           </div>
-                        </CollapsibleContent>
-                      </CardContent>
-                    </Collapsible>
-                  </Card>
+                          <p className="text-xs text-muted-foreground">
+                            Automated adds recurring cadences and progress triggers under Advanced.
+                          </p>
+                        </div>
 
-                  <Card className="border-border/70 shadow-sm">
-                    <Collapsible
-                      open={openSection === 'ask_guidance'}
-                      onOpenChange={(next) => setOpenSection(next ? 'ask_guidance' : openSection === 'ask_guidance' ? 'compose' : openSection)}
-                    >
-                      <CardContent className="space-y-4 p-4">
-                        <CollapsibleTrigger asChild>
-                          <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                3
-                              </div>
-                              <div>
-                                <h3 className="text-sm font-semibold">Ask for guidance</h3>
-                                <p className="text-xs text-muted-foreground">People who can review progress and advise - not one-way FYIs.</p>
-                              </div>
+                        <div className="space-y-3">
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="space-y-2">
+                              <h4 className="text-sm font-semibold">Keep informed</h4>
+                              <p className="text-xs text-muted-foreground">
+                                One-way updates for neighbors, tenants, and status recipients.
+                              </p>
+                              {renderQuickAdds(QUICK_ADD_INFORMED_PRESETS)}
                             </div>
-                            {openSection === 'ask_guidance' ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-                          </button>
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>
-                          <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('ask_guidance')}>
-                            {!plan?.enabled ? (
-                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
-                            ) : (
-                              <>
-                                <p className="text-sm text-muted-foreground">
-                                  Example: &quot;Hey contractor friend, I&apos;m a week late finishing prep - could use some advice.&quot;
-                                </p>
-                                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                                  <div className="space-y-2">
-                                    <p className="text-xs font-medium text-muted-foreground">Quick-add</p>
-                                    <div className="flex flex-wrap gap-2">
-                                      {QUICK_ADD_GUIDANCE_PRESETS.map((preset) => {
-                                        const freqLabel =
-                                          FREQUENCY_OPTIONS.find((f) => f.value === preset.preferred_frequency)
-                                            ?.label ?? preset.preferred_frequency;
-                                        return (
-                                          <Button
-                                            key={preset.id}
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={() => void quickAddStakeholder(preset)}
-                                          >
-                                            {preset.label}
-                                            <span className="ml-1.5 font-normal text-muted-foreground">
-                                              {freqLabel}
-                                            </span>
-                                          </Button>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                  <Button size="sm" className="shrink-0 self-start" onClick={() => openNewStakeholder('ask_guidance')}>
-                                    <Plus className="mr-1 h-4 w-4" />
-                                    Add advisor
-                                  </Button>
-                                </div>
-                                {renderStakeholderList(guidanceStakeholders)}
-                              </>
-                            )}
+                            <Button size="sm" className="shrink-0 self-start" onClick={() => openNewStakeholder('keep_informed')}>
+                              <Plus className="mr-1 h-4 w-4" />
+                              Add person
+                            </Button>
                           </div>
-                        </CollapsibleContent>
-                      </CardContent>
-                    </Collapsible>
-                  </Card>
+                          {renderStakeholderList(informedStakeholders)}
+                        </div>
 
-                  <Card className="border-border/70 shadow-sm">
-                    <Collapsible
-                      open={openSection === 'compose'}
-                      onOpenChange={(next) => setOpenSection(next ? 'compose' : openSection === 'compose' ? 'schedule' : openSection)}
-                    >
-                      <CardContent className="space-y-4 p-4">
-                        <CollapsibleTrigger asChild>
-                          <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                4
-                              </div>
-                              <div>
-                                <h3 className="text-sm font-semibold">Compose & send</h3>
-                                <p className="text-xs text-muted-foreground">Draft once, then email or copy anywhere.</p>
-                              </div>
+                        <div className="space-y-3 border-t border-border/70 pt-4">
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="space-y-2">
+                              <h4 className="text-sm font-semibold">Ask for guidance</h4>
+                              <p className="text-xs text-muted-foreground">
+                                People who review progress and advise, not one-way FYIs.
+                              </p>
+                              {renderQuickAdds(QUICK_ADD_GUIDANCE_PRESETS)}
                             </div>
-                            {openSection === 'compose' ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-                          </button>
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>
-                          <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('compose')}>
-                            {!plan?.enabled ? (
-                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
-                            ) : (
-                              <>
-                                <div className="grid gap-4 lg:grid-cols-2">
-                                  <div className="space-y-2">
-                                    <Label>Template</Label>
-                                    <Select value={composeTemplate} onValueChange={(v) => onComposeTemplateChange(v as TemplateKey)}>
-                                      <SelectTrigger>
-                                        <SelectValue />
-                                      </SelectTrigger>
-                                      <SelectContent className="max-h-72">
-                                        {TEMPLATE_KEYS.map((k) => (
-                                          <SelectItem key={k} value={k}>
-                                            {TEMPLATE_LABELS[k]}
-                                          </SelectItem>
-                                        ))}
-                                      </SelectContent>
-                                    </Select>
-                                  </div>
-                                  <div className="space-y-2">
-                                    <Label>Stakeholder</Label>
-                                    <Select value={composeStakeholderId || '_none'} onValueChange={setComposeStakeholderId}>
-                                      <SelectTrigger>
-                                        <SelectValue placeholder="Choose recipient" />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        <SelectItem value="_none">-</SelectItem>
-                                        {stakeholders.map((s) => (
-                                          <SelectItem key={s.id} value={s.id}>
-                                            {s.display_name}
-                                            {s.purpose === 'ask_guidance' ? ' (guidance)' : ''}
-                                            {s.delivery_method === 'email' ? ` (${s.email})` : ''}
-                                          </SelectItem>
-                                        ))}
-                                      </SelectContent>
-                                    </Select>
-                                  </div>
-                                </div>
-                                <div className="space-y-2">
-                                  <Label>Subject</Label>
-                                  <Input value={composeSubject} onChange={(e) => setComposeSubject(e.target.value)} />
-                                </div>
-                                <div className="space-y-2">
-                                  <Label>Message</Label>
-                                  <Textarea className="min-h-[220px] font-sans text-sm" value={composeBody} onChange={(e) => setComposeBody(e.target.value)} />
-                                  <p className="text-xs text-muted-foreground">
-                                    Filled from your tasks, schedule, budget, and risks - edit before sending.
-                                  </p>
-                                </div>
-                                <div className="grid gap-2 sm:grid-cols-3">
+                            <Button size="sm" className="shrink-0 self-start" onClick={() => openNewStakeholder('ask_guidance')}>
+                              <Plus className="mr-1 h-4 w-4" />
+                              Add advisor
+                            </Button>
+                          </div>
+                          {renderStakeholderList(guidanceStakeholders)}
+                        </div>
+                      </>
+                    )}
+                  </SectionCard>
+
+                  <SectionCard
+                    index={3}
+                    title="Share"
+                    subtitle="Draft once, then email or copy anywhere."
+                    open={openSection === 'share'}
+                    onOpenChange={sectionOpenChange('share')}
+                  >
+                    {!plan?.enabled ? (
+                      <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
+                    ) : (
+                      <>
+                        {composeLoop ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/30 bg-primary/5 p-3">
+                            <p className="text-sm">
+                              Sending or copying closes out: <span className="font-medium">{composeLoop.label}</span>
+                            </p>
+                            <Button size="sm" variant="ghost" onClick={() => setComposeLoop(null)}>
+                              Unlink
+                            </Button>
+                          </div>
+                        ) : null}
+                        <div className="grid gap-4 lg:grid-cols-2">
+                          <div className="space-y-2">
+                            <Label>Template</Label>
+                            <Select value={composeTemplate} onValueChange={(v) => onComposeTemplateChange(v as TemplateKey)}>
+                              <SelectTrigger>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent className="max-h-72">
+                                {TEMPLATE_KEYS.map((k) => (
+                                  <SelectItem key={k} value={k}>
+                                    {TEMPLATE_LABELS[k]}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-2">
+                            <Label>Stakeholder</Label>
+                            <Select
+                              value={composeStakeholderId || NO_SELECTION}
+                              onValueChange={onComposeStakeholderChange}
+                            >
+                              <SelectTrigger>
+                                <SelectValue placeholder="Choose recipient" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value={NO_SELECTION}>-</SelectItem>
+                                {stakeholders.map((s) => (
+                                  <SelectItem key={s.id} value={s.id}>
+                                    {s.display_name}
+                                    {s.purpose === 'ask_guidance' ? ' (guidance)' : ''}
+                                    {s.delivery_method === 'email' ? ` (${s.email})` : ''}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            {suggestedDisruptionRecipients.length > 1 ? (
+                              <div className="flex flex-wrap gap-1.5">
+                                {suggestedDisruptionRecipients.map((s) => (
                                   <Button
-                                    onClick={() => void sendEmail()}
-                                    className={PLANNING_TOOL_PRIMARY_CTA_CLASSNAME}
-                                    disabled={
-                                      !composeStakeholderId ||
-                                      composeStakeholderId === '_none' ||
-                                      stakeholders.find((x) => x.id === composeStakeholderId)?.delivery_method !== 'email'
-                                    }
+                                    key={s.id}
+                                    type="button"
+                                    size="sm"
+                                    variant={composeStakeholderId === s.id ? 'default' : 'outline'}
+                                    className="h-7"
+                                    onClick={() => onComposeStakeholderChange(s.id)}
                                   >
-                                    <Mail className="mr-2 h-4 w-4" />
-                                    Send email
+                                    {s.display_name}
                                   </Button>
-                                  <Button variant="outline" onClick={() => void copyToClipboard()}>
-                                    <Copy className="mr-2 h-4 w-4" />
-                                    Copy for group chat
-                                  </Button>
-                                  <Button variant="outline" onClick={downloadTxt}>
-                                    <Download className="mr-2 h-4 w-4" />
-                                    Export .txt
-                                  </Button>
-                                </div>
-                                <div className="rounded-md border border-dashed p-3 opacity-60">
-                                  <div className="mb-2 flex items-center gap-2 text-sm font-medium">
-                                    Text message
-                                    <Badge variant="outline">Coming soon</Badge>
-                                  </div>
-                                  <Button size="sm" disabled variant="secondary">
-                                    Send SMS
-                                  </Button>
-                                </div>
-                              </>
-                            )}
+                                ))}
+                              </div>
+                            ) : null}
                           </div>
-                        </CollapsibleContent>
-                      </CardContent>
-                    </Collapsible>
-                  </Card>
-
-                  <Card className="border-border/70 shadow-sm">
-                    <Collapsible
-                      open={openSection === 'schedule'}
-                      onOpenChange={(next) => setOpenSection(next ? 'schedule' : openSection === 'schedule' ? 'triggers' : openSection)}
-                    >
-                      <CardContent className="space-y-4 p-4">
-                        <CollapsibleTrigger asChild>
-                          <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                5
-                              </div>
-                              <div>
-                                <h3 className="text-sm font-semibold">Schedule</h3>
-                                <p className="text-xs text-muted-foreground">Auto-build reminders from stakeholder frequency.</p>
-                              </div>
-                            </div>
-                            {openSection === 'schedule' ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-                          </button>
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>
-                          <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('schedule')}>
-                            {!plan?.enabled ? (
-                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
-                            ) : !isAutomatedMode ? (
-                              <p className="text-sm text-muted-foreground">{AUTOMATION_OFF_HINT}</p>
-                            ) : (
-                              <>
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                                    <Clock className="h-4 w-4" />
-                                    Timeline from stakeholder frequencies (weekly / biweekly / monthly).
-                                  </p>
-                                  <Button size="sm" variant="secondary" onClick={() => void autoGenerateSchedule()}>
-                                    Regenerate
-                                  </Button>
-                                </div>
-                                {scheduleItems.length === 0 ? (
-                                  <p className="text-sm text-muted-foreground">
-                                    No rows yet. Add people with a recurring frequency, then regenerate.
-                                  </p>
-                                ) : (
-                                  <>
-                                    <div className="space-y-3 md:hidden">
-                                      {[...dueItems, ...upcomingItems].map((item) => (
-                                        <Card key={item.id} className="border-border/70 bg-background">
-                                          <CardContent className="space-y-2 p-4">
-                                            <div className="flex items-start justify-between gap-2">
-                                              <div className="font-medium">{stakeholderName(item.stakeholder_id)}</div>
-                                              {item.next_due_at && new Date(item.next_due_at) <= now ? (
-                                                <Badge variant="destructive">Due</Badge>
-                                              ) : null}
-                                            </div>
-                                            <div className="text-sm text-muted-foreground">
-                                              {TEMPLATE_LABELS[item.template_key as TemplateKey] ?? item.template_key}
-                                            </div>
-                                            <div className="text-xs text-muted-foreground">Cadence: {item.cadence}</div>
-                                            <div className="text-xs">Next due: {item.next_due_at ? new Date(item.next_due_at).toLocaleString() : '-'}</div>
-                                            <div className="text-xs text-muted-foreground">Last sent: {item.last_sent_at ? new Date(item.last_sent_at).toLocaleString() : '-'}</div>
-                                          </CardContent>
-                                        </Card>
-                                      ))}
-                                    </div>
-                                    <div className="hidden overflow-x-auto md:block">
-                                      <Table>
-                                        <TableHeader>
-                                          <TableRow>
-                                            <TableHead>Person</TableHead>
-                                            <TableHead>Template</TableHead>
-                                            <TableHead>Cadence</TableHead>
-                                            <TableHead>Next due</TableHead>
-                                            <TableHead>Last sent</TableHead>
-                                          </TableRow>
-                                        </TableHeader>
-                                        <TableBody>
-                                          {[...dueItems, ...upcomingItems].map((item) => (
-                                            <TableRow key={item.id}>
-                                              <TableCell>{stakeholderName(item.stakeholder_id)}</TableCell>
-                                              <TableCell className="text-sm">{TEMPLATE_LABELS[item.template_key as TemplateKey] ?? item.template_key}</TableCell>
-                                              <TableCell className="text-sm capitalize">{item.cadence}</TableCell>
-                                              <TableCell className="text-sm">
-                                                {item.next_due_at ? new Date(item.next_due_at).toLocaleString() : '-'}
-                                                {item.next_due_at && new Date(item.next_due_at) <= now ? <Badge className="ml-2" variant="destructive">Due</Badge> : null}
-                                              </TableCell>
-                                              <TableCell className="text-sm text-muted-foreground">
-                                                {item.last_sent_at ? new Date(item.last_sent_at).toLocaleString() : '-'}
-                                              </TableCell>
-                                            </TableRow>
-                                          ))}
-                                        </TableBody>
-                                      </Table>
-                                    </div>
-                                  </>
-                                )}
-                              </>
-                            )}
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Subject</Label>
+                          <Input
+                            value={composeSubject}
+                            onChange={(e) => {
+                              setComposeSubject(e.target.value);
+                              setComposeDirty(true);
+                            }}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label>Message</Label>
+                          <Textarea
+                            className="min-h-[220px] font-sans text-sm"
+                            value={composeBody}
+                            onChange={(e) => {
+                              setComposeBody(e.target.value);
+                              setComposeDirty(true);
+                            }}
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            Filled from your tasks, schedule, budget, and risks
+                            {composeStakeholder ? `, tuned to ${composeStakeholder.display_name}` : ''}. Edit before sending.
+                          </p>
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-3">
+                          <Button
+                            onClick={() => void sendEmail()}
+                            className={PLANNING_TOOL_PRIMARY_CTA_CLASSNAME}
+                            disabled={
+                              !composeStakeholderId ||
+                              composeStakeholderId === NO_SELECTION ||
+                              stakeholders.find((x) => x.id === composeStakeholderId)?.delivery_method !== 'email'
+                            }
+                          >
+                            <Mail className="mr-2 h-4 w-4" />
+                            Send email
+                          </Button>
+                          <Button variant="outline" onClick={() => void copyToClipboard()}>
+                            <Copy className="mr-2 h-4 w-4" />
+                            Copy for group chat
+                          </Button>
+                          <Button variant="outline" onClick={downloadTxt}>
+                            <Download className="mr-2 h-4 w-4" />
+                            Export .txt
+                          </Button>
+                        </div>
+                        <div className="rounded-md border border-dashed p-3 opacity-60">
+                          <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+                            Text message
+                            <Badge variant="outline">Coming soon</Badge>
                           </div>
-                        </CollapsibleContent>
-                      </CardContent>
-                    </Collapsible>
-                  </Card>
+                          <Button size="sm" disabled variant="secondary">
+                            Send SMS
+                          </Button>
+                        </div>
 
-                  <Card className="border-border/70 shadow-sm">
-                    <Collapsible
-                      open={openSection === 'triggers'}
-                      onOpenChange={(next) => setOpenSection(next ? 'triggers' : openSection === 'triggers' ? 'sent' : openSection)}
-                    >
-                      <CardContent className="space-y-4 p-4">
-                        <CollapsibleTrigger asChild>
-                          <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                6
+                        <SubCollapsible
+                          title="Sent & copied"
+                          open={sentOpen}
+                          onOpenChange={setSentOpen}
+                          badge={log.length > 0 ? <Badge variant="secondary">{log.length}</Badge> : null}
+                        >
+                          {log.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">Nothing sent or copied yet for this run.</p>
+                          ) : (
+                            <>
+                              <div className="space-y-3 md:hidden">
+                                {log.map((row) => (
+                                  <Card key={row.id} className="border-border/70 bg-background">
+                                    <CardContent className="space-y-2 p-4">
+                                      <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0 flex-1 font-medium">{row.subject}</div>
+                                        <Badge variant="outline">{row.channel === 'email' ? 'Email' : 'Copied'}</Badge>
+                                      </div>
+                                      <div className="text-xs text-muted-foreground">
+                                        {TEMPLATE_LABELS[row.template_key as TemplateKey] ?? row.template_key}
+                                      </div>
+                                      <div className="text-xs text-muted-foreground">{new Date(row.sent_at).toLocaleString()}</div>
+                                    </CardContent>
+                                  </Card>
+                                ))}
                               </div>
-                              <div>
-                                <h3 className="text-sm font-semibold">Triggers</h3>
-                                <p className="text-xs text-muted-foreground">Living disruptions and project moments to communicate.</p>
+                              <div className="hidden overflow-x-auto md:block">
+                                <Table>
+                                  <TableHeader>
+                                    <TableRow>
+                                      <TableHead>When</TableHead>
+                                      <TableHead>Channel</TableHead>
+                                      <TableHead>Subject</TableHead>
+                                      <TableHead>Template</TableHead>
+                                    </TableRow>
+                                  </TableHeader>
+                                  <TableBody>
+                                    {log.map((row) => (
+                                      <TableRow key={row.id}>
+                                        <TableCell className="whitespace-nowrap text-sm">{new Date(row.sent_at).toLocaleString()}</TableCell>
+                                        <TableCell className="text-sm">{row.channel === 'email' ? 'Email' : 'Copied (off-app)'}</TableCell>
+                                        <TableCell className="max-w-[200px] truncate text-sm">{row.subject}</TableCell>
+                                        <TableCell className="text-sm text-muted-foreground">
+                                          {TEMPLATE_LABELS[row.template_key as TemplateKey] ?? row.template_key}
+                                        </TableCell>
+                                      </TableRow>
+                                    ))}
+                                  </TableBody>
+                                </Table>
                               </div>
-                            </div>
-                            {openSection === 'triggers' ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-                          </button>
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>
-                          <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('triggers')}>
-                            {!plan?.enabled ? (
-                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
-                            ) : (
-                              <>
-                                <div className="space-y-3">
-                                  <h4 className="text-sm font-semibold">Living disruptions</h4>
-                                  <p className="text-sm text-muted-foreground">
-                                    Schedule when noise, water, or facilities will be affected, draft a heads-up, and optionally link a project risk.
-                                  </p>
-                                  {DISRUPTION_TYPES.map((dtype) => {
-                                    const windows = disruptionWindows.filter((w) => w.disruption_type === dtype);
+                            </>
+                          )}
+                        </SubCollapsible>
+                      </>
+                    )}
+                  </SectionCard>
+
+                  <SectionCard
+                    index={4}
+                    title="Advanced"
+                    subtitle="Cadence, disruptions, and risk shares"
+                    open={openSection === 'advanced'}
+                    onOpenChange={sectionOpenChange('advanced')}
+                  >
+                    {!plan?.enabled ? (
+                      <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
+                    ) : (
+                      <div className="space-y-3">
+                        <SubCollapsible
+                          title="Recurring cadence"
+                          open={advancedSub === 'cadence'}
+                          onOpenChange={(next) => setAdvancedSub(next ? 'cadence' : '')}
+                          badge={scheduleItems.length > 0 ? <Badge variant="secondary">{scheduleItems.length}</Badge> : null}
+                        >
+                          {!isAutomatedMode ? (
+                            <p className="text-sm text-muted-foreground">{AUTOMATION_OFF_HINT}</p>
+                          ) : (
+                            <>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                                  <Clock className="h-4 w-4" />
+                                  Built from each person&apos;s weekly, biweekly, or monthly frequency.
+                                </p>
+                                <Button size="sm" variant="secondary" onClick={() => void autoGenerateSchedule()}>
+                                  Regenerate
+                                </Button>
+                              </div>
+                              {scheduleItems.length === 0 ? (
+                                <p className="text-sm text-muted-foreground">
+                                  No rows yet. Add people with a recurring frequency, then regenerate.
+                                </p>
+                              ) : (
+                                <div className="space-y-2">
+                                  {scheduleItems.map((item) => {
+                                    const isDue = item.next_due_at ? new Date(item.next_due_at) <= now : false;
                                     return (
-                                      <Card key={dtype} className="border-border/70 bg-background">
-                                        <CardContent className="space-y-3 p-4">
-                                          <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="font-medium">{DISRUPTION_LABELS[dtype]}</div>
-                                            <Button type="button" size="sm" variant="outline" onClick={() => openDisruptionForm(dtype)}>
-                                              <Plus className="mr-1 h-4 w-4" />
-                                              Add window
-                                            </Button>
+                                      <div
+                                        key={item.id}
+                                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 p-3"
+                                      >
+                                        <div className="min-w-0 space-y-0.5">
+                                          <div className="flex items-center gap-2 text-sm font-medium">
+                                            {stakeholderName(item.stakeholder_id)}
+                                            {isDue ? <Badge variant="destructive">Due</Badge> : null}
                                           </div>
-                                          {windows.length === 0 ? (
-                                            <p className="text-xs text-muted-foreground">No windows scheduled.</p>
-                                          ) : (
-                                            <div className="space-y-2">
-                                              {windows.map((w) => (
-                                                <div key={w.id} className="rounded-md border border-border/60 p-3 space-y-2">
-                                                  <div className="text-sm">
-                                                    {new Date(w.window_start).toLocaleString()} - {new Date(w.window_end).toLocaleString()}
-                                                  </div>
-                                                  {w.notes ? <p className="text-xs text-muted-foreground">{w.notes}</p> : null}
-                                                  {w.linked_risk_id ? (
-                                                    <Badge variant="secondary" className="text-xs">
-                                                      Risk linked
-                                                    </Badge>
-                                                  ) : null}
-                                                  <div className="flex flex-wrap gap-2">
-                                                    <Button type="button" size="sm" variant="outline" onClick={() => draftForDisruption(w)}>
-                                                      Draft update
-                                                    </Button>
-                                                    {!w.linked_risk_id ? (
-                                                      <Button type="button" size="sm" variant="secondary" onClick={() => void createRiskForDisruption(w)}>
-                                                        Create risk
-                                                      </Button>
-                                                    ) : null}
-                                                    <Button type="button" size="sm" variant="outline" onClick={() => setLinkRiskWindowId(w.id)}>
-                                                      Link risk
-                                                    </Button>
-                                                    <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => void deleteDisruptionWindow(w.id)}>
-                                                      Remove
-                                                    </Button>
-                                                  </div>
-                                                  {linkRiskWindowId === w.id ? (
-                                                    <Select
-                                                      value={w.linked_risk_id ?? '_none'}
-                                                      onValueChange={(v) => void linkRiskToDisruption(w.id, v)}
-                                                    >
-                                                      <SelectTrigger>
-                                                        <SelectValue placeholder="Choose open risk" />
-                                                      </SelectTrigger>
-                                                      <SelectContent>
-                                                        <SelectItem value="_none">No linked risk</SelectItem>
-                                                        {openLinkableRisks.map((r) => (
-                                                          <SelectItem key={r.id} value={r.id}>
-                                                            {r.risk_title}
-                                                          </SelectItem>
-                                                        ))}
-                                                      </SelectContent>
-                                                    </Select>
-                                                  ) : null}
-                                                </div>
-                                              ))}
-                                            </div>
-                                          )}
-                                        </CardContent>
-                                      </Card>
+                                          <div className="text-xs text-muted-foreground">
+                                            {TEMPLATE_LABELS[item.template_key as TemplateKey] ?? item.template_key}
+                                            {' - '}
+                                            <span className="capitalize">{item.cadence}</span>
+                                          </div>
+                                          <div className="text-xs">
+                                            Next due: {item.next_due_at ? new Date(item.next_due_at).toLocaleString() : '-'}
+                                          </div>
+                                          <div className="text-xs text-muted-foreground">
+                                            Last sent: {item.last_sent_at ? new Date(item.last_sent_at).toLocaleString() : '-'}
+                                          </div>
+                                        </div>
+                                        <div className="flex gap-2">
+                                          <Button
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => startDraft({ kind: 'cadence', scheduleItemId: item.id })}
+                                          >
+                                            Draft
+                                          </Button>
+                                          <Button
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => {
+                                              void closeLoop({ kind: 'cadence', scheduleItemId: item.id }, new Date())
+                                                .then(() => loadAll(true));
+                                            }}
+                                          >
+                                            Mark shared
+                                          </Button>
+                                        </div>
+                                      </div>
                                     );
                                   })}
                                 </div>
+                              )}
+                            </>
+                          )}
+                        </SubCollapsible>
 
-                                <div className="space-y-3 pt-2">
-                                  <h4 className="text-sm font-semibold">Progress triggers</h4>
-                                  {!isAutomatedMode ? (
-                                    <p className="text-sm text-muted-foreground">{AUTOMATION_OFF_HINT}</p>
-                                  ) : (
-                                    <>
-                                      <p className="text-sm text-muted-foreground">
-                                        When something happens, open here and draft an update with one tap.
-                                      </p>
-                                      <div className="space-y-3">
-                                        {TRIGGER_TYPES.map((tt) => {
-                                          const row = triggers.find((t) => t.trigger_type === tt);
-                                          if (!row) return null;
-                                          return (
-                                            <Card key={tt} className="border-border/70 bg-background">
-                                              <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                                                <div className="min-w-0 flex-1">
-                                                  <div className="font-medium">{TRIGGER_LABELS[tt]}</div>
-                                                </div>
-                                                <div className="flex items-center gap-3">
-                                                  <Switch checked={row.enabled} onCheckedChange={(v) => void toggleTrigger(row, v)} aria-label={`Enable ${tt}`} />
-                                                  <Button variant="outline" size="sm" onClick={() => draftForTrigger(tt)}>
-                                                    Draft update
-                                                  </Button>
-                                                </div>
-                                              </CardContent>
-                                            </Card>
-                                          );
-                                        })}
-                                      </div>
-                                    </>
-                                  )}
-                                </div>
-                              </>
-                            )}
+                        <SubCollapsible
+                          title="Living disruptions"
+                          open={advancedSub === 'disruptions'}
+                          onOpenChange={(next) => setAdvancedSub(next ? 'disruptions' : '')}
+                          badge={disruptionWindows.length > 0 ? <Badge variant="secondary">{disruptionWindows.length}</Badge> : null}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-sm text-muted-foreground">
+                              Warnings go on your list {DISRUPTION_LEAD_DAYS} days before each window starts.
+                            </p>
+                            <Button size="sm" variant="outline" onClick={openScheduler}>
+                              <CalendarDays className="mr-1.5 h-4 w-4" />
+                              Open Schedule
+                            </Button>
                           </div>
-                        </CollapsibleContent>
-                      </CardContent>
-                    </Collapsible>
-                  </Card>
 
-                  <Card className="border-border/70 shadow-sm">
-                    <Collapsible
-                      open={openSection === 'sent'}
-                      onOpenChange={(next) => setOpenSection(next ? 'sent' : openSection === 'sent' ? 'overview' : openSection)}
-                    >
-                      <CardContent className="space-y-4 p-4">
-                        <CollapsibleTrigger asChild>
-                          <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                7
-                              </div>
-                              <div>
-                                <h3 className="text-sm font-semibold">Sent & copied</h3>
-                                <p className="text-xs text-muted-foreground">Review recent outbound history for this run.</p>
-                              </div>
-                            </div>
-                            {openSection === 'sent' ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-                          </button>
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>
-                          <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('sent')}>
-                            {!plan?.enabled ? (
-                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
-                            ) : log.length === 0 ? (
-                              <p className="text-sm text-muted-foreground">
-                                Sent emails and off-app copies you log from Compose appear here.
+                          {suggestedEvents.length > 0 ? (
+                            <div className="space-y-2 rounded-md border border-dashed p-3">
+                              <p className="text-xs font-medium text-muted-foreground">
+                                Work scheduled in the next 14 days
                               </p>
-                            ) : (
-                              <>
-                                <div className="space-y-3 md:hidden">
-                                  {log.map((row) => (
-                                    <Card key={row.id} className="border-border/70 bg-background">
-                                      <CardContent className="space-y-2 p-4">
-                                        <div className="flex items-start justify-between gap-2">
-                                          <div className="min-w-0 flex-1 font-medium">{row.subject}</div>
-                                          <Badge variant="outline">{row.channel === 'email' ? 'Email' : 'Copied'}</Badge>
-                                        </div>
-                                        <div className="text-xs text-muted-foreground">
-                                          {TEMPLATE_LABELS[row.template_key as TemplateKey] ?? row.template_key}
-                                        </div>
-                                        <div className="text-xs text-muted-foreground">{new Date(row.sent_at).toLocaleString()}</div>
-                                      </CardContent>
-                                    </Card>
+                              {suggestedEvents.map((ev) => (
+                                <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="min-w-0 text-sm">
+                                    {formatEventDate(ev.date)}: {ev.label}
+                                  </span>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => openDisruptionForm(DISRUPTION_TYPES[0], ev.id)}
+                                  >
+                                    <Plus className="mr-1 h-4 w-4" />
+                                    Add disruption
+                                  </Button>
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
+
+                          {DISRUPTION_TYPES.map((dtype) => {
+                            const windows = disruptionWindows.filter((w) => w.disruption_type === dtype);
+                            return (
+                              <Card key={dtype} className="border-border/70 bg-background">
+                                <CardContent className="space-y-3 p-4">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="font-medium">{DISRUPTION_LABELS[dtype]}</div>
+                                    <Button type="button" size="sm" variant="outline" onClick={() => openDisruptionForm(dtype)}>
+                                      <Plus className="mr-1 h-4 w-4" />
+                                      Add window
+                                    </Button>
+                                  </div>
+                                  {windows.length === 0 ? (
+                                    <p className="text-xs text-muted-foreground">No windows scheduled.</p>
+                                  ) : (
+                                    <div className="space-y-2">
+                                      {windows.map((w) => {
+                                        const linkedLabel = scheduleEventLabel(w.schedule_event_id);
+                                        return (
+                                          <div key={w.id} className="space-y-2 rounded-md border border-border/60 p-3">
+                                            <div className="text-sm">
+                                              {new Date(w.window_start).toLocaleString()} - {new Date(w.window_end).toLocaleString()}
+                                            </div>
+                                            {w.notes ? <p className="text-xs text-muted-foreground">{w.notes}</p> : null}
+                                            <div className="flex flex-wrap items-center gap-2">
+                                              {linkedLabel ? (
+                                                <Badge variant="outline" className="gap-1 text-xs">
+                                                  <CalendarDays className="h-3 w-3" />
+                                                  {linkedLabel}
+                                                </Badge>
+                                              ) : null}
+                                              {w.linked_risk_id ? (
+                                                <Badge variant="secondary" className="text-xs">
+                                                  Risk linked
+                                                </Badge>
+                                              ) : null}
+                                              {w.notified_at ? (
+                                                <Badge variant="secondary" className="text-xs">
+                                                  Notified {formatShortDate(new Date(w.notified_at))}
+                                                </Badge>
+                                              ) : null}
+                                            </div>
+                                            <div className="flex flex-wrap gap-2">
+                                              <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                onClick={() => startDraft({ kind: 'disruption_notice', disruptionWindowId: w.id })}
+                                              >
+                                                Draft update
+                                              </Button>
+                                              {!w.notified_at ? (
+                                                <Button
+                                                  type="button"
+                                                  size="sm"
+                                                  variant="outline"
+                                                  onClick={() => {
+                                                    void closeLoop(
+                                                      { kind: 'disruption_notice', disruptionWindowId: w.id },
+                                                      new Date(),
+                                                    ).then(() => loadAll(true));
+                                                  }}
+                                                >
+                                                  Mark shared
+                                                </Button>
+                                              ) : null}
+                                              {w.schedule_event_id ? (
+                                                <Button type="button" size="sm" variant="outline" onClick={openScheduler}>
+                                                  Open Schedule
+                                                </Button>
+                                              ) : null}
+                                              {!w.linked_risk_id ? (
+                                                <Button type="button" size="sm" variant="secondary" onClick={() => void createRiskForDisruption(w)}>
+                                                  Create risk
+                                                </Button>
+                                              ) : null}
+                                              <Button type="button" size="sm" variant="outline" onClick={() => setLinkRiskWindowId(w.id)}>
+                                                Link risk
+                                              </Button>
+                                              <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => void deleteDisruptionWindow(w.id)}>
+                                                Remove
+                                              </Button>
+                                            </div>
+                                            {linkRiskWindowId === w.id ? (
+                                              <Select
+                                                value={w.linked_risk_id ?? NO_SELECTION}
+                                                onValueChange={(v) => void linkRiskToDisruption(w.id, v)}
+                                              >
+                                                <SelectTrigger>
+                                                  <SelectValue placeholder="Choose open risk" />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                  <SelectItem value={NO_SELECTION}>No linked risk</SelectItem>
+                                                  {openRisks.map((r) => (
+                                                    <SelectItem key={r.id} value={r.id}>
+                                                      {r.risk_title}
+                                                    </SelectItem>
+                                                  ))}
+                                                </SelectContent>
+                                              </Select>
+                                            ) : null}
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </CardContent>
+                              </Card>
+                            );
+                          })}
+                        </SubCollapsible>
+
+                        <SubCollapsible
+                          title="Risks to communicate"
+                          open={advancedSub === 'risk_shares'}
+                          onOpenChange={(next) => setAdvancedSub(next ? 'risk_shares' : '')}
+                          badge={
+                            riskShares.filter((s) => !s.shared_at).length > 0 ? (
+                              <Badge variant="secondary">{riskShares.filter((s) => !s.shared_at).length}</Badge>
+                            ) : null
+                          }
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-sm text-muted-foreground">
+                              Only the risks you queue here are mentioned in outgoing drafts.
+                            </p>
+                            <Button size="sm" variant="outline" onClick={openRiskManagement}>
+                              <ShieldAlert className="mr-1.5 h-4 w-4" />
+                              Open Risk
+                            </Button>
+                          </div>
+
+                          {openRisks.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">No open risks on this project.</p>
+                          ) : stakeholders.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">Add people first to choose who hears about a risk.</p>
+                          ) : (
+                            <div className="space-y-3 rounded-md border border-border/60 p-3">
+                              <div className="grid gap-3 md:grid-cols-2">
+                                <div className="space-y-2">
+                                  <Label>Risk</Label>
+                                  <Select value={rsRiskId} onValueChange={setRsRiskId}>
+                                    <SelectTrigger>
+                                      <SelectValue placeholder="Choose open risk" />
+                                    </SelectTrigger>
+                                    <SelectContent className="max-h-72">
+                                      <SelectItem value={NO_SELECTION}>-</SelectItem>
+                                      {openRisks.map((r) => (
+                                        <SelectItem key={r.id} value={r.id}>
+                                          {r.risk_title}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                                <div className="space-y-2">
+                                  <Label>Share as</Label>
+                                  <Select
+                                    value={rsLevel}
+                                    onValueChange={(v) => setRsLevel(v as RiskShareRow['share_level'])}
+                                  >
+                                    <SelectTrigger>
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="heads_up">{SHARE_LEVEL_LABELS.heads_up}</SelectItem>
+                                      <SelectItem value="ask_guidance">{SHARE_LEVEL_LABELS.ask_guidance}</SelectItem>
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                              </div>
+                              <div className="space-y-2">
+                                <Label>Who</Label>
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                  {stakeholders.map((s) => (
+                                    <label key={s.id} className="flex items-center gap-2 text-sm">
+                                      <Checkbox
+                                        checked={effectiveRsStakeholderIds.includes(s.id)}
+                                        onCheckedChange={(chk) => {
+                                          setRsStakeholderIds(
+                                            chk === true
+                                              ? [...new Set([...effectiveRsStakeholderIds, s.id])]
+                                              : effectiveRsStakeholderIds.filter((x) => x !== s.id),
+                                          );
+                                        }}
+                                      />
+                                      {s.display_name}
+                                      <span className="text-xs text-muted-foreground">
+                                        {s.purpose === 'ask_guidance' ? 'advisor' : (ROLE_PRESETS.find((r) => r.value === s.role_label)?.label ?? s.role_label)}
+                                      </span>
+                                    </label>
                                   ))}
                                 </div>
-                                <div className="hidden overflow-x-auto md:block">
-                                  <Table>
-                                    <TableHeader>
-                                      <TableRow>
-                                        <TableHead>When</TableHead>
-                                        <TableHead>Channel</TableHead>
-                                        <TableHead>Subject</TableHead>
-                                        <TableHead>Template</TableHead>
-                                      </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                      {log.map((row) => (
-                                        <TableRow key={row.id}>
-                                          <TableCell className="whitespace-nowrap text-sm">{new Date(row.sent_at).toLocaleString()}</TableCell>
-                                          <TableCell className="text-sm">{row.channel === 'email' ? 'Email' : 'Copied (off-app)'}</TableCell>
-                                          <TableCell className="max-w-[200px] truncate text-sm">{row.subject}</TableCell>
-                                          <TableCell className="text-sm text-muted-foreground">
-                                            {TEMPLATE_LABELS[row.template_key as TemplateKey] ?? row.template_key}
-                                          </TableCell>
-                                        </TableRow>
-                                      ))}
-                                    </TableBody>
-                                  </Table>
+                              </div>
+                              <Button
+                                size="sm"
+                                onClick={() => void addRiskShares()}
+                                disabled={rsRiskId === NO_SELECTION || effectiveRsStakeholderIds.length === 0}
+                              >
+                                <Plus className="mr-1 h-4 w-4" />
+                                Add to this week
+                              </Button>
+                            </div>
+                          )}
+
+                          {riskSharesView.length > 0 ? (
+                            <div className="space-y-2">
+                              {riskSharesView.map((s) => (
+                                <div
+                                  key={s.id}
+                                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 p-3"
+                                >
+                                  <div className="min-w-0 space-y-0.5">
+                                    <div className="text-sm font-medium">{s.risk_title ?? 'Risk no longer on the register'}</div>
+                                    <div className="text-xs text-muted-foreground">
+                                      {stakeholderName(s.stakeholder_id)} - {SHARE_LEVEL_LABELS[s.share_level]}
+                                    </div>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {s.shared_at ? (
+                                      <Badge variant="secondary">Shared {formatShortDate(new Date(s.shared_at))}</Badge>
+                                    ) : (
+                                      <>
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() => startDraft({ kind: 'risk_share', riskShareId: s.id })}
+                                        >
+                                          Draft
+                                        </Button>
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          onClick={() => {
+                                            void closeLoop({ kind: 'risk_share', riskShareId: s.id }, new Date())
+                                              .then(() => loadAll(true));
+                                          }}
+                                        >
+                                          Mark shared
+                                        </Button>
+                                      </>
+                                    )}
+                                    <Button
+                                      size="icon"
+                                      variant="ghost"
+                                      className="h-8 w-8 text-destructive"
+                                      onClick={() => void deleteRiskShare(s.id)}
+                                      aria-label="Remove"
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                    </Button>
+                                  </div>
                                 </div>
-                              </>
-                            )}
-                          </div>
-                        </CollapsibleContent>
-                      </CardContent>
-                    </Collapsible>
-                  </Card>
+                              ))}
+                            </div>
+                          ) : null}
+                        </SubCollapsible>
+
+                        <SubCollapsible
+                          title="Progress triggers"
+                          open={advancedSub === 'progress_triggers'}
+                          onOpenChange={(next) => setAdvancedSub(next ? 'progress_triggers' : '')}
+                          badge={anyTriggerEnabled ? <Badge variant="secondary">On</Badge> : null}
+                        >
+                          {!isAutomatedMode ? (
+                            <p className="text-sm text-muted-foreground">{AUTOMATION_OFF_HINT}</p>
+                          ) : (
+                            <div className="space-y-3">
+                              {TRIGGER_TYPES.map((tt) => {
+                                const row = triggers.find((t) => t.trigger_type === tt);
+                                if (!row) return null;
+                                return (
+                                  <Card key={tt} className="border-border/70 bg-background">
+                                    <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                                      <div className="min-w-0 flex-1">
+                                        <div className="font-medium">{TRIGGER_LABELS[tt]}</div>
+                                      </div>
+                                      <div className="flex items-center gap-3">
+                                        <Switch checked={row.enabled} onCheckedChange={(v) => void toggleTrigger(row, v)} aria-label={`Enable ${tt}`} />
+                                        <Button variant="outline" size="sm" onClick={() => draftForTrigger(tt)}>
+                                          Draft update
+                                        </Button>
+                                      </div>
+                                    </CardContent>
+                                  </Card>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </SubCollapsible>
+                      </div>
+                    )}
+                  </SectionCard>
                 </div>
               </ScrollArea>
             )}
@@ -2018,7 +2518,7 @@ export function CommunicationPlanWindow({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="email">Email (from the app)</SelectItem>
-                    <SelectItem value="off_app">Off-app - I’ll copy into my own app</SelectItem>
+                    <SelectItem value="off_app">Off-app - I&apos;ll copy into my own app</SelectItem>
                     <SelectItem value="sms" disabled>
                       Text message - Coming soon
                     </SelectItem>
@@ -2061,7 +2561,7 @@ export function CommunicationPlanWindow({
           <DialogOverlay className="z-[60]" />
           <DialogPrimitive.Content
             className={cn(
-              'fixed left-[50%] top-[50%] z-[61] w-[min(96vw,440px)] translate-x-[-50%] translate-y-[-50%] rounded-lg border bg-background p-6 shadow-lg',
+              'fixed left-[50%] top-[50%] z-[61] max-h-[92dvh] w-[min(96vw,440px)] translate-x-[-50%] translate-y-[-50%] overflow-y-auto rounded-lg border bg-background p-6 shadow-lg',
             )}
           >
             <DialogHeader>
@@ -2070,6 +2570,45 @@ export function CommunicationPlanWindow({
               </DialogTitle>
             </DialogHeader>
             <div className="space-y-4 py-2">
+              <div className="space-y-2">
+                <Label>Type</Label>
+                <Select
+                  value={disruptionFormType ?? undefined}
+                  onValueChange={(v) => setDisruptionFormType(v as DisruptionType)}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DISRUPTION_TYPES.map((t) => (
+                      <SelectItem key={t} value={t}>
+                        {DISRUPTION_LABELS[t]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Label>Schedule event</Label>
+                  <Button type="button" size="sm" variant="ghost" className="h-7" onClick={openScheduler}>
+                    Open Schedule
+                  </Button>
+                </div>
+                <Select value={dwEventId} onValueChange={applyEventToDisruptionForm}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Pick a scheduled work day" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-72">
+                    <SelectItem value={NO_SELECTION}>Not tied to an event</SelectItem>
+                    {upcomingEvents.map((ev) => (
+                      <SelectItem key={ev.id} value={ev.id}>
+                        {formatEventDate(ev.date)}: {ev.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="space-y-2">
                 <Label htmlFor="dw-start">Starts</Label>
                 <Input

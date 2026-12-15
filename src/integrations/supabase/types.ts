@@ -450,7 +450,9 @@ export type Database = {
           id: string
           linked_risk_id: string | null
           notes: string | null
+          notified_at: string | null
           plan_id: string
+          schedule_event_id: string | null
           window_end: string
           window_start: string
         }
@@ -461,7 +463,9 @@ export type Database = {
           id?: string
           linked_risk_id?: string | null
           notes?: string | null
+          notified_at?: string | null
           plan_id: string
+          schedule_event_id?: string | null
           window_end: string
           window_start: string
         }
@@ -471,7 +475,9 @@ export type Database = {
           id?: string
           linked_risk_id?: string | null
           notes?: string | null
+          notified_at?: string | null
           plan_id?: string
+          schedule_event_id?: string | null
           window_end?: string
           window_start?: string
         }
@@ -488,6 +494,59 @@ export type Database = {
             columns: ["plan_id"]
             isOneToOne: false
             referencedRelation: "project_communication_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      communication_risk_shares: {
+        Row: {
+          created_at: string
+          id: string
+          plan_id: string
+          risk_id: string
+          share_level: string
+          shared_at: string | null
+          stakeholder_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          plan_id: string
+          risk_id: string
+          share_level?: string
+          shared_at?: string | null
+          stakeholder_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          plan_id?: string
+          risk_id?: string
+          share_level?: string
+          shared_at?: string | null
+          stakeholder_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "communication_risk_shares_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "project_communication_plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "communication_risk_shares_risk_id_fkey"
+            columns: ["risk_id"]
+            isOneToOne: false
+            referencedRelation: "project_run_risks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "communication_risk_shares_stakeholder_id_fkey"
+            columns: ["stakeholder_id"]
+            isOneToOne: false
+            referencedRelation: "communication_stakeholders"
             referencedColumns: ["id"]
           },
         ]

@@ -17,6 +17,24 @@ export const TEMPLATE_KEYS = [
 
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
+export type ScheduleBlockSummary = {
+  id: string;
+  date: string;
+  label: string;
+};
+
+export type AudienceContext = {
+  role_label?: string | null;
+  concerns?: string[];
+  purpose?: 'keep_informed' | 'ask_guidance' | string | null;
+};
+
+export type SelectedRiskSnippet = {
+  id: string;
+  risk_title: string;
+  impact?: string | null;
+};
+
 export interface DraftContext {
   projectDisplayName: string;
   progressPercent: number | null;
@@ -25,9 +43,13 @@ export interface DraftContext {
   startDateLabel: string | null;
   planEndDateLabel: string | null;
   scheduledEventCount: number;
+  upcomingWorkBlocks: ScheduleBlockSummary[];
   budgetVarianceSummary: string | null;
   openRiskCount: number;
   openRiskTitles: string[];
+  /** Only risks the user chose to communicate - never the full register dump for outbound. */
+  selectedRisks?: SelectedRiskSnippet[];
+  stuckSummary?: string | null;
 }
 
 function countStepsInPhases(phases: Phase[] | undefined): number {
@@ -51,9 +73,67 @@ function formatDate(d: Date | undefined | null): string | null {
   });
 }
 
+function formatEventDate(isoDate: string): string {
+  const d = new Date(`${isoDate}T12:00:00`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  return d.toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+export function upcomingScheduleBlocksFromRun(
+  run: ProjectRun,
+  limit = 5,
+): ScheduleBlockSummary[] {
+  const evs = run.schedule_events?.events;
+  if (!Array.isArray(evs)) return [];
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return evs
+    .filter((e) => {
+      const d = new Date(`${e.date}T12:00:00`);
+      return !Number.isNaN(d.getTime()) && d.getTime() >= today.getTime();
+    })
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, limit)
+    .map((e) => ({
+      id: e.id,
+      date: e.date,
+      label: (e.notes && e.notes.trim()) || 'Scheduled work',
+    }));
+}
+
+export function buildStuckSummary(ctx: DraftContext): string | null {
+  const bits: string[] = [];
+  if (
+    ctx.planEndDateLabel &&
+    ctx.progressPercent != null &&
+    ctx.progressPercent < 100
+  ) {
+    bits.push(
+      `Target finish is ${ctx.planEndDateLabel} and I'm at about ${ctx.progressPercent}% complete.`,
+    );
+  }
+  if (ctx.selectedRisks?.length) {
+    bits.push(
+      `Risk on my mind: ${ctx.selectedRisks.map((r) => r.risk_title).join('; ')}.`,
+    );
+  } else if (ctx.openRiskTitles.length > 0) {
+    bits.push(`Open risk I'm watching: ${ctx.openRiskTitles[0]}.`);
+  }
+  if (ctx.budgetVarianceSummary && ctx.budgetVarianceSummary.includes('variance')) {
+    bits.push(ctx.budgetVarianceSummary);
+  }
+  if (bits.length === 0) return null;
+  return bits.join(' ');
+}
+
 export function buildDraftContextFromRun(
   run: ProjectRun,
   openRisks: { risk_title: string }[],
+  options?: { selectedRisks?: SelectedRiskSnippet[] },
 ): DraftContext {
   const name =
     run.customProjectName?.trim() ||
@@ -85,10 +165,11 @@ export function buildDraftContextFromRun(
         : `Budget tracked: ${bd.lineItems.length} line items; variance vs budgeted: ${delta >= 0 ? '+' : ''}${delta.toFixed(2)} (budgeted ${budgeted.toFixed(2)}, line-item actuals total ${actual.toFixed(2)}).`;
   }
 
+  const upcomingWorkBlocks = upcomingScheduleBlocksFromRun(run);
   const evs = run.schedule_events?.events;
   const scheduledEventCount = Array.isArray(evs) ? evs.length : 0;
 
-  return {
+  const base: DraftContext = {
     projectDisplayName: name,
     progressPercent: progress,
     completedStepCount: completed,
@@ -96,17 +177,77 @@ export function buildDraftContextFromRun(
     startDateLabel: formatDate(run.startDate),
     planEndDateLabel: formatDate(run.planEndDate),
     scheduledEventCount,
+    upcomingWorkBlocks,
     budgetVarianceSummary,
     openRiskCount: openRisks.length,
     openRiskTitles: openRisks.map((r) => r.risk_title).filter(Boolean),
+    selectedRisks: options?.selectedRisks,
   };
+  return {
+    ...base,
+    stuckSummary: buildStuckSummary(base),
+  };
+}
+
+function workBlocksLine(ctx: DraftContext): string | null {
+  if (ctx.upcomingWorkBlocks.length === 0) {
+    return ctx.scheduledEventCount > 0
+      ? `Scheduled work blocks on the calendar: ${ctx.scheduledEventCount}.`
+      : null;
+  }
+  const lines = ctx.upcomingWorkBlocks
+    .map((b) => `• ${formatEventDate(b.date)}: ${b.label}`)
+    .join('\n');
+  return `Coming up on the schedule:\n${lines}`;
+}
+
+function audienceLead(audience?: AudienceContext | null): string {
+  if (!audience) return 'Hi -';
+  if (audience.purpose === 'ask_guidance') return 'Hi -';
+  const role = audience.role_label ?? '';
+  if (role === 'neighbor' || role === 'tenant') return 'Hi -';
+  return 'Hi -';
+}
+
+function audienceFocusBlock(audience?: AudienceContext | null, ctx?: DraftContext): string {
+  if (!audience?.concerns?.length) return '';
+  const concerns = audience.concerns;
+  const bits: string[] = [];
+  if (concerns.includes('noise_disruption') || concerns.includes('access')) {
+    bits.push('Focusing on noise, access, and how the work may affect the space.');
+  }
+  if (concerns.includes('budget') || concerns.includes('timeline')) {
+    bits.push('Focusing on timeline and budget.');
+  }
+  if (concerns.includes('decisions')) {
+    bits.push('Calling out decisions where your input helps.');
+  }
+  if (audience.purpose === 'ask_guidance' && ctx?.stuckSummary) {
+    bits.push(`Where I'm stuck: ${ctx.stuckSummary}`);
+  }
+  return bits.length ? `${bits.join(' ')}\n\n` : '';
+}
+
+function selectedRiskBlock(ctx: DraftContext): string {
+  if (ctx.selectedRisks?.length) {
+    return ctx.selectedRisks
+      .map((r) => {
+        const impact = r.impact?.trim();
+        return impact ? `• ${r.risk_title}: ${impact}` : `• ${r.risk_title}`;
+      })
+      .join('\n');
+  }
+  return '';
 }
 
 export function buildUpdateDraft(
   templateKey: TemplateKey,
   ctx: DraftContext,
+  audience?: AudienceContext | null,
 ): { subject: string; body: string } {
   const p = ctx.projectDisplayName;
+  const lead = audienceLead(audience);
+  const focus = audienceFocusBlock(audience, ctx);
   const progressLine =
     ctx.progressPercent != null && ctx.totalStepCount > 0
       ? `Progress: about ${ctx.progressPercent}% (${ctx.completedStepCount} of ${ctx.totalStepCount} steps completed).`
@@ -114,12 +255,11 @@ export function buildUpdateDraft(
         ? `Progress: ${ctx.completedStepCount} of ${ctx.totalStepCount} steps completed.`
         : 'Progress: step counts are not available for this project yet.';
 
+  const workBlocks = workBlocksLine(ctx);
   const scheduleLine = [
     ctx.startDateLabel ? `Start: ${ctx.startDateLabel}` : null,
     ctx.planEndDateLabel ? `Target finish: ${ctx.planEndDateLabel}` : null,
-    ctx.scheduledEventCount > 0
-      ? `Scheduled work blocks on the calendar: ${ctx.scheduledEventCount}.`
-      : null,
+    workBlocks,
   ]
     .filter(Boolean)
     .join('\n');
@@ -128,35 +268,40 @@ export function buildUpdateDraft(
     ? ctx.budgetVarianceSummary
     : 'No budget line items are recorded in Project Partner for this run yet.';
 
-  const riskBlock =
-    ctx.openRiskCount > 0
-      ? `Open or monitored risks (${ctx.openRiskCount}): ${ctx.openRiskTitles.slice(0, 8).join('; ')}${ctx.openRiskTitles.length > 8 ? ' …' : ''}`
-      : 'No open risks are listed in the risk register for this project right now.';
+  const selectedRisks = selectedRiskBlock(ctx);
+  const riskBlock = selectedRisks
+    ? `Risk to flag:\n${selectedRisks}`
+    : audience?.purpose === 'ask_guidance' && ctx.openRiskTitles[0]
+      ? `Risk I'm watching: ${ctx.openRiskTitles[0]}.`
+      : '';
+
+  const neighborLean =
+    audience?.role_label === 'neighbor' ||
+    audience?.role_label === 'tenant' ||
+    audience?.concerns?.includes('noise_disruption');
 
   switch (templateKey) {
     case 'weekly_summary':
       return {
         subject: `${p} - weekly update`,
-        body: `Hi - quick update on "${p}".
+        body: `${lead} quick update on "${p}".
 
-${progressLine}
+${focus}${progressLine}
 
 ${scheduleLine || 'Schedule: dates not set in the app yet.'}
 
-Budget snapshot:
-${budgetBlock}
-
-Risks:
-${riskBlock}
-
-Let me know if you want more detail on any area.`,
+${
+  neighborLean
+    ? ''
+    : `Budget snapshot:\n${budgetBlock}\n\n`
+}${riskBlock ? `${riskBlock}\n\n` : ''}Let me know if you want more detail on any area.`,
       };
     case 'budget_change':
       return {
         subject: `${p} - budget update`,
-        body: `Hi - sharing a budget update for "${p}".
+        body: `${lead} sharing a budget update for "${p}".
 
-${budgetBlock}
+${focus}${budgetBlock}
 
 ${progressLine}
 
@@ -165,20 +310,20 @@ Reply if you want the full breakdown or receipts.`,
     case 'schedule_shift':
       return {
         subject: `${p} - schedule change`,
-        body: `Hi - there’s a change to the timeline for "${p}".
+        body: `${lead} there's a change to the timeline for "${p}".
 
-${scheduleLine || 'Please see the project calendar in the app for the latest dates.'}
+${focus}${scheduleLine || 'Please see the project calendar in the app for the latest dates.'}
 
 ${progressLine}
 
-I’ll keep you posted if anything else moves.`,
+I'll keep you posted if anything else moves.`,
       };
     case 'decision_needed':
       return {
         subject: `${p} - need your input`,
-        body: `Hi - I need a decision on "${p}".
+        body: `${lead} I need a decision on "${p}".
 
-[Describe the choice and options here]
+${focus}[Describe the choice and options here]
 
 Context:
 ${progressLine}
@@ -188,54 +333,54 @@ ${budgetBlock}`,
     case 'milestone':
       return {
         subject: `${p} - milestone reached`,
-        body: `Hi - we hit a milestone on "${p}".
+        body: `${lead} we hit a milestone on "${p}".
 
-${progressLine}
+${focus}${progressLine}
 
 ${scheduleLine || ''}
 
-Thanks for bearing with the disruption - next up: [describe what’s next].`,
+Thanks for bearing with the disruption - next up: [describe what's next].`,
       };
     case 'heads_up':
       return {
         subject: `${p} - quick heads-up`,
-        body: `Hi - heads-up about work on "${p}":
+        body: `${lead} heads-up about work on "${p}":
 
-• [Noise / access / water shutoff / parking / etc. - add specifics]
+${focus}• [Noise / access / water shutoff / parking / etc. - add specifics]
 
 When: [date/time window]
-${scheduleLine ? `\n${scheduleLine}` : ''}
+${workBlocks ? `\n${workBlocks}` : scheduleLine ? `\n${scheduleLine}` : ''}
 
 Thanks for your patience.`,
       };
     case 'task_slip':
       return {
         subject: `${p} - timeline slipping`,
-        body: `Hi - some work on "${p}" is running behind what we planned.
+        body: `${lead} some work on "${p}" is running behind what we planned.
 
-${progressLine}
+${focus}${progressLine}
 
-${scheduleLine || 'I’ll revise dates in the schedule and follow up with a new target.'}
+${scheduleLine || "I'll revise dates in the schedule and follow up with a new target."}
 
-I’ll share a revised plan shortly.`,
+${ctx.stuckSummary ? `Where I'm stuck: ${ctx.stuckSummary}\n\n` : ''}I'll share a revised plan shortly.`,
       };
     case 'risk_active':
       return {
         subject: `${p} - risk to flag`,
-        body: `Hi - I want you aware of a risk on "${p}".
+        body: `${lead} I want you aware of a risk on "${p}".
 
-${riskBlock}
+${focus}${riskBlock || '• [Name the specific risk]\n'}
 
 ${progressLine}
 
-Here’s what I’m doing about it: [add mitigation steps]`,
+Here's what I'm doing about it: [add mitigation steps]`,
       };
     case 'budget_overage':
       return {
         subject: `${p} - spending over budget`,
-        body: `Hi - actual costs on "${p}" are above what we budgeted.
+        body: `${lead} actual costs on "${p}" are above what we budgeted.
 
-${budgetBlock}
+${focus}${budgetBlock}
 
 ${progressLine}
 
@@ -244,15 +389,15 @@ Let's talk about how we want to handle the gap.`,
     case 'ask_guidance':
       return {
         subject: `${p} - could use your advice`,
-        body: `Hi - I'm looking for guidance on "${p}".
+        body: `${lead} I'm looking for guidance on "${p}".
 
 ${progressLine}
 
 ${scheduleLine || 'Schedule: dates not set in the app yet.'}
 
-Where I'm stuck: [describe the delay, decision, or problem]
+Where I'm stuck: ${ctx.stuckSummary || '[describe the delay, decision, or problem]'}
 
-What would help: [specific question or kind of advice]
+${riskBlock ? `${riskBlock}\n\n` : ''}What would help: [specific question or kind of advice]
 
 Thanks for taking a look.`,
       };
@@ -260,7 +405,7 @@ Thanks for taking a look.`,
     default:
       return {
         subject: `${p} - update`,
-        body: `[Write your update here]\n\n${progressLine}`,
+        body: `${focus}[Write your update here]\n\n${progressLine}`,
       };
   }
 }
@@ -297,6 +442,7 @@ export function buildDisruptionDraft(
   disruptionType: DisruptionType,
   ctx: DraftContext,
   window: { window_start: string; window_end: string; notes?: string | null },
+  audience?: AudienceContext | null,
 ): { subject: string; body: string } {
   const p = ctx.projectDisplayName;
   const start = new Date(window.window_start);
@@ -312,14 +458,17 @@ export function buildDisruptionDraft(
       : disruptionType === 'loss_of_water'
         ? 'Water service will be interrupted'
         : 'Kitchen/bath or other facilities will be unavailable');
+  const focus = audienceFocusBlock(audience, ctx);
+  const workBlocks = workBlocksLine(ctx);
 
   return {
     subject: `${p} - heads-up: ${DISRUPTION_LABELS[disruptionType].toLowerCase()}`,
     body: `Hi - heads-up about work on "${p}":
 
-• ${detail}
+${focus}• ${detail}
 
 When: ${whenLabel}
+${workBlocks ? `\n${workBlocks}` : ''}
 
 Thanks for your patience.`,
   };
