@@ -17,16 +17,59 @@ export function getProjectCatalogPublishStatus(project: Project): string {
   return typeof ps === 'string' ? ps.trim().toLowerCase() : '';
 }
 
+/**
+ * Normalize project.category for display and filters.
+ * Handles string[], JSON array strings, Postgres `{a,b}` literals, and
+ * double-encoded values like `['["Bathroom","Tile"]']`.
+ */
+export function parseProjectCategoryField(category: unknown): string[] {
+  const collect = (value: unknown): string[] => {
+    if (value == null || value === '') return [];
+
+    if (Array.isArray(value)) {
+      return value.flatMap(collect);
+    }
+
+    if (typeof value !== 'string') {
+      const asString = String(value).trim();
+      return asString ? [asString] : [];
+    }
+
+    const trimmed = value.trim();
+    if (!trimmed) return [];
+
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      try {
+        return collect(JSON.parse(trimmed));
+      } catch {
+        // fall through to cleanup
+      }
+    }
+
+    // Postgres text[] literal: {Bathroom,Flooring,"Kitchen"}
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      const inner = trimmed.slice(1, -1).trim();
+      if (!inner) return [];
+      try {
+        return collect(JSON.parse(`[${inner}]`));
+      } catch {
+        return inner
+          .split(',')
+          .map((part) => part.trim().replace(/^["']|["']$/g, ''))
+          .filter(Boolean);
+      }
+    }
+
+    const cleaned = trimmed.replace(/^["']|["']$/g, '').trim();
+    return cleaned ? [cleaned] : [];
+  };
+
+  return Array.from(new Set(collect(category)));
+}
+
 /** Normalize project.category (array or string) for catalog checks. */
 export function getProjectCategories(project: Project | { category?: unknown }): string[] {
-  const category = (project as { category?: unknown }).category;
-  if (Array.isArray(category)) {
-    return category.filter((c): c is string => typeof c === 'string' && !!c.trim());
-  }
-  if (typeof category === 'string' && category.trim()) {
-    return [category.trim()];
-  }
-  return [];
+  return parseProjectCategoryField((project as { category?: unknown }).category);
 }
 
 export function projectHasTileCategory(project: Project | { category?: unknown }): boolean {

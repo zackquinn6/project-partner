@@ -29,6 +29,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { ProjectRun } from '@/interfaces/ProjectRun';
 import { ProjectPartnerLogo } from '@/components/ProjectPartnerLogo';
 import { isRiskFocusRun } from '@/utils/projectRunRiskFocus';
+import { parseProjectCategoryField } from '@/utils/catalogProjectFilters';
 interface NavigationProps {
   currentView: 'home' | 'admin' | 'user' | 'editWorkflow';
   onViewChange: (view: 'home' | 'admin' | 'user' | 'editWorkflow') => void;
@@ -277,7 +278,7 @@ export default function Navigation({
         : (freshRun.completed_steps || []),
       progress: freshRun.progress,
       phases: parsedPhases,
-      category: Array.isArray(freshRun.category) ? freshRun.category : (freshRun.category ? [freshRun.category] : []),
+      category: parseProjectCategoryField(freshRun.category),
       effortLevel: freshRun.effort_level as 'Low' | 'Medium' | 'High',
       skillLevel: freshRun.skill_level as 'Beginner' | 'Intermediate' | 'Advanced',
       estimatedTime: freshRun.estimated_time,

@@ -1,6 +1,7 @@
 import React, { createContext, useContext, ReactNode, useEffect } from 'react';
 import { Project } from '@/interfaces/Project';
 import { ProjectRun } from '@/interfaces/ProjectRun';
+import { parseProjectCategoryField } from '@/utils/catalogProjectFilters';
 import { projectRunFromSupabaseRow } from '@/utils/projectRunFromSupabaseRow';
 import { parseProjectChallengeItems } from '@/utils/projectChallengeItems';
 import { useDataFetch } from '@/hooks/useDataFetch';
@@ -41,52 +42,37 @@ interface ProjectDataProviderProps {
   children: ReactNode;
 }
 
-// Known project categories for splitting malformed category strings
+// Known project categories for splitting malformed category strings like "TileFlooring"
 const KNOWN_CATEGORIES = ['Appliances', 'Bathroom', 'Ceilings', 'Decks & Patios', 'Doors & Windows', 'Electrical', 'Exterior Carpentry', 'Flooring', 'General Repairs & Maintenance', 'HVAC & Ventilation', 'Insulation & Weatherproofing', 'Interior Carpentry', 'Kitchen', 'Landscaping & Outdoor Projects', 'Lighting & Electrical', 'Masonry & Concrete', 'Painting & Finishing', 'Plumbing', 'Roofing', 'Safety & Security', 'Smart Home & Technology', 'Storage & Organization', 'Tile', 'Walls & Drywall'];
 
-// Helper to split malformed category strings like "TileFlooring" into ["Tile", "Flooring"]
+// Normalize category field, then split glued names like "TileFlooring" into known labels
 const normalizeCategories = (category: any): string[] => {
-  if (Array.isArray(category)) {
-    return category.filter(Boolean);
-  }
-  
-  if (!category || typeof category !== 'string') {
-    return [];
-  }
-  
-  const trimmed = category.trim();
-  if (!trimmed) {
-    return [];
-  }
-  
-  // Check if it's already a valid single category
-  if (KNOWN_CATEGORIES.includes(trimmed)) {
-    return [trimmed];
-  }
-  
-  // Try to split by finding known category names within the string
-  const found: string[] = [];
-  let remaining = trimmed;
-  
-  // Sort by length (longest first) to match "Decks & Patios" before "Decks"
+  const parsed = parseProjectCategoryField(category);
+  if (parsed.length === 0) return [];
+
   const sortedCategories = [...KNOWN_CATEGORIES].sort((a, b) => b.length - a.length);
-  
-  // Keep trying to find categories until no more matches
-  let changed = true;
-  while (changed && remaining.length > 0) {
-    changed = false;
-    for (const knownCat of sortedCategories) {
-      if (remaining.includes(knownCat)) {
-        found.push(knownCat);
-        remaining = remaining.replace(knownCat, '');
-        changed = true;
-        break; // Restart from longest after each match
+
+  const expanded = parsed.flatMap((entry) => {
+    if (KNOWN_CATEGORIES.includes(entry)) return [entry];
+
+    const found: string[] = [];
+    let remaining = entry;
+    let changed = true;
+    while (changed && remaining.length > 0) {
+      changed = false;
+      for (const knownCat of sortedCategories) {
+        if (remaining.includes(knownCat)) {
+          found.push(knownCat);
+          remaining = remaining.replace(knownCat, '');
+          changed = true;
+          break;
+        }
       }
     }
-  }
-  
-  // If we found categories, return them; otherwise return the original as-is
-  return found.length > 0 ? found : [trimmed];
+    return found.length > 0 ? found : [entry];
+  });
+
+  return Array.from(new Set(expanded));
 };
 
 export const ProjectDataProvider: React.FC<ProjectDataProviderProps> = ({ children }) => {

@@ -1,5 +1,6 @@
 import type { Project } from '@/interfaces/Project';
 import type { ProjectRun } from '@/interfaces/ProjectRun';
+import { parseProjectCategoryField } from '@/utils/catalogProjectFilters';
 import { parseProjectChallengeItems } from '@/utils/projectChallengeItems';
 import { parseQualityControlSettingsColumn } from '@/utils/qualityControlSettings';
 import { parseQualityGoalColumn } from '@/utils/qualityGoal';
@@ -83,11 +84,10 @@ export function projectRunFromSupabaseRow(freshRun: Record<string, unknown>): Pr
     completedSteps,
     progress: freshRun.progress as number,
     phases,
-    category: Array.isArray(freshRun.category)
-      ? (freshRun.category as string[])
-      : freshRun.category
-        ? [String(freshRun.category)]
-        : undefined,
+    category: (() => {
+      const categories = parseProjectCategoryField(freshRun.category);
+      return categories.length > 0 ? categories : undefined;
+    })(),
     effortLevel: freshRun.effort_level as Project['effortLevel'],
     skillLevel: freshRun.skill_level as Project['skillLevel'],
     estimatedTime: typeof freshRun.estimated_time === 'string' ? freshRun.estimated_time : undefined,

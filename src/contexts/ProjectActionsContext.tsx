@@ -29,6 +29,7 @@ import { getDefaultHomeIdForUser } from '@/utils/ensureDefaultHome';
 import { applyProjectRiskLogicToRun } from '@/utils/applyProjectRiskLogic';
 import { copyQualityLevelsToProjectRun } from '@/utils/projectQualityLevels';
 import { copyAssumptionsToProjectRun } from '@/utils/projectAssumptions';
+import { parseProjectCategoryField } from '@/utils/catalogProjectFilters';
 import { parseProjectChallengeItems } from '@/utils/projectChallengeItems';
 
 function parseCompletedStepsColumn(value: unknown): string[] {
@@ -1748,7 +1749,10 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
           currentStepId: freshRun.current_step_id,
           completedSteps: typeof freshRun.completed_steps === 'string' ? JSON.parse(freshRun.completed_steps) : freshRun.completed_steps || [],
           progress: freshRun.progress || 0,
-          category: Array.isArray(freshRun.category) ? freshRun.category : freshRun.category ? [freshRun.category] : undefined,
+          category: (() => {
+            const categories = parseProjectCategoryField(freshRun.category);
+            return categories.length > 0 ? categories : undefined;
+          })(),
           estimatedTime: freshRun.estimated_time,
           effortLevel: freshRun.effort_level as 'Low' | 'Medium' | 'High',
           skillLevel: freshRun.skill_level as 'Beginner' | 'Intermediate' | 'Advanced',

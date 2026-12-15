@@ -35,6 +35,7 @@ import { useGlobalPublicSettings } from '@/hooks/useGlobalPublicSettings';
 import { RiskManagementWindow } from '@/components/RiskManagementWindow';
 import { ProjectVisualizerDialog } from '@/components/ProjectVisualizerDialog';
 import { reportUserFacingError } from '@/utils/errorReporting';
+import { parseProjectCategoryField } from '@/utils/catalogProjectFilters';
 import {
   Dialog,
   DialogContent,
@@ -711,40 +712,6 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
     return null;
   };
 
-  // Helper function to parse categories (handles JSON strings and removes {} and "")
-  const parseCategories = (categories: any): string[] => {
-    if (!categories) return [];
-
-    // If it's already an array, return unique values
-    if (Array.isArray(categories)) {
-      return Array.from(new Set(categories.filter(Boolean)));
-    }
-
-    // If it's a string, try to parse as JSON first
-    if (typeof categories === 'string') {
-      // Try to parse as JSON
-      try {
-        const parsed = JSON.parse(categories);
-        if (Array.isArray(parsed)) {
-          return Array.from(new Set(parsed.filter(Boolean)));
-        }
-        // If parsed but not array, return as single item
-        return [String(parsed)].filter(Boolean);
-      } catch {
-        // Not JSON, treat as comma-separated string
-        const split = categories.split(',').map((c: string) => c.trim()).filter(Boolean);
-        // Remove any JSON-like artifacts (quotes, braces)
-        const cleaned = split.map(cat => cat.replace(/["']/g, '').replace(/^\{|\}$/g, '').trim()).filter(Boolean);
-        return Array.from(new Set(cleaned));
-      }
-    }
-
-    // For any other type, convert to string and clean
-    const str = String(categories);
-    const cleaned = str.replace(/["']/g, '').replace(/^\{|\}$/g, '').trim();
-    return cleaned ? [cleaned] : [];
-  };
-
   // CRITICAL FIX: Delete project instead of just marking cancelled
   // This ensures cancelled projects don't appear in stats or get reopened
   const handleCancelProject = async () => {
@@ -792,7 +759,9 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
   }
   const skillComparison = getSkillLevelComparison();
   const effortComparison = getEffortLevelComparison();
-  const categories = parseCategories(currentProjectRun?.category || templateProject?.category);
+  const categories = parseProjectCategoryField(
+    currentProjectRun?.category || templateProject?.category
+  );
   
   // Format scaling unit, using item_type if scaling unit is "per item"
   // Priority: templateProject > fetchedProjectInfo > currentProjectRun
