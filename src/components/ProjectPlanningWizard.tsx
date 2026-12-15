@@ -594,6 +594,26 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     return hasAmount ? sum : null;
   }, [currentProjectRun?.budget_data]);
 
+  const shoppingSummaryForConfirm = useMemo(() => {
+    const shopping = currentProjectRun?.shopping_checklist_data;
+    const materialRisk = shopping?.materialRiskLevel;
+    const qualityTier = shopping?.qualityTierPreference;
+    const ordered = shopping?.orderedItems;
+    return {
+      materialRiskLevel:
+        materialRisk === 'basics-only' ||
+        materialRisk === 'balanced' ||
+        materialRisk === 'contingency-on-everything'
+          ? materialRisk
+          : null,
+      qualityTier:
+        qualityTier === 'economy' || qualityTier === 'mid' || qualityTier === 'premium'
+          ? qualityTier
+          : null,
+      orderedItemCount: Array.isArray(ordered) ? ordered.length : null,
+    };
+  }, [currentProjectRun?.shopping_checklist_data]);
+
   const effectiveSelectedTools = localSelectedTools ?? selectedToolsFromContext;
 
   const planningToolsForWizard = useMemo(() => {
@@ -678,6 +698,10 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
           initialTimeline={currentProjectRun?.initial_timeline}
           scheduledTimelineEnd={scheduledTimelineEnd}
           calculatedBudgetTotal={calculatedBudgetTotal}
+          initialQualityGoal={currentProjectRun?.initial_quality_goal}
+          shoppingMaterialRiskLevel={shoppingSummaryForConfirm.materialRiskLevel}
+          shoppingQualityTier={shoppingSummaryForConfirm.qualityTier}
+          shoppingOrderedItemCount={shoppingSummaryForConfirm.orderedItemCount}
           onOpenTool={(toolId) => openPlanningTool(toolId)}
         />
       );
