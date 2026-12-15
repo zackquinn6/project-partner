@@ -75,6 +75,9 @@ import { SuccessGuaranteePanel } from '@/components/SuccessGuaranteePanel';
 import type { SuccessGuaranteeState } from '@/hooks/useSuccessGuarantee';
 import { meetsGuaranteeQcSettings } from '@/utils/successGuarantee';
 
+/** Hide until Success Guarantee is fully implemented for Quality Control. */
+const SHOW_SUCCESS_GUARANTEE_UI = false;
+
 type StepInstance = WorkflowStep & {
   phaseName?: string;
   operationName?: string;
@@ -722,21 +725,23 @@ export function QualityCheckWindow({
                 </AccordionContent>
               </AccordionItem>
 
-              <AccordionItem value="qc-guarantee" className="mb-3 rounded-lg border px-3">
-                <AccordionTrigger className="text-sm font-semibold py-3 hover:no-underline">
-                  Success guarantee
-                </AccordionTrigger>
-                <AccordionContent className="pb-4 pt-0">
-                  {projectRun ? (
-                    <SuccessGuaranteePanel
-                      projectRun={projectRun}
-                      updateProjectRun={updateProjectRun}
-                      guarantee={guarantee}
-                      onStartRecovery={onStartRecovery}
-                    />
-                  ) : null}
-                </AccordionContent>
-              </AccordionItem>
+              {SHOW_SUCCESS_GUARANTEE_UI ? (
+                <AccordionItem value="qc-guarantee" className="mb-3 rounded-lg border px-3">
+                  <AccordionTrigger className="text-sm font-semibold py-3 hover:no-underline">
+                    Success guarantee
+                  </AccordionTrigger>
+                  <AccordionContent className="pb-4 pt-0">
+                    {projectRun ? (
+                      <SuccessGuaranteePanel
+                        projectRun={projectRun}
+                        updateProjectRun={updateProjectRun}
+                        guarantee={guarantee}
+                        onStartRecovery={onStartRecovery}
+                      />
+                    ) : null}
+                  </AccordionContent>
+                </AccordionItem>
+              ) : null}
 
               <AccordionItem value="qc-table" className="rounded-lg border px-3">
                 <AccordionTrigger className="text-sm font-semibold py-3 hover:no-underline">
