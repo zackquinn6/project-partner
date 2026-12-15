@@ -9,7 +9,9 @@ import { ensureDefaultHomeForUser } from '@/utils/ensureDefaultHome';
 import {
   TOOLIO_OAUTH_CHANNEL,
   TOOLIO_OAUTH_MESSAGE,
+  TOOLIO_OAUTH_RESULT_KEY,
   TOOLIO_OAUTH_WINDOW_NAME,
+  consumeToolioOAuthStoredResult,
   type ToolioOauthMessage,
 } from '@/utils/toolioOAuthPopup';
 
@@ -374,8 +376,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return await new Promise<{ error: { message: string } | null }>((resolve) => {
       let settled = false;
-      let closedGraceTimer: ReturnType<typeof setTimeout> | undefined;
-      let closedPoll = 0;
+      let absoluteTimer: ReturnType<typeof setTimeout> | undefined;
+      let resultPoll = 0;
       let stopAuthListen: (() => void) | undefined;
       let channel: BroadcastChannel | undefined;
 
@@ -397,12 +399,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         handlePopupPayload(event.data as ToolioOauthMessage | null);
       };
 
+      // storage events fire in *other* same-origin windows when the popup writes the result.
+      const onStorage = (event: StorageEvent) => {
+        if (event.key !== TOOLIO_OAUTH_RESULT_KEY || event.newValue == null) return;
+        handlePopupPayload(consumeToolioOAuthStoredResult());
+      };
+
       const settle = (result: { error: { message: string } | null }) => {
         if (settled) return;
         settled = true;
-        window.clearInterval(closedPoll);
-        if (closedGraceTimer !== undefined) window.clearTimeout(closedGraceTimer);
+        window.clearInterval(resultPoll);
+        if (absoluteTimer !== undefined) window.clearTimeout(absoluteTimer);
         window.removeEventListener('message', onWindowMessage);
+        window.removeEventListener('storage', onStorage);
         try {
           channel?.close();
         } catch {
@@ -412,7 +421,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         resolve(result);
       };
 
-      // BroadcastChannel survives COOP nulling window.opener after Toolio/Google hops.
+      // BroadcastChannel + localStorage survive COOP: provider pages make popup.closed===true
+      // while the window is still open, so we must not treat closed as cancellation.
       try {
         channel = new BroadcastChannel(TOOLIO_OAUTH_CHANNEL);
         channel.onmessage = (event: MessageEvent) => {
@@ -433,23 +443,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       stopAuthListen = () => authSub.unsubscribe();
 
-      // After close: wait for BroadcastChannel / auth sync before calling it cancelled.
-      // Do not treat an existing session alone as success - Link accounts already has one.
-      const POST_CLOSE_GRACE_MS = 2500;
-      closedPoll = window.setInterval(() => {
-        if (!popup.closed) return;
-        window.clearInterval(closedPoll);
-        closedGraceTimer = setTimeout(() => {
-          if (sessionStorage.getItem(TOOLIO_SIGN_IN_PENDING_KEY)) {
-            sessionStorage.removeItem(TOOLIO_SIGN_IN_PENDING_KEY);
-            settle({ error: { message: 'Toolio sign-in was cancelled.' } });
-            return;
-          }
-          settle({ error: null });
-        }, POST_CLOSE_GRACE_MS);
+      // Poll stored result in case the storage event was missed (same-tab edge cases).
+      resultPoll = window.setInterval(() => {
+        handlePopupPayload(consumeToolioOAuthStoredResult());
       }, 400);
 
+      // Absolute bound only. Never cancel on popup.closed - COOP reports closed during Toolio/Google.
+      const ABSOLUTE_TIMEOUT_MS = 5 * 60 * 1000;
+      absoluteTimer = setTimeout(() => {
+        if (sessionStorage.getItem(TOOLIO_SIGN_IN_PENDING_KEY)) {
+          sessionStorage.removeItem(TOOLIO_SIGN_IN_PENDING_KEY);
+          settle({ error: { message: 'Toolio sign-in timed out. Try again.' } });
+          return;
+        }
+        settle({ error: null });
+      }, ABSOLUTE_TIMEOUT_MS);
+
       window.addEventListener('message', onWindowMessage);
+      window.addEventListener('storage', onStorage);
+      handlePopupPayload(consumeToolioOAuthStoredResult());
     });
   };
 

@@ -39,11 +39,13 @@ export function ToolioPopupCallback() {
       if (finished.current) return;
       finished.current = true;
       notifyToolioOAuthOpener(message);
-      tryClosePopup();
-      // If the browser refused close, stay on this page - do not load the main app.
+      // Brief delay so storage / BroadcastChannel can reach the opener before this context tears down.
       window.setTimeout(() => {
-        if (!window.closed) setNeedsManualClose(true);
-      }, 250);
+        tryClosePopup();
+        window.setTimeout(() => {
+          if (!window.closed) setNeedsManualClose(true);
+        }, 250);
+      }, 75);
     };
 
     const returned = new URLSearchParams(`${window.location.search.slice(1)}&${window.location.hash.slice(1)}`);

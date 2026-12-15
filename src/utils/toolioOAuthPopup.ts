@@ -7,12 +7,20 @@ export const TOOLIO_OAUTH_WINDOW_NAME = 'toolio-oauth';
  */
 export const TOOLIO_OAUTH_CHANNEL = 'pp_toolio_oauth_channel';
 
+/**
+ * localStorage key for the same handshake. `storage` events fire in other same-origin
+ * windows when this changes, which still works after COOP severs `window.opener`.
+ */
+export const TOOLIO_OAUTH_RESULT_KEY = 'pp_toolio_oauth_result';
+
 /** postMessage / BroadcastChannel payload type from the Toolio OAuth popup. */
 export const TOOLIO_OAUTH_MESSAGE = 'pp_toolio_oauth' as const;
 
 export type ToolioOauthMessage =
   | { type: typeof TOOLIO_OAUTH_MESSAGE; status: 'done' }
   | { type: typeof TOOLIO_OAUTH_MESSAGE; status: 'error'; error: string };
+
+type ToolioOauthStoredResult = ToolioOauthMessage & { t: number };
 
 /** True when this browsing context is the Toolio sign-in popup (not the opener). */
 export function isToolioOAuthPopupWindow(): boolean {
@@ -25,14 +33,48 @@ export function isToolioOAuthPopupWindow(): boolean {
   }
 }
 
-/** Notify the opener that Toolio OAuth finished (BroadcastChannel first, then window.opener). */
+function parseStoredResult(raw: string | null): ToolioOauthMessage | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as ToolioOauthStoredResult;
+    if (!parsed || parsed.type !== TOOLIO_OAUTH_MESSAGE) return null;
+    if (parsed.status === 'error') {
+      return { type: TOOLIO_OAUTH_MESSAGE, status: 'error', error: parsed.error };
+    }
+    if (parsed.status === 'done') {
+      return { type: TOOLIO_OAUTH_MESSAGE, status: 'done' };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** Read and clear a Toolio OAuth result written by the popup (same-origin storage handshake). */
+export function consumeToolioOAuthStoredResult(): ToolioOauthMessage | null {
+  try {
+    const message = parseStoredResult(localStorage.getItem(TOOLIO_OAUTH_RESULT_KEY));
+    localStorage.removeItem(TOOLIO_OAUTH_RESULT_KEY);
+    return message;
+  } catch {
+    return null;
+  }
+}
+
+/** Notify the opener that Toolio OAuth finished (storage + BroadcastChannel; opener postMessage is best-effort). */
 export function notifyToolioOAuthOpener(message: ToolioOauthMessage): void {
+  try {
+    const payload: ToolioOauthStoredResult = { ...message, t: Date.now() };
+    localStorage.setItem(TOOLIO_OAUTH_RESULT_KEY, JSON.stringify(payload));
+  } catch {
+    // Storage blocked; BroadcastChannel / session sync may still work.
+  }
   try {
     const channel = new BroadcastChannel(TOOLIO_OAUTH_CHANNEL);
     channel.postMessage(message);
     channel.close();
   } catch {
-    // BroadcastChannel unavailable; fall through to window.opener.
+    // BroadcastChannel unavailable; fall through.
   }
   try {
     if (window.opener && !window.opener.closed) {
