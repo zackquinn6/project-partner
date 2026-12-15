@@ -610,8 +610,17 @@ export function CommunicationPlanWindow({
     setStakeFormOpen(true);
   };
 
+  const isQuickAddUniqueRole = (roleLabel: string) => roleLabel === 'spouse_or_partner';
+
+  const hasQuickAddRole = (preset: QuickAddPreset) =>
+    stakeholders.some((s) => s.role_label === preset.role_label && s.purpose === preset.purpose);
+
   const quickAddStakeholder = async (preset: QuickAddPreset) => {
     if (!plan) return;
+    if (isQuickAddUniqueRole(preset.role_label) && hasQuickAddRole(preset)) {
+      toast.error('Spouse is already on the plan.');
+      return;
+    }
     const sameRoleCount = stakeholders.filter(
       (s) => s.role_label === preset.role_label && s.purpose === preset.purpose,
     ).length;
@@ -1361,12 +1370,15 @@ export function CommunicationPlanWindow({
                                         const freqLabel =
                                           FREQUENCY_OPTIONS.find((f) => f.value === preset.preferred_frequency)
                                             ?.label ?? preset.preferred_frequency;
+                                        const uniqueTaken =
+                                          isQuickAddUniqueRole(preset.role_label) && hasQuickAddRole(preset);
                                         return (
                                           <Button
                                             key={preset.id}
                                             type="button"
                                             size="sm"
                                             variant="outline"
+                                            disabled={uniqueTaken}
                                             onClick={() => void quickAddStakeholder(preset)}
                                           >
                                             {preset.label}
