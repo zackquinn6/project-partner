@@ -25,6 +25,15 @@ interface UseDataFetchResult<T> {
 const dataCache = new Map<string, { data: any; timestamp: number }>();
 const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 
+function readFreshCache<T>(cacheKey?: string): { data: T[]; hit: boolean } {
+  if (!cacheKey) return { data: [], hit: false };
+  const cached = dataCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < CACHE_DURATION) {
+    return { data: cached.data as T[], hit: true };
+  }
+  return { data: [], hit: false };
+}
+
 export function useDataFetch<T = any>({
   table,
   select = '*',
@@ -36,8 +45,15 @@ export function useDataFetch<T = any>({
   enabled = true // Add enabled parameter
 }: UseDataFetchOptions<T>): UseDataFetchResult<T> {
   const { user } = useAuth();
-  const [data, setData] = useState<T[]>([]);
-  const [loading, setLoading] = useState(enabled); // Only load if enabled
+  // Hydrate from module cache on first paint so remounts do not flash empty rows.
+  const [data, setData] = useState<T[]>(() => {
+    if (!enabled) return [];
+    return readFreshCache<T>(cacheKey).data;
+  });
+  const [loading, setLoading] = useState(() => {
+    if (!enabled) return false;
+    return !readFreshCache(cacheKey).hit;
+  });
   const [error, setError] = useState<Error | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const lastFetchParams = useRef<string>('');

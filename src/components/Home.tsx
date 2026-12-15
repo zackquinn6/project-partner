@@ -7,8 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { useAuth } from '@/contexts/AuthContext';
-import { useProject } from '@/contexts/ProjectContext';
-import { supabase } from '@/integrations/supabase/client';
+import { useWorkshopDashboardStatsContext } from '@/contexts/WorkshopDashboardStatsContext';
 import { PricingWindow } from '@/components/PricingWindow';
 import DIYStyleQuiz from '@/components/DIYStyleQuiz';
 import { AIRepairWindow } from '@/components/AIRepairWindow';
@@ -30,8 +29,6 @@ import { SimplifiedLandingHero } from './landing/SimplifiedLandingHero';
 import { PreSignInNavigation } from '@/components/PreSignInNavigation';
 import { TrialBanner } from '@/components/TrialBanner';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { countDueSoon } from '@/utils/maintenanceProgress';
-import { countProjectRunsInProgressOnDashboard } from '@/utils/projectDashboardStatus';
 interface HomeProps {
   onViewChange: (view: 'admin' | 'user') => void;
 }
@@ -47,10 +44,7 @@ export default function Home({
   const {
     user
   } = useAuth();
-  const {
-    projectRuns,
-    setCurrentProjectRun
-  } = useProject();
+  const stats = useWorkshopDashboardStatsContext();
   const navigate = useNavigate();
   const {
     simplifiedPublicLanding,
@@ -67,72 +61,6 @@ export default function Home({
   const [isContractorFinderOpen, setIsContractorFinderOpen] = useState(false);
   const [isKCExplainerOpen, setIsKCExplainerOpen] = useState(false);
   const [isFounderDialogOpen, setIsFounderDialogOpen] = useState(false);
-  const [stats, setStats] = useState({
-    activeProjects: 0,
-    completedProjects: 0,
-    openTasks: 0,
-    maintenanceDueSoon: 0
-  });
-
-  // Project stats from context; lifecycle completion stays on project runs
-  useEffect(() => {
-    if (projectRuns) {
-      const completed = projectRuns.filter(run => run.status !== 'cancelled' && (run.progress || 0) >= 100).length;
-      setStats(prev => ({
-        ...prev,
-        completedProjects: completed,
-        activeProjects: countProjectRunsInProgressOnDashboard(projectRuns),
-      }));
-    }
-  }, [projectRuns]);
-
-  useEffect(() => {
-    if (!user?.id) return;
-
-    (async () => {
-      const { data: homeTasks, error: homeTasksError } = await supabase
-        .from('home_tasks')
-        .select('id, status, project_run_id')
-        .eq('user_id', user.id);
-
-      if (homeTasksError) {
-        console.error('Error loading home_tasks for dashboard stats', homeTasksError);
-      }
-
-      let openTasksCount = 0;
-
-      if (homeTasks && Array.isArray(homeTasks)) {
-        const openTasks = homeTasks.filter((t: any) => t.status !== 'closed');
-        openTasksCount = openTasks.length;
-      }
-
-      // Maintenance due soon: same definition as Home Maintenance tracker (90–99% toward due)
-      let maintenanceDueSoon = 0;
-      const { data: homes } = await supabase
-        .from('homes')
-        .select('id')
-        .eq('user_id', user.id)
-        .order('is_primary', { ascending: false });
-      const firstHomeId = homes?.[0]?.id;
-      if (firstHomeId) {
-        const { data: maintTasks } = await supabase
-          .from('user_maintenance_tasks')
-          .select('id, last_completed, next_due, frequency_days, progress_percentage')
-          .eq('user_id', user.id)
-          .eq('home_id', firstHomeId)
-          .eq('is_active', true);
-        if (maintTasks?.length) {
-          maintenanceDueSoon = countDueSoon(maintTasks);
-        }
-      }
-
-      setStats(prev => ({
-        ...prev,
-        openTasks: openTasksCount,
-        maintenanceDueSoon,
-      }));
-    })();
-  }, [user?.id]);
 
   // Semantic color system for app icons
   const appColors = {
@@ -212,7 +140,11 @@ export default function Home({
                             Active projects
                           </span>
                           <span className="mt-auto font-display text-2xl md:text-[1.7rem] font-semibold leading-none text-foreground tabular-nums">
-                            {stats.activeProjects ?? 0}
+                            {stats.loading ? (
+                              <span className="inline-block h-7 w-8 rounded bg-muted animate-pulse" aria-hidden />
+                            ) : (
+                              stats.activeProjects
+                            )}
                           </span>
                         </div>
                       </button>
@@ -237,7 +169,11 @@ export default function Home({
                             Open tasks
                           </span>
                           <span className="mt-auto font-display text-2xl md:text-[1.7rem] font-semibold leading-none text-foreground tabular-nums">
-                            {stats.openTasks ?? 0}
+                            {stats.loading ? (
+                              <span className="inline-block h-7 w-8 rounded bg-muted animate-pulse" aria-hidden />
+                            ) : (
+                              stats.openTasks
+                            )}
                           </span>
                         </div>
                       </button>
@@ -262,7 +198,11 @@ export default function Home({
                             Maintenance due soon
                           </span>
                           <span className="mt-auto font-display text-2xl md:text-[1.7rem] font-semibold leading-none text-foreground tabular-nums">
-                            {stats.maintenanceDueSoon ?? 0}
+                            {stats.loading ? (
+                              <span className="inline-block h-7 w-8 rounded bg-muted animate-pulse" aria-hidden />
+                            ) : (
+                              stats.maintenanceDueSoon
+                            )}
                           </span>
                         </div>
                       </button>
@@ -287,7 +227,11 @@ export default function Home({
                             Projects completed
                           </span>
                           <span className="mt-auto font-display text-2xl md:text-[1.7rem] font-semibold leading-none text-foreground tabular-nums">
-                            {stats.completedProjects ?? 0}
+                            {stats.loading ? (
+                              <span className="inline-block h-7 w-8 rounded bg-muted animate-pulse" aria-hidden />
+                            ) : (
+                              stats.completedProjects
+                            )}
                           </span>
                         </div>
                       </button>

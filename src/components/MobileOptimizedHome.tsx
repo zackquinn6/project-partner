@@ -23,12 +23,10 @@ import { AppearanceSettingsDialog } from '@/components/AppearanceSettingsDialog'
 import { Account } from '@/components/Account';
 import { CodePermitsWindow } from '@/components/CodePermitsWindow';
 import { useProject } from '@/contexts/ProjectContext';
+import { useWorkshopDashboardStatsContext } from '@/contexts/WorkshopDashboardStatsContext';
 import { useGlobalPublicSettings } from '@/hooks/useGlobalPublicSettings';
 import { useAiFeatureSettings } from '@/hooks/useAiFeatureSettings';
-import { supabase } from '@/integrations/supabase/client';
-import { countDueSoon } from '@/utils/maintenanceProgress';
 import { calculateProjectProgress } from '@/utils/progressCalculation';
-import { countProjectRunsInProgressOnDashboard } from '@/utils/projectDashboardStatus';
 import { 
   Home as HomeIcon,
   User,
@@ -57,17 +55,11 @@ export function MobileOptimizedHome() {
   const { isAdmin } = useUserRole();
   const { hasProjectOwnerRole } = useProjectOwner();
   const showAdminPanel = isAdmin || hasProjectOwnerRole;
-  const { projectRuns, currentProjectRun } = useProject();
+  const { currentProjectRun } = useProject();
+  const stats = useWorkshopDashboardStatsContext();
   const navigate = useNavigate();
   const { projectCatalogEnabled, workshopLabsAccordionEnabled } = useGlobalPublicSettings();
   const { aiRepairEnabled } = useAiFeatureSettings();
-  
-  const [stats, setStats] = useState({
-    activeProjects: 0,
-    completedProjects: 0,
-    openTasks: 0,
-    maintenanceDueSoon: 0
-  });
   
   const [userNickname, setUserNickname] = useState<string>('');
   const [isAccountOpen, setIsAccountOpen] = useState(false);
@@ -98,70 +90,6 @@ export function MobileOptimizedHome() {
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
     rootRef.current?.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
-  }, [user?.id]);
-
-  // Project completion from project runs; task-based stats from API
-  useEffect(() => {
-    const completed = projectRuns.filter((run) => {
-      try {
-        return calculateProjectProgress(run) >= 100;
-      } catch {
-        return (run.progress || 0) >= 100;
-      }
-    }).length;
-    setStats((prev) => ({
-      ...prev,
-      completedProjects: completed,
-      activeProjects: countProjectRunsInProgressOnDashboard(projectRuns),
-    }));
-  }, [projectRuns]);
-
-  useEffect(() => {
-    if (!user?.id) return;
-
-    (async () => {
-      const { data: homeTasks, error: homeTasksError } = await supabase
-        .from('home_tasks')
-        .select('id, status, project_run_id')
-        .eq('user_id', user.id);
-
-      if (homeTasksError) {
-        console.error('Error loading home_tasks for mobile dashboard stats', homeTasksError);
-      }
-
-      let openTasksCount = 0;
-
-      if (homeTasks && Array.isArray(homeTasks)) {
-        const openTasks = homeTasks.filter((t: any) => t.status !== 'closed');
-        openTasksCount = openTasks.length;
-      }
-
-      // Maintenance due soon: same definition as Home Maintenance tracker (90–99% toward due)
-      let maintenanceDueSoon = 0;
-      const { data: homes } = await supabase
-        .from('homes')
-        .select('id')
-        .eq('user_id', user.id)
-        .order('is_primary', { ascending: false });
-      const firstHomeId = homes?.[0]?.id;
-      if (firstHomeId) {
-        const { data: maintTasks } = await supabase
-          .from('user_maintenance_tasks')
-          .select('id, last_completed, next_due, frequency_days, progress_percentage')
-          .eq('user_id', user.id)
-          .eq('home_id', firstHomeId)
-          .eq('is_active', true);
-        if (maintTasks?.length) {
-          maintenanceDueSoon = countDueSoon(maintTasks);
-        }
-      }
-
-      setStats((prev) => ({
-        ...prev,
-        openTasks: openTasksCount,
-        maintenanceDueSoon,
-      }));
-    })();
   }, [user?.id]);
 
   // Fetch user nickname
@@ -387,7 +315,11 @@ export function MobileOptimizedHome() {
                   Open tasks
                 </p>
                 <p className="font-display text-xl font-semibold text-foreground tabular-nums">
-                  {stats.openTasks ?? 0}
+                  {stats.loading ? (
+                    <span className="inline-block h-6 w-8 rounded bg-muted animate-pulse" aria-hidden />
+                  ) : (
+                    stats.openTasks
+                  )}
                 </p>
               </CardContent>
             </Card>
@@ -402,7 +334,11 @@ export function MobileOptimizedHome() {
                   Maintenance due soon
                 </p>
                 <p className="font-display text-xl font-semibold text-foreground tabular-nums">
-                  {stats.maintenanceDueSoon ?? 0}
+                  {stats.loading ? (
+                    <span className="inline-block h-6 w-8 rounded bg-muted animate-pulse" aria-hidden />
+                  ) : (
+                    stats.maintenanceDueSoon
+                  )}
                 </p>
               </CardContent>
             </Card>

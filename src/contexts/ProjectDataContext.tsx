@@ -11,6 +11,8 @@ interface ProjectDataContextType {
   projects: Project[];
   projectRuns: ProjectRun[];
   loading: boolean;
+  /** True only while authenticated project_runs are in flight (not the catalog). */
+  projectRunsLoading: boolean;
   error: Error | null;
   refetchProjects: () => Promise<void>;
   refetchProjectRuns: () => Promise<void>;
@@ -244,6 +246,7 @@ export const ProjectDataProvider: React.FC<ProjectDataProviderProps> = ({ childr
     projects,
     projectRuns: isGuest ? guestData.projectRuns : projectRuns,
     loading: projectsLoading || (shouldFetchProjectRuns ? projectRunsLoading : false),
+    projectRunsLoading: shouldFetchProjectRuns ? projectRunsLoading : false,
     error: projectsError || (shouldFetchProjectRuns ? projectRunsError : null),
     refetchProjects,
     refetchProjectRuns,

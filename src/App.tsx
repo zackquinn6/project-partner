@@ -4,6 +4,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { ProjectProvider } from '@/contexts/ProjectContext';
 import { ProjectDataProvider } from '@/contexts/ProjectDataContext';
 import { ProjectActionsProvider } from '@/contexts/ProjectActionsContext';
+import { WorkshopDashboardStatsProvider } from '@/contexts/WorkshopDashboardStatsContext';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { GuestProvider } from '@/contexts/GuestContext';
 import { MembershipProvider } from '@/contexts/MembershipContext';
@@ -73,6 +74,7 @@ const App: React.FC = () => {
                   <ProjectDataProvider>
                     <ProjectActionsProvider>
                       <ProjectProvider>
+                        <WorkshopDashboardStatsProvider>
                     <BrowserRouter>
                       <OutageBanner />
                       <ToolioLinkPrompt />
@@ -86,6 +88,7 @@ const App: React.FC = () => {
                         <Route path="*" element={<NotFound />} />
                       </Routes>
                     </BrowserRouter>
+                        </WorkshopDashboardStatsProvider>
                       </ProjectProvider>
                     </ProjectActionsProvider>
                   </ProjectDataProvider>
