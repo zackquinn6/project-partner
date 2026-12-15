@@ -140,6 +140,7 @@ const ROLE_PRESETS: { value: string; label: string }[] = [
   { value: 'spouse_or_partner', label: 'Spouse or partner' },
   { value: 'sibling_co_owner', label: 'Sibling or co-owner' },
   { value: 'tenant', label: 'Tenant' },
+  { value: 'friend', label: 'Friend' },
   { value: 'contractor', label: 'Contractor' },
   { value: 'neighbor', label: 'Neighbor affected by work' },
   { value: 'other', label: 'Other' },
@@ -151,6 +152,56 @@ const FREQUENCY_OPTIONS: { value: string; label: string }[] = [
   { value: 'biweekly', label: 'Every two weeks' },
   { value: 'monthly', label: 'Monthly' },
   { value: 'milestone', label: 'At milestones' },
+];
+
+type QuickAddPreset = {
+  id: string;
+  label: string;
+  role_label: string;
+  preferred_frequency: string;
+  concerns: string[];
+  delivery_method: 'email' | 'off_app';
+  defaultName: string;
+};
+
+/** One-tap people with role-appropriate update cadence and topics. */
+const QUICK_ADD_PRESETS: QuickAddPreset[] = [
+  {
+    id: 'neighbor',
+    label: 'Neighbor',
+    role_label: 'neighbor',
+    preferred_frequency: 'as_needed',
+    concerns: ['noise_disruption', 'access', 'safety'],
+    delivery_method: 'off_app',
+    defaultName: 'Neighbor',
+  },
+  {
+    id: 'spouse',
+    label: 'Spouse',
+    role_label: 'spouse_or_partner',
+    preferred_frequency: 'weekly',
+    concerns: ['budget', 'timeline', 'decisions', 'general'],
+    delivery_method: 'off_app',
+    defaultName: 'Spouse',
+  },
+  {
+    id: 'tenant',
+    label: 'Tenant',
+    role_label: 'tenant',
+    preferred_frequency: 'as_needed',
+    concerns: ['access', 'noise_disruption', 'timeline', 'safety'],
+    delivery_method: 'off_app',
+    defaultName: 'Tenant',
+  },
+  {
+    id: 'friend',
+    label: 'Friend',
+    role_label: 'friend',
+    preferred_frequency: 'milestone',
+    concerns: ['general', 'timeline'],
+    delivery_method: 'off_app',
+    defaultName: 'Friend',
+  },
 ];
 
 function addDays(d: Date, n: number): Date {
@@ -419,6 +470,36 @@ export function CommunicationPlanWindow({
     setSfDelivery('email');
     setSfEmail('');
     setStakeFormOpen(true);
+  };
+
+  const quickAddStakeholder = async (preset: QuickAddPreset) => {
+    if (!plan) return;
+    const sameRoleCount = stakeholders.filter((s) => s.role_label === preset.role_label).length;
+    const displayName =
+      sameRoleCount === 0 ? preset.defaultName : `${preset.defaultName} ${sameRoleCount + 1}`;
+    const maxOrder = stakeholders.reduce((m, s) => Math.max(m, s.sort_order), -1);
+    try {
+      const { error } = await supabase.from('communication_stakeholders').insert({
+        plan_id: plan.id,
+        display_name: displayName,
+        role_label: preset.role_label,
+        concerns: preset.concerns,
+        preferred_frequency: preset.preferred_frequency,
+        delivery_method: preset.delivery_method,
+        email: null,
+        sort_order: maxOrder + 1,
+      });
+      if (error) throw error;
+      await logCommunicationChange('Stakeholder quick-added.', {
+        action: 'stakeholder_quick_add',
+        role_label: preset.role_label,
+        preferred_frequency: preset.preferred_frequency,
+      });
+      await loadAll();
+    } catch (e) {
+      console.error(e);
+      toast.error('Could not add person.');
+    }
   };
 
   const openEditStakeholder = (s: StakeholderRow) => {
@@ -818,17 +899,37 @@ export function CommunicationPlanWindow({
                               <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
                             ) : (
                               <>
-                                <div className="flex justify-end">
-                                  <Button size="sm" onClick={openNewStakeholder}>
+                                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                  <div className="space-y-2">
+                                    <p className="text-xs font-medium text-muted-foreground">Quick-add</p>
+                                    <div className="flex flex-wrap gap-2">
+                                      {QUICK_ADD_PRESETS.map((preset) => {
+                                        const freqLabel =
+                                          FREQUENCY_OPTIONS.find((f) => f.value === preset.preferred_frequency)
+                                            ?.label ?? preset.preferred_frequency;
+                                        return (
+                                          <Button
+                                            key={preset.id}
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => void quickAddStakeholder(preset)}
+                                          >
+                                            {preset.label}
+                                            <span className="ml-1.5 font-normal text-muted-foreground">
+                                              {freqLabel}
+                                            </span>
+                                          </Button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                  <Button size="sm" className="shrink-0 self-start" onClick={openNewStakeholder}>
                                     <Plus className="mr-1 h-4 w-4" />
                                     Add person
                                   </Button>
                                 </div>
-                                {stakeholders.length === 0 ? (
-                                  <p className="text-sm text-muted-foreground">
-                                    Add spouse, co-owners, tenants, contractors, or neighbors who should hear from you.
-                                  </p>
-                                ) : (
+                                {stakeholders.length > 0 ? (
                                   <>
                                     <div className="space-y-3 md:hidden">
                                       {stakeholders.map((s) => (
@@ -910,7 +1011,7 @@ export function CommunicationPlanWindow({
                                       </Table>
                                     </div>
                                   </>
-                                )}
+                                ) : null}
                               </>
                             )}
                           </div>
