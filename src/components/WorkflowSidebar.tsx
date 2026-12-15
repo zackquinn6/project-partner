@@ -428,8 +428,92 @@ export function WorkflowSidebar({
     : estimatedFinishDate
       ? formatEstimatedFinishDate(estimatedFinishDate)
       : 'N/A';
-  
-  
+
+  const renderStepRows = (opSteps: any[]) => (
+    <div className="space-y-1">
+      {opSteps.map((step: any) => {
+        const stepIndex = allSteps.findIndex(s => s.id === step.id);
+        const isStepCompleted = completedSteps.has(step.id);
+        const isStepInProgress = inProgressStep === step.id;
+
+        return (
+          <div
+            key={step.id}
+            className={`p-2 rounded text-xs cursor-pointer transition-fast border text-foreground ${
+              step.id === currentStep?.id
+                ? 'bg-primary/10 border-primary/20'
+                : isStepCompleted
+                ? 'bg-success/12 border-success/35'
+                : isStepInProgress
+                ? 'bg-warning-soft/15 border-warning-soft/40'
+                : 'hover:bg-muted/50 border-transparent hover:border-muted-foreground/20'
+            }`}
+            onClick={() => {
+              if (stepIndex >= 0 && isKickoffComplete) {
+                onStepClick(stepIndex, step);
+              }
+            }}
+          >
+            <div className="flex items-center gap-1">
+              {isStepCompleted && (
+                <CheckCircle className="w-3 h-3 text-success flex-shrink-0" />
+              )}
+              <span className="truncate">{step.step}</span>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  /** Skip operation accordion when an operation has only one step - show the step at that level. */
+  const renderOperationNav = (operation: string, opSteps: any[], operationKey: string) => {
+    if (!Array.isArray(opSteps) || opSteps.length === 0) {
+      return null;
+    }
+
+    if (opSteps.length === 1) {
+      return (
+        <div key={operationKey} className="ml-2">
+          {renderStepRows(opSteps)}
+        </div>
+      );
+    }
+
+    const isOperationCompleted = completedOperations.has(operationKey);
+    const isOperationInProgress = inProgressOperation === operationKey;
+
+    return (
+      <AccordionItem
+        key={operationKey}
+        value={operationKey}
+        className="border-none ml-2"
+      >
+        <AccordionTrigger
+          className={`py-1 px-0 hover:no-underline text-xs font-medium text-foreground ${
+            isOperationCompleted
+              ? 'bg-success/12 border-success/35 rounded px-2'
+              : isOperationInProgress
+              ? 'bg-warning-soft/15 border-warning-soft/40 rounded px-2'
+              : ''
+          }`}
+        >
+          <span className="inline-flex items-center gap-1">
+            {isOperationCompleted && (
+              <CheckCircle className="w-3 h-3 text-success flex-shrink-0" />
+            )}
+            <span>{operation}</span>
+          </span>
+        </AccordionTrigger>
+        <AccordionContent className="pt-1 pb-1">
+          <div className="ml-2">
+            {renderStepRows(opSteps)}
+          </div>
+        </AccordionContent>
+      </AccordionItem>
+    );
+  };
+
   return <Sidebar collapsible="offcanvas">
       <div className="flex justify-end px-2 pt-2">
         <Button
@@ -836,75 +920,13 @@ export function WorkflowSidebar({
                                             }}
                                             className="w-full"
                                           >
-                                            {phaseOperations.map(([operation, opSteps]) => {
-                                              if (!Array.isArray(opSteps) || opSteps.length === 0) {
-                                                return null;
-                                              }
-                                              const operationKey = `${topLevelKey}-${phase}-${operation}`;
-                                              const isOperationCompleted = completedOperations.has(operationKey);
-                                              const isOperationInProgress = inProgressOperation === operationKey;
-                                              
-                                              return (
-                                                <AccordionItem 
-                                                  key={operationKey} 
-                                                  value={operationKey}
-                                                  className="border-none ml-2"
-                                                >
-                                                  <AccordionTrigger 
-                                                    className={`py-1 px-0 hover:no-underline text-xs font-medium text-foreground ${
-                                                      isOperationCompleted
-                                                        ? 'bg-success/12 border-success/35 rounded px-2'
-                                                        : isOperationInProgress
-                                                        ? 'bg-warning-soft/15 border-warning-soft/40 rounded px-2'
-                                                        : ''
-                                                    }`}
-                                                  >
-                                                    <span className="inline-flex items-center gap-1">
-                                                      {isOperationCompleted && (
-                                                        <CheckCircle className="w-3 h-3 text-success flex-shrink-0" />
-                                                      )}
-                                                      <span>{operation}</span>
-                                                    </span>
-                                                  </AccordionTrigger>
-                                                  <AccordionContent className="pt-1 pb-1">
-                                                    <div className="space-y-1 ml-2">
-                                                      {opSteps.map((step: any) => {
-                                                        const stepIndex = allSteps.findIndex(s => s.id === step.id);
-                                                        const isStepCompleted = completedSteps.has(step.id);
-                                                        const isStepInProgress = inProgressStep === step.id;
-                                                        
-                                                        return (
-                                                          <div 
-                                                            key={step.id} 
-                                                            className={`p-2 rounded text-xs cursor-pointer transition-fast border text-foreground ${
-                                                              step.id === currentStep?.id 
-                                                                ? 'bg-primary/10 border-primary/20' 
-                                                                : isStepCompleted
-                                                                ? 'bg-success/12 border-success/35' 
-                                                                : isStepInProgress
-                                                                ? 'bg-warning-soft/15 border-warning-soft/40'
-                                                                : 'hover:bg-muted/50 border-transparent hover:border-muted-foreground/20'
-                                                            }`} 
-                                                            onClick={() => {
-                                                              if (stepIndex >= 0 && isKickoffComplete) {
-                                                                onStepClick(stepIndex, step);
-                                                              }
-                                                            }}
-                                                          >
-                                                            <div className="flex items-center gap-1">
-                                                              {isStepCompleted && (
-                                                                <CheckCircle className="w-3 h-3 text-success flex-shrink-0" />
-                                                              )}
-                                                              <span className="truncate">{step.step}</span>
-                                                            </div>
-                                                          </div>
-                                                        );
-                                                      })}
-                                                    </div>
-                                                  </AccordionContent>
-                                                </AccordionItem>
-                                              );
-                                            })}
+                                            {phaseOperations.map(([operation, opSteps]) =>
+                                              renderOperationNav(
+                                                operation,
+                                                opSteps,
+                                                `${topLevelKey}-${phase}-${operation}`,
+                                              )
+                                            )}
                                           </Accordion>
                                         </AccordionContent>
                                       </AccordionItem>
@@ -968,75 +990,13 @@ export function WorkflowSidebar({
                                   }}
                                   className="w-full"
                                 >
-                                  {phaseOperations.map(([operation, opSteps]) => {
-                                    if (!Array.isArray(opSteps) || opSteps.length === 0) {
-                                      return null;
-                                    }
-                                    const operationKey = `${topLevelKey}-${operation}`;
-                                    const isOperationCompleted = completedOperations.has(operationKey);
-                                    const isOperationInProgress = inProgressOperation === operationKey;
-                                    
-                                    return (
-                                      <AccordionItem 
-                                        key={operationKey} 
-                                        value={operationKey}
-                                        className="border-none ml-2"
-                                      >
-                                        <AccordionTrigger 
-                                          className={`py-1 px-0 hover:no-underline text-xs font-medium text-foreground ${
-                                            isOperationCompleted
-                                              ? 'bg-success/12 border-success/35 rounded px-2'
-                                              : isOperationInProgress
-                                              ? 'bg-warning-soft/15 border-warning-soft/40 rounded px-2'
-                                              : ''
-                                          }`}
-                                        >
-                                          <span className="inline-flex items-center gap-1">
-                                            {isOperationCompleted && (
-                                              <CheckCircle className="w-3 h-3 text-success flex-shrink-0" />
-                                            )}
-                                            <span>{operation}</span>
-                                          </span>
-                                        </AccordionTrigger>
-                                        <AccordionContent className="pt-1 pb-1">
-                                          <div className="space-y-1 ml-2">
-                                            {opSteps.map((step: any) => {
-                                              const stepIndex = allSteps.findIndex(s => s.id === step.id);
-                                              const isStepCompleted = completedSteps.has(step.id);
-                                              const isStepInProgress = inProgressStep === step.id;
-                                              
-                                              return (
-                                                <div 
-                                                  key={step.id} 
-                                                  className={`p-2 rounded text-xs cursor-pointer transition-fast border text-foreground ${
-                                                    step.id === currentStep?.id 
-                                                      ? 'bg-primary/10 border-primary/20' 
-                                                      : isStepCompleted
-                                                      ? 'bg-success/12 border-success/35' 
-                                                      : isStepInProgress
-                                                      ? 'bg-warning-soft/15 border-warning-soft/40'
-                                                      : 'hover:bg-muted/50 border-transparent hover:border-muted-foreground/20'
-                                                  }`} 
-                                                  onClick={() => {
-                                                    if (stepIndex >= 0 && isKickoffComplete) {
-                                                      onStepClick(stepIndex, step);
-                                                    }
-                                                  }}
-                                                >
-                                                  <div className="flex items-center gap-1">
-                                                    {isStepCompleted && (
-                                                      <CheckCircle className="w-3 h-3 text-success flex-shrink-0" />
-                                                    )}
-                                                    <span className="truncate">{step.step}</span>
-                                                  </div>
-                                                </div>
-                                              );
-                                            })}
-                                          </div>
-                                        </AccordionContent>
-                                      </AccordionItem>
-                                    );
-                                  })}
+                                  {phaseOperations.map(([operation, opSteps]) =>
+                                    renderOperationNav(
+                                      operation,
+                                      opSteps,
+                                      `${topLevelKey}-${operation}`,
+                                    )
+                                  )}
                                 </Accordion>
                               </AccordionContent>
                             </AccordionItem>
