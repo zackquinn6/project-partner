@@ -27,7 +27,7 @@ import { AchievementNotificationCenter } from './AchievementNotificationCenter';
 import { NotificationDropdown } from './NotificationDropdown';
 import { supabase } from '@/integrations/supabase/client';
 import { ProjectRun } from '@/interfaces/ProjectRun';
-import { ProjectPartnerLogo } from '@/components/ProjectPartnerLogo';
+import { ProjectPartnerBrandMark } from '@/components/ProjectPartnerBrandMark';
 import { isRiskFocusRun } from '@/utils/projectRunRiskFocus';
 import { parseProjectCategoryField } from '@/utils/catalogProjectFilters';
 interface NavigationProps {
@@ -370,7 +370,7 @@ export default function Navigation({
           
           <div className="flex items-center space-x-4 flex-1">
             <div className="flex items-center space-x-2">
-              <ProjectPartnerLogo className="h-8" />
+              <ProjectPartnerBrandMark logoClassName="h-8" />
             </div>
             
             <div className="flex items-center space-x-1">

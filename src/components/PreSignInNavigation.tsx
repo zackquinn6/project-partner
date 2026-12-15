@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { LogIn, UserPlus } from 'lucide-react';
-import { ProjectPartnerLogo } from '@/components/ProjectPartnerLogo';
+import { ProjectPartnerBrandMark } from '@/components/ProjectPartnerBrandMark';
 
 export const PreSignInNavigation = () => {
   const navigate = useNavigate();
@@ -18,7 +18,7 @@ export const PreSignInNavigation = () => {
     <nav className="fixed top-0 left-0 right-0 bg-background/95 backdrop-blur-sm z-50 border-b border-border">
       <div className="container mx-auto px-4 flex items-center justify-between h-16">
         <div className="flex items-center">
-          <ProjectPartnerLogo className="h-10" />
+          <ProjectPartnerBrandMark logoClassName="h-10" />
         </div>
 
         <div className="flex items-center space-x-2">
