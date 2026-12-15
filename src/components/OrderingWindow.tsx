@@ -147,13 +147,7 @@ export function OrderingWindow({
 
   useEffect(() => {
     if (!open) return;
-    if (collapseAllAccordionSectionsOnOpen) {
-      setAccordionOpenValues([]);
-    } else if (expandSettingsAccordionWhenOpen) {
-      setAccordionOpenValues(["shopping-settings"]);
-    } else {
-      setAccordionOpenValues(["shopping-checklist"]);
-    }
+    setAccordionOpenValues(["shopping-settings"]);
   }, [open, expandSettingsAccordionWhenOpen, collapseAllAccordionSectionsOnOpen]);
 
   // Calculate need dates and warnings
