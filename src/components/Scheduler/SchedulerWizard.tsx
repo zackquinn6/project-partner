@@ -19,7 +19,8 @@ import { QuickSchedulePresets, SchedulePreset } from './QuickSchedulePresets';
 import { useSteppedAutoAdvance } from '@/hooks/useSteppedAutoAdvance';
 import { 
   Target, 
-  AlertTriangle, 
+  AlertTriangle,
+  AlertCircle,
   Calendar, 
   Clock,
   ChevronDown,
@@ -312,11 +313,17 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
                 type="button"
                 className="w-full flex items-center justify-between gap-2 text-left rounded-md hover:bg-muted/50 -mx-1 px-1 py-0.5"
               >
-                <h3 className="text-sm font-medium flex items-center gap-2">
+                <h3 className="text-sm font-medium flex min-w-0 items-center gap-2">
                   <div className="w-6 h-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold shrink-0">
                     2
                   </div>
                   <span>Availability</span>
+                  {!hasAvailabilitySelected ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-warning-soft/40 bg-warning-soft/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-warning-soft">
+                      <AlertCircle className="h-3 w-3 shrink-0" aria-hidden />
+                      Needed
+                    </span>
+                  ) : null}
                 </h3>
                 {openSection === 'availability' ? (
                   <ChevronDown className="w-4 h-4 shrink-0 text-muted-foreground" />
@@ -873,21 +880,38 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
             </button>
           </div>
           <div className="space-y-3 pt-1">
-            {!hasAvailabilitySelected && (
-              <p className="text-xs text-muted-foreground">
-                Select an availability option above to enable schedule generation
-              </p>
-            )}
+            {!hasAvailabilitySelected ? (
+              <button
+                type="button"
+                onClick={() => setOpenSection('availability')}
+                className="flex w-full items-start gap-2 rounded-md border border-warning-soft/40 bg-warning-soft/10 px-3 py-2 text-left text-xs text-warning-soft hover:bg-warning-soft/15"
+              >
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span>
+                  No availability windows yet - the scheduler has nowhere to place work.
+                </span>
+              </button>
+            ) : null}
 
             <Button
               onClick={onGenerateSchedule}
               className={cn('h-9 w-full text-sm', PLANNING_TOOL_PRIMARY_CTA_CLASSNAME)}
               disabled={isComputing || teamMembers.length === 0 || !targetDate || !hasAvailabilitySelected}
+              title={
+                !hasAvailabilitySelected
+                  ? 'Availability windows required before generating'
+                  : undefined
+              }
             >
               {isComputing ? (
                 <>
                   <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
                   Computing...
+                </>
+              ) : !hasAvailabilitySelected ? (
+                <>
+                  <AlertCircle className="mr-1.5 h-3.5 w-3.5" />
+                  Generate Schedule
                 </>
               ) : (
                 <>
