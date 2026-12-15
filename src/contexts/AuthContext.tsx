@@ -6,8 +6,12 @@ import { logAuthenticationEvent, logSecurityViolation } from '@/utils/enhancedSe
 import { cleanupSessionData } from '@/utils/sessionSecurity';
 import { useGuest } from './GuestContext';
 import { ensureDefaultHomeForUser } from '@/utils/ensureDefaultHome';
-import { TOOLIO_OAUTH_MESSAGE } from '@/components/ToolioPopupCallback';
-import { TOOLIO_OAUTH_WINDOW_NAME } from '@/utils/toolioOAuthPopup';
+import {
+  TOOLIO_OAUTH_CHANNEL,
+  TOOLIO_OAUTH_MESSAGE,
+  TOOLIO_OAUTH_WINDOW_NAME,
+  type ToolioOauthMessage,
+} from '@/utils/toolioOAuthPopup';
 
 interface AuthContextType {
   user: User | null;
@@ -103,7 +107,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event, nextSession) => {
         applySession(nextSession);
-        if (event === 'SIGNED_IN' && nextSession && sessionStorage.getItem(TOOLIO_SIGN_IN_PENDING_KEY)) {
+        if (
+          (event === 'SIGNED_IN' || event === 'USER_UPDATED') &&
+          nextSession &&
+          sessionStorage.getItem(TOOLIO_SIGN_IN_PENDING_KEY)
+        ) {
           sessionStorage.removeItem(TOOLIO_SIGN_IN_PENDING_KEY);
           // Supabase holds an auth lock during this callback; awaited queries must run after it.
           setTimeout(() => void completeToolioSignIn(nextSession.user), 0);
@@ -366,13 +374,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return await new Promise<{ error: { message: string } | null }>((resolve) => {
       let settled = false;
-      let closedTimer: ReturnType<typeof setTimeout> | undefined;
+      let closedGraceTimer: ReturnType<typeof setTimeout> | undefined;
       let closedPoll = 0;
       let stopAuthListen: (() => void) | undefined;
+      let channel: BroadcastChannel | undefined;
 
-      const onMessage = (event: MessageEvent) => {
-        if (event.origin !== window.location.origin) return;
-        const payload = event.data as { type?: string; status?: string; error?: string } | null;
+      const handlePopupPayload = (payload: ToolioOauthMessage | { type?: string; status?: string; error?: string } | null) => {
         if (!payload || payload.type !== TOOLIO_OAUTH_MESSAGE) return;
         if (payload.status === 'error') {
           sessionStorage.removeItem(TOOLIO_SIGN_IN_PENDING_KEY);
@@ -380,45 +387,69 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           settle({ error: { message: payload.error ?? 'Toolio sign-in failed.' } });
           return;
         }
-        settle({ error: null });
+        if (payload.status === 'done') {
+          settle({ error: null });
+        }
+      };
+
+      const onWindowMessage = (event: MessageEvent) => {
+        if (event.origin !== window.location.origin) return;
+        handlePopupPayload(event.data as ToolioOauthMessage | null);
       };
 
       const settle = (result: { error: { message: string } | null }) => {
         if (settled) return;
         settled = true;
         window.clearInterval(closedPoll);
-        if (closedTimer !== undefined) window.clearTimeout(closedTimer);
-        window.removeEventListener('message', onMessage);
+        if (closedGraceTimer !== undefined) window.clearTimeout(closedGraceTimer);
+        window.removeEventListener('message', onWindowMessage);
+        try {
+          channel?.close();
+        } catch {
+          // ignore
+        }
         stopAuthListen?.();
         resolve(result);
       };
 
-      // Shared localStorage session broadcast; postMessage from the popup is a backup.
+      // BroadcastChannel survives COOP nulling window.opener after Toolio/Google hops.
+      try {
+        channel = new BroadcastChannel(TOOLIO_OAUTH_CHANNEL);
+        channel.onmessage = (event: MessageEvent) => {
+          handlePopupPayload(event.data as ToolioOauthMessage | null);
+        };
+      } catch {
+        channel = undefined;
+      }
+
+      // Shared localStorage session broadcast; popup messages are a backup.
+      // USER_UPDATED covers Link accounts when Toolio attaches to an existing session.
       const {
         data: { subscription: authSub },
       } = supabase.auth.onAuthStateChange((event, nextSession) => {
-        if (event === 'SIGNED_IN' && nextSession) {
+        if ((event === 'SIGNED_IN' || event === 'USER_UPDATED') && nextSession) {
           settle({ error: null });
         }
       });
       stopAuthListen = () => authSub.unsubscribe();
 
+      // After close: wait for BroadcastChannel / auth sync before calling it cancelled.
+      // Do not treat an existing session alone as success - Link accounts already has one.
+      const POST_CLOSE_GRACE_MS = 2500;
       closedPoll = window.setInterval(() => {
         if (!popup.closed) return;
         window.clearInterval(closedPoll);
-        // Wait briefly so postMessage / SIGNED_IN can win over a false "cancelled".
-        // Do not treat an existing session as success - Link accounts already has one.
-        closedTimer = setTimeout(() => {
+        closedGraceTimer = setTimeout(() => {
           if (sessionStorage.getItem(TOOLIO_SIGN_IN_PENDING_KEY)) {
             sessionStorage.removeItem(TOOLIO_SIGN_IN_PENDING_KEY);
             settle({ error: { message: 'Toolio sign-in was cancelled.' } });
             return;
           }
           settle({ error: null });
-        }, 400);
+        }, POST_CLOSE_GRACE_MS);
       }, 400);
 
-      window.addEventListener('message', onMessage);
+      window.addEventListener('message', onWindowMessage);
     });
   };
 

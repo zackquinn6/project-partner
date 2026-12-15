@@ -2,25 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
-import { TOOLIO_OAUTH_WINDOW_NAME } from '@/utils/toolioOAuthPopup';
+import {
+  TOOLIO_OAUTH_MESSAGE,
+  TOOLIO_OAUTH_WINDOW_NAME,
+  notifyToolioOAuthOpener,
+  type ToolioOauthMessage,
+} from '@/utils/toolioOAuthPopup';
 
-/** postMessage type from the Toolio OAuth popup back to the opener. */
-export const TOOLIO_OAUTH_MESSAGE = 'pp_toolio_oauth' as const;
-
-type ToolioOauthMessage =
-  | { type: typeof TOOLIO_OAUTH_MESSAGE; status: 'done' }
-  | { type: typeof TOOLIO_OAUTH_MESSAGE; status: 'error'; error: string };
-
-function notifyOpener(message: ToolioOauthMessage) {
-  try {
-    if (window.opener && !window.opener.closed) {
-      window.opener.postMessage(message, window.location.origin);
-      window.opener.focus();
-    }
-  } catch {
-    // Opener may be cross-origin-isolated after the OAuth hop; session still syncs via storage.
-  }
-}
+export { TOOLIO_OAUTH_MESSAGE };
 
 function tryClosePopup() {
   try {
@@ -49,7 +38,7 @@ export function ToolioPopupCallback() {
     const finish = (message: ToolioOauthMessage) => {
       if (finished.current) return;
       finished.current = true;
-      notifyOpener(message);
+      notifyToolioOAuthOpener(message);
       tryClosePopup();
       // If the browser refused close, stay on this page - do not load the main app.
       window.setTimeout(() => {
