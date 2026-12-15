@@ -17,6 +17,7 @@ import { MultiContentRenderer } from '@/components/MultiContentRenderer';
 import { StepTypeSelector } from '@/components/StepTypeSelector';
 import { ToolsMaterialsWindow } from '@/components/ToolsMaterialsWindow';
 import { RiskManagementWindow } from '@/components/RiskManagementWindow';
+import { ProjectBudgetLinesEditor } from '@/components/ProjectBudgetLinesEditor';
 import { DecisionTreeManager } from '@/components/DecisionTreeManager';
 import { MultiSelectLibraryDialog } from '@/components/MultiSelectLibraryDialog';
 import { StructureManager } from '@/components/StructureManager';
@@ -36,7 +37,7 @@ import { AIProjectGenerator } from '@/components/AIProjectGenerator';
 import { useAiFeatureSettings } from '@/hooks/useAiFeatureSettings';
 import { WorkflowVideosDialog } from '@/components/WorkflowVideosDialog';
 import { loadAllWorkflowVideos, type WorkflowVideoItem } from '@/utils/workflowVideos';
-import { ArrowLeft, Eye, Edit, Package, Wrench, FileOutput, X, Settings, Save, ChevronLeft, ChevronRight, ChevronDown, FileText, List, Upload, Trash2, Brain, Sparkles, RefreshCw, Lock, Shield, Menu, Info, Crosshair, Clock, Video } from 'lucide-react';
+import { ArrowLeft, Eye, Edit, Package, Wrench, FileOutput, X, Settings, Save, ChevronLeft, ChevronRight, ChevronDown, FileText, List, Upload, Trash2, Brain, Sparkles, RefreshCw, Lock, Shield, Menu, Info, Crosshair, Clock, Video, DollarSign } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { enforceStandardPhaseOrdering } from '@/utils/phaseOrderingUtils';
@@ -1281,6 +1282,7 @@ export default function EditWorkflowView({
   const [importOpen, setImportOpen] = useState(false);
   const [toolsMaterialsOpen, setToolsMaterialsOpen] = useState(false);
   const [riskManagementOpen, setRiskManagementOpen] = useState(false);
+  const [budgetLinesEditorOpen, setBudgetLinesEditorOpen] = useState(false);
   const [pfmeaOpen, setPfmeaOpen] = useState(false);
   const [pfmeaRefreshNonce, setPfmeaRefreshNonce] = useState(0);
   const [toolsLibraryOpen, setToolsLibraryOpen] = useState(false);
@@ -2281,6 +2283,17 @@ export default function EditWorkflowView({
                         Risk Radar
                       </DropdownMenuItem>
                       <DropdownMenuItem
+                        disabled={!currentProject?.id}
+                        onSelect={(e) => {
+                          e.preventDefault();
+                          if (!currentProject?.id) return;
+                          setBudgetLinesEditorOpen(true);
+                        }}
+                      >
+                        <DollarSign className="w-4 h-4 mr-2" />
+                        Budget lines
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
                         onSelect={(e) => {
                           e.preventDefault();
                           setDecisionTreeOpen(true);
@@ -3156,6 +3169,14 @@ export default function EditWorkflowView({
           mode="template"
           workflowEditorRiskRadar
           templateProjectDisplayName={currentProject.name}
+        />
+      )}
+      {currentProject && (
+        <ProjectBudgetLinesEditor
+          open={budgetLinesEditorOpen}
+          onOpenChange={setBudgetLinesEditorOpen}
+          projectId={currentProject.id}
+          projectDisplayName={currentProject.name}
         />
       )}
 

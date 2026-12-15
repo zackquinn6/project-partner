@@ -67,7 +67,7 @@ export interface ProjectRun {
       item: string;
       budgetedAmount: number;
       actualAmount: number;
-      category: 'material' | 'labor' | 'other';
+      category: 'material' | 'labor' | 'tools' | 'tool-rentals' | 'other';
       notes?: string;
     }>;
     actualEntries: Array<{
@@ -76,7 +76,7 @@ export interface ProjectRun {
       description: string;
       amount: number;
       date: string;
-      category: 'material' | 'labor' | 'other';
+      category: 'material' | 'labor' | 'tools' | 'tool-rentals' | 'other';
       receiptUrl?: string;
       notes?: string;
     }>;
@@ -290,8 +290,9 @@ export interface ProjectRun {
   /** Scheduler absolute deadline; seeded once from initial_timeline + 30 days */
   latest_acceptable_date?: string;
   /**
-   * Finish date from the first Project Scheduler revision (immutable once set).
-   * Goal Finish in workflow chrome; Est Finish uses the latest schedule_events.
+   * Original scheduled finish from the first Project Scheduler revision
+   * (immutable once set). Goal Finish in workflow chrome; Est Finish is the
+   * latest estimate from current progress and remaining work.
    */
   firstScheduleFinishAt?: Date;
   schedule_optimization_method?: 'single-piece-flow' | 'batch-flow'; // Workflow navigation method: single-piece-flow (default) processes one space at a time through custom phases; batch-flow processes all spaces through one phase before moving to the next

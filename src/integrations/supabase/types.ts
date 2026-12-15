@@ -3019,6 +3019,84 @@ export type Database = {
           },
         ]
       }
+      project_budget_lines: {
+        Row: {
+          base_quantity: number
+          category: string
+          cost_unit: string
+          created_at: string
+          display_order: number
+          id: string
+          line_description: string | null
+          line_title: string
+          material_id: string | null
+          phase_id: string | null
+          project_id: string
+          quantity_per_scaling_unit: number
+          scales_with_project: boolean
+          section_label: string | null
+          unit_cost_economy: number
+          unit_cost_max: number
+          unit_cost_mid: number
+          unit_cost_min: number
+          unit_cost_premium: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          base_quantity?: number
+          category?: string
+          cost_unit?: string
+          created_at?: string
+          display_order?: number
+          id?: string
+          line_description?: string | null
+          line_title: string
+          material_id?: string | null
+          phase_id?: string | null
+          project_id: string
+          quantity_per_scaling_unit?: number
+          scales_with_project?: boolean
+          section_label?: string | null
+          unit_cost_economy?: number
+          unit_cost_max?: number
+          unit_cost_mid?: number
+          unit_cost_min?: number
+          unit_cost_premium?: number
+          updated_at?: string
+        }
+        Update: {
+          base_quantity?: number
+          category?: string
+          cost_unit?: string
+          created_at?: string
+          display_order?: number
+          id?: string
+          line_description?: string | null
+          line_title?: string
+          material_id?: string | null
+          phase_id?: string | null
+          project_id?: string
+          quantity_per_scaling_unit?: number
+          scales_with_project?: boolean
+          section_label?: string | null
+          unit_cost_economy?: number
+          unit_cost_max?: number
+          unit_cost_mid?: number
+          unit_cost_min?: number
+          unit_cost_premium?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_budget_lines_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       project_communication_plans: {
         Row: {
           communication_mode: string
@@ -3639,6 +3717,118 @@ export type Database = {
             columns: ["source_project_id"]
             isOneToOne: false
             referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      project_run_budget_lines: {
+        Row: {
+          base_quantity: number
+          calculated_amount: number
+          category: string
+          contingency_percent: number | null
+          cost_unit: string
+          created_at: string
+          display_order: number
+          id: string
+          line_description: string | null
+          line_title: string
+          material_id: string | null
+          phase_id: string | null
+          project_run_id: string
+          quantity: number
+          quantity_overridden: boolean
+          quantity_per_scaling_unit: number
+          scales_with_project: boolean
+          section_label: string | null
+          selected_quality_tier: string
+          selected_unit_cost: number
+          source_kind: string
+          template_budget_line_id: string | null
+          tier_overridden: boolean
+          unit_cost_economy: number
+          unit_cost_max: number
+          unit_cost_mid: number
+          unit_cost_min: number
+          unit_cost_premium: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          base_quantity?: number
+          calculated_amount?: number
+          category?: string
+          contingency_percent?: number | null
+          cost_unit?: string
+          created_at?: string
+          display_order?: number
+          id?: string
+          line_description?: string | null
+          line_title: string
+          material_id?: string | null
+          phase_id?: string | null
+          project_run_id: string
+          quantity?: number
+          quantity_overridden?: boolean
+          quantity_per_scaling_unit?: number
+          scales_with_project?: boolean
+          section_label?: string | null
+          selected_quality_tier?: string
+          selected_unit_cost?: number
+          source_kind?: string
+          template_budget_line_id?: string | null
+          tier_overridden?: boolean
+          unit_cost_economy?: number
+          unit_cost_max?: number
+          unit_cost_mid?: number
+          unit_cost_min?: number
+          unit_cost_premium?: number
+          updated_at?: string
+        }
+        Update: {
+          base_quantity?: number
+          calculated_amount?: number
+          category?: string
+          contingency_percent?: number | null
+          cost_unit?: string
+          created_at?: string
+          display_order?: number
+          id?: string
+          line_description?: string | null
+          line_title?: string
+          material_id?: string | null
+          phase_id?: string | null
+          project_run_id?: string
+          quantity?: number
+          quantity_overridden?: boolean
+          quantity_per_scaling_unit?: number
+          scales_with_project?: boolean
+          section_label?: string | null
+          selected_quality_tier?: string
+          selected_unit_cost?: number
+          source_kind?: string
+          template_budget_line_id?: string | null
+          tier_overridden?: boolean
+          unit_cost_economy?: number
+          unit_cost_max?: number
+          unit_cost_mid?: number
+          unit_cost_min?: number
+          unit_cost_premium?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_run_budget_lines_project_run_id_fkey"
+            columns: ["project_run_id"]
+            isOneToOne: false
+            referencedRelation: "project_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_run_budget_lines_template_budget_line_id_fkey"
+            columns: ["template_budget_line_id"]
+            isOneToOne: false
+            referencedRelation: "project_budget_lines"
             referencedColumns: ["id"]
           },
         ]

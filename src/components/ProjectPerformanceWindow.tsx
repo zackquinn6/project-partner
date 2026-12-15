@@ -11,6 +11,11 @@ import {
 } from 'lucide-react';
 import { useProject } from '@/contexts/ProjectContext';
 import { calculateProjectProgress } from '@/utils/progressCalculation';
+import { buildBudgetPerformanceTotals } from '@/utils/projectBudget';
+import { loadRunBudgetLines } from '@/utils/projectBudgetSync';
+import type { Database } from '@/integrations/supabase/types';
+
+type RunBudgetLine = Database['public']['Tables']['project_run_budget_lines']['Row'];
 
 interface ProjectPerformanceWindowProps {
   open: boolean;
@@ -20,6 +25,7 @@ interface ProjectPerformanceWindowProps {
 export const ProjectPerformanceWindow: React.FC<ProjectPerformanceWindowProps> = ({ open, onOpenChange }) => {
   const { currentProjectRun } = useProject();
   const [viewMode, setViewMode] = useState<'simple' | 'advanced'>('simple');
+  const [runBudgetLines, setRunBudgetLines] = useState<RunBudgetLine[]>([]);
 
   // Dispatch events when window opens/closes so budgeting window can track it
   useEffect(() => {
@@ -30,21 +36,40 @@ export const ProjectPerformanceWindow: React.FC<ProjectPerformanceWindowProps> =
     }
   }, [open]);
 
-  const budgetMetrics = useMemo(() => {
-    if (!currentProjectRun?.budget_data) {
-      return { budgeted: 0, actual: 0, variance: 0, variancePercent: 0 };
+  useEffect(() => {
+    if (!open || !currentProjectRun?.id) {
+      setRunBudgetLines([]);
+      return;
     }
+    let cancelled = false;
+    void loadRunBudgetLines(currentProjectRun.id)
+      .then((lines) => {
+        if (!cancelled) setRunBudgetLines(lines);
+      })
+      .catch(() => {
+        if (!cancelled) setRunBudgetLines([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, currentProjectRun?.id]);
 
-    const lineItems = currentProjectRun.budget_data.lineItems || [];
-    const actualEntries = currentProjectRun.budget_data.actualEntries || [];
-    
-    const budgeted = lineItems.reduce((sum: number, item: any) => sum + item.budgetedAmount, 0);
-    const actual = actualEntries.reduce((sum: number, entry: any) => sum + entry.amount, 0);
-    const variance = budgeted - actual;
-    const variancePercent = budgeted > 0 ? (variance / budgeted) * 100 : 0;
-
-    return { budgeted, actual, variance, variancePercent };
-  }, [currentProjectRun]);
+  const budgetMetrics = useMemo(() => {
+    const actualEntries = currentProjectRun?.budget_data?.actualEntries || [];
+    const totals = buildBudgetPerformanceTotals({
+      lines: runBudgetLines,
+      actualEntries,
+      initialBudget: currentProjectRun?.initial_budget,
+    });
+    return {
+      budgeted: totals.target,
+      actual: totals.actual,
+      variance: totals.varianceVsTarget,
+      variancePercent: totals.variancePercentVsTarget,
+      goal: totals.goal,
+      overGoalBy: totals.overGoalBy,
+    };
+  }, [currentProjectRun, runBudgetLines]);
 
   const scheduleMetrics = useMemo(() => {
     if (!currentProjectRun) {
@@ -154,15 +179,21 @@ export const ProjectPerformanceWindow: React.FC<ProjectPerformanceWindowProps> =
             <CardContent>
               <div className="space-y-2">
                 <div className="flex justify-between">
-                  <span className="text-sm text-muted-foreground">Budgeted:</span>
+                  <span className="text-sm text-muted-foreground">Plan target:</span>
                   <span className="font-semibold">${budgetMetrics.budgeted.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-sm text-muted-foreground">Actual:</span>
                   <span className="font-semibold">${budgetMetrics.actual.toFixed(2)}</span>
                 </div>
+                {budgetMetrics.goal != null && (
+                  <div className="flex justify-between">
+                    <span className="text-sm text-muted-foreground">Kickoff goal:</span>
+                    <span className="text-sm text-muted-foreground">${budgetMetrics.goal.toFixed(2)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between items-center pt-2 border-t">
-                  <span className="text-sm font-medium">Variance:</span>
+                  <span className="text-sm font-medium">Vs target:</span>
                   <span className={`font-bold ${budgetMetrics.variance >= 0 ? 'text-success' : 'text-destructive-soft'}`}>
                     {budgetMetrics.variance >= 0 ? <TrendingUp className="w-4 h-4 inline" /> : <TrendingDown className="w-4 h-4 inline" />}
                     ${Math.abs(budgetMetrics.variance).toFixed(2)}
@@ -275,29 +306,33 @@ export const ProjectPerformanceWindow: React.FC<ProjectPerformanceWindowProps> =
               </CardHeader>
               <CardContent>
                 <div className="space-y-4">
-                  {currentProjectRun.budget_data?.lineItems && 
-                    Object.entries(
-                      currentProjectRun.budget_data.lineItems.reduce((acc: any, item: any) => {
-                        if (!acc[item.category]) acc[item.category] = { budgeted: 0, actual: 0 };
-                        acc[item.category].budgeted += item.budgetedAmount;
-                        acc[item.category].actual += item.actualAmount;
-                        return acc;
-                      }, {})
-                    ).map(([category, values]: [string, any]) => (
+                  {Object.entries(
+                    runBudgetLines.reduce((acc: Record<string, { budgeted: number; actual: number }>, item) => {
+                      const category = item.category || 'other';
+                      if (!acc[category]) acc[category] = { budgeted: 0, actual: 0 };
+                      acc[category].budgeted += Number(item.calculated_amount) || 0;
+                      return acc;
+                    }, {})
+                  ).map(([category, values]) => {
+                    const actualForCategory = (currentProjectRun.budget_data?.actualEntries || [])
+                      .filter((e: any) => e.category === category)
+                      .reduce((sum: number, e: any) => sum + (Number(e.amount) || 0), 0);
+                    const budgeted = values.budgeted;
+                    return (
                       <div key={category}>
                         <div className="flex justify-between mb-2">
                           <span className="font-medium capitalize">{category}</span>
                           <span className="text-sm">
-                            ${values.actual.toFixed(2)} / ${values.budgeted.toFixed(2)}
+                            ${actualForCategory.toFixed(2)} / ${budgeted.toFixed(2)}
                           </span>
                         </div>
-                        <Progress 
-                          value={(values.actual / values.budgeted) * 100} 
+                        <Progress
+                          value={budgeted > 0 ? (actualForCategory / budgeted) * 100 : 0}
                           className="h-2"
                         />
                       </div>
-                    ))
-                  }
+                    );
+                  })}
                 </div>
               </CardContent>
             </Card>
@@ -309,7 +344,7 @@ export const ProjectPerformanceWindow: React.FC<ProjectPerformanceWindowProps> =
               <CardContent>
                 <div className="space-y-2">
                   <div className="flex justify-between p-3 bg-muted rounded">
-                    <span>Total Variance</span>
+                    <span>Vs plan target</span>
                     <span className={`font-bold ${budgetMetrics.variance >= 0 ? 'text-success' : 'text-destructive-soft'}`}>
                       ${budgetMetrics.variance.toFixed(2)} ({budgetMetrics.variancePercent.toFixed(1)}%)
                     </span>
@@ -317,7 +352,12 @@ export const ProjectPerformanceWindow: React.FC<ProjectPerformanceWindowProps> =
                   {budgetMetrics.variance < 0 && (
                     <div className="p-3 bg-destructive-soft/10 border border-destructive-soft/40 rounded text-sm">
                       <AlertTriangle className="w-4 h-4 inline mr-2 text-destructive-soft" />
-                      Over budget by ${Math.abs(budgetMetrics.variance).toFixed(2)}
+                      Over plan target by ${Math.abs(budgetMetrics.variance).toFixed(2)}
+                    </div>
+                  )}
+                  {budgetMetrics.goal != null && budgetMetrics.overGoalBy != null && budgetMetrics.overGoalBy > 0 && (
+                    <div className="p-3 bg-muted rounded text-sm text-muted-foreground">
+                      Plan is ${budgetMetrics.overGoalBy.toFixed(2)} over kickoff goal (${budgetMetrics.goal.toFixed(2)})
                     </div>
                   )}
                 </div>

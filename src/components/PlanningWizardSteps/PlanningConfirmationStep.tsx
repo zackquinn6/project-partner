@@ -476,7 +476,7 @@ export function PlanningConfirmationStep({
                     calculatedBudgetLabel !== null ? (
                       <div className={cn(HIGHLIGHT_CARD_CLASSNAME, 'grid gap-3 text-sm sm:grid-cols-2')}>
                         <div>
-                          <p className="text-xs text-muted-foreground">Goal Budget</p>
+                          <p className="text-xs text-muted-foreground">Kickoff goal</p>
                           <p className="font-medium text-foreground">
                             {originalBudgetLabel ?? (
                               <span className="font-normal text-muted-foreground">Not set at kickoff</span>
@@ -484,7 +484,7 @@ export function PlanningConfirmationStep({
                           </p>
                         </div>
                         <div>
-                          <p className="text-xs text-muted-foreground">Calculated Budget</p>
+                          <p className="text-xs text-muted-foreground">Plan target</p>
                           <p className="font-medium text-foreground">
                             {!budgetToolSelected ? (
                               <span className="font-normal text-muted-foreground">N/A</span>

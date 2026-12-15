@@ -1,6 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Dialog, DialogHeader, DialogTitle, DialogPortal, DialogOverlay } from '@/components/ui/dialog';
-import * as DialogPrimitive from '@radix-ui/react-dialog';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Dialog, DialogHeader, DialogTitle, DialogPortal } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import {
   belowAppHeaderCenteredWindowClasses,
@@ -9,13 +8,30 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { Card, CardContent, CardDescription } from '@/components/ui/card';
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@/components/ui/accordion';
 import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
-import { TrendingUp, Plus, Trash2, Upload, DollarSign, Edit, Save } from 'lucide-react';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import {
+  TrendingUp,
+  Plus,
+  Trash2,
+  Upload,
+  Edit,
+  Save,
+} from 'lucide-react';
 import { PlanningToolWindowHeaderActions } from '@/components/PlanningWizardSteps/PlanningToolWindowHeaderActions';
 import { PlanningToolContextBanner } from '@/components/PlanningWizardSteps/PlanningToolContextBanner';
 import {
@@ -29,15 +45,31 @@ import { useProject } from '@/contexts/ProjectContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { reportUserFacingError } from '@/utils/errorReporting';
 import { supabase } from '@/integrations/supabase/client';
-interface BudgetLineItem {
-  id: string;
-  section: string;
-  item: string;
-  budgetedAmount: number;
-  actualAmount: number;
-  category: 'material' | 'labor' | 'tools' | 'tool-rentals' | 'other';
-  notes?: string;
-}
+import type { Database } from '@/integrations/supabase/types';
+import {
+  BUDGET_MATERIAL_TIER_OPTIONS,
+  assessQualityAlignment,
+  buildBudgetPerformanceTotals,
+  buildCostReductionOptions,
+  calculateLineAmount,
+  clampUnitCost,
+  formatCostReductionMessage,
+  isBudgetMaterialTier,
+  projectSizeLabel,
+  unitCostForTier,
+  type BudgetLineCategory,
+  type BudgetMaterialTier,
+  DEFAULT_BUDGET_MATERIAL_TIER,
+} from '@/utils/projectBudget';
+import {
+  applyShoppingQualityTierToBudgetLines,
+  buildHydrateContextFromRun,
+  loadRunBudgetLines,
+  refreshBudgetLineQuantities,
+  syncRiskContingencyBudgetLine,
+} from '@/utils/projectBudgetSync';
+
+type RunBudgetLine = Database['public']['Tables']['project_run_budget_lines']['Row'];
 
 interface ActualEntry {
   id: string;
@@ -45,7 +77,7 @@ interface ActualEntry {
   description: string;
   amount: number;
   date: string;
-  category: 'material' | 'labor' | 'tools' | 'tool-rentals' | 'other';
+  category: BudgetLineCategory;
   receiptUrl?: string;
   notes?: string;
 }
@@ -55,6 +87,14 @@ interface ProjectBudgetingWindowProps {
   onOpenChange: (open: boolean) => void;
 }
 
+const CATEGORIES: BudgetLineCategory[] = [
+  'material',
+  'labor',
+  'tools',
+  'tool-rentals',
+  'other',
+];
+
 export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
   open,
   onOpenChange,
@@ -62,56 +102,73 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
   const { toast } = useToast();
   const { user } = useAuth();
   const { currentProjectRun, updateProjectRun } = useProject();
-  const [budgetItems, setBudgetItems] = useState<BudgetLineItem[]>([]);
+
+  const [runLines, setRunLines] = useState<RunBudgetLine[]>([]);
   const [actualEntries, setActualEntries] = useState<ActualEntry[]>([]);
-  const [newItemSection, setNewItemSection] = useState('');
-  const [newItemName, setNewItemName] = useState('');
-  const [newItemAmount, setNewItemAmount] = useState('');
-  const [newItemCategory, setNewItemCategory] = useState<'material' | 'labor' | 'other'>('material');
-  const [editingItem, setEditingItem] = useState<BudgetLineItem | null>(null);
-  
-  // Get available phases for dropdown (custom and incorporated phases only, no standard phases)
-  const availablePhases = React.useMemo(() => {
-    if (!currentProjectRun?.phases || !Array.isArray(currentProjectRun.phases)) {
-      return [];
-    }
-    
-    // Filter to only show custom phases (not isStandard) and incorporated phases (isLinked)
-    // Exclude standard phases (isStandard === true && !isLinked)
-    return currentProjectRun.phases
-      .filter(phase => {
-        // Include if it's a custom phase (not standard) or an incorporated phase (linked)
-        return !phase.isStandard || phase.isLinked === true;
-      })
-      .map(phase => ({
-        id: phase.id,
-        name: phase.name
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name)); // Sort alphabetically
-  }, [currentProjectRun?.phases]);
-  const [newActualDescription, setNewActualDescription] = useState('');
-  const [newActualAmount, setNewActualAmount] = useState('');
-  const [newActualCategory, setNewActualCategory] = useState<'material' | 'labor' | 'other'>('material');
-  const [newActualDate, setNewActualDate] = useState(new Date().toISOString().split('T')[0]);
-  const [selectedLineItemForActual, setSelectedLineItemForActual] = useState<string>('');
-  const [performanceWindowOpen, setPerformanceWindowOpen] = useState(false);
-  // State to hold the budget goal value
   const [budgetGoal, setBudgetGoal] = useState<string | number | null>(null);
   const [projectBudgetDraft, setProjectBudgetDraft] = useState('');
-  const [budgetingAccordionValue, setBudgetingAccordionValue] = useState<string>('set-project-budget');
+  const [projectMaterialTier, setProjectMaterialTier] =
+    useState<BudgetMaterialTier>(DEFAULT_BUDGET_MATERIAL_TIER);
+  const [qualityMismatchDismissed, setQualityMismatchDismissed] = useState(false);
+  const [budgetingAccordionValue, setBudgetingAccordionValue] =
+    useState<string>('plan-overview');
+  const [performanceWindowOpen, setPerformanceWindowOpen] = useState(false);
 
-  // Listen for performance window open/close events
+  // User-added line form
+  const [newItemSection, setNewItemSection] = useState('Unassigned');
+  const [newItemName, setNewItemName] = useState('');
+  const [newItemAmount, setNewItemAmount] = useState('');
+  const [newItemCategory, setNewItemCategory] = useState<BudgetLineCategory>('material');
+
+  // Actuals form
+  const [newActualDescription, setNewActualDescription] = useState('');
+  const [newActualAmount, setNewActualAmount] = useState('');
+  const [newActualCategory, setNewActualCategory] = useState<BudgetLineCategory>('material');
+  const [newActualDate, setNewActualDate] = useState(
+    new Date().toISOString().split('T')[0]
+  );
+  const [selectedLineItemForActual, setSelectedLineItemForActual] = useState('');
+  const [editingActualId, setEditingActualId] = useState<string | null>(null);
+
+  const availablePhases = useMemo(() => {
+    const phases = currentProjectRun?.phases;
+    if (!phases || !Array.isArray(phases)) {
+      return [{ id: 'unassigned', name: 'Unassigned' }];
+    }
+    const mapped = phases
+      .map((phase) => ({
+        id: phase.id,
+        name: phase.name,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return [{ id: 'unassigned', name: 'Unassigned' }, ...mapped];
+  }, [currentProjectRun?.phases]);
+
+  const reloadRunLines = useCallback(async () => {
+    if (!currentProjectRun?.id) {
+      setRunLines([]);
+      return;
+    }
+    try {
+      const lines = await loadRunBudgetLines(currentProjectRun.id);
+      setRunLines(lines);
+    } catch (error) {
+      await reportUserFacingError({
+        source: 'project_budgeting',
+        operation: 'load_run_budget_lines',
+        projectRunId: currentProjectRun.id,
+        error,
+        userMessage: 'Could not load budget plan lines.',
+        notificationTitle: 'Budget load failed',
+      });
+    }
+  }, [currentProjectRun?.id]);
+
   useEffect(() => {
-    const handlePerformanceOpen = () => {
-      setPerformanceWindowOpen(true);
-    };
-    const handlePerformanceClose = () => {
-      setPerformanceWindowOpen(false);
-    };
-    
+    const handlePerformanceOpen = () => setPerformanceWindowOpen(true);
+    const handlePerformanceClose = () => setPerformanceWindowOpen(false);
     window.addEventListener('performance-window-open', handlePerformanceOpen);
     window.addEventListener('performance-window-close', handlePerformanceClose);
-    
     return () => {
       window.removeEventListener('performance-window-open', handlePerformanceOpen);
       window.removeEventListener('performance-window-close', handlePerformanceClose);
@@ -119,508 +176,534 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
   }, []);
 
   useEffect(() => {
-    // Debug: Log initial_budget value to help diagnose the issue
-    if (currentProjectRun && open) {
-      const budgetValue = (currentProjectRun as any)?.initial_budget || (currentProjectRun as any)?.initialBudget;
-      // Update budget goal state
-      setBudgetGoal(budgetValue);
-    }
-    
-    if (currentProjectRun?.budget_data) {
+    if (!open || !currentProjectRun) return;
+
+    const budgetData = currentProjectRun.budget_data;
+    const normalizedEntries: ActualEntry[] = (budgetData?.actualEntries || []).map(
+      (entry: any) => ({
+        id: entry.id || crypto.randomUUID(),
+        lineItemId: entry.lineItemId,
+        description: entry.description || '',
+        amount: typeof entry.amount === 'number' ? entry.amount : parseFloat(entry.amount) || 0,
+        date: entry.date || new Date().toISOString().split('T')[0],
+        category: (entry.category as BudgetLineCategory) || 'other',
+        receiptUrl: entry.receiptUrl,
+        notes: entry.notes,
+      })
+    );
+    setActualEntries(normalizedEntries);
+
+    const shopping = currentProjectRun.shopping_checklist_data as
+      | { qualityTierPreference?: string }
+      | undefined;
+    const tier = isBudgetMaterialTier(shopping?.qualityTierPreference)
+      ? shopping.qualityTierPreference
+      : DEFAULT_BUDGET_MATERIAL_TIER;
+    setProjectMaterialTier(tier);
+    setQualityMismatchDismissed(false);
+
+    void reloadRunLines();
+  }, [open, currentProjectRun, reloadRunLines]);
+
+  useEffect(() => {
+    if (!open || !currentProjectRun?.id || !user?.id) return;
+
+    let cancelled = false;
+    void (async () => {
       try {
-        // Handle both object and parsed JSON string
-        const budgetData = typeof currentProjectRun.budget_data === 'string' 
-          ? JSON.parse(currentProjectRun.budget_data) 
-          : currentProjectRun.budget_data;
-        
-        // Validate and normalize lineItems
-        const normalizedItems: BudgetLineItem[] = (budgetData.lineItems || []).map((item: any) => ({
-          id: item.id || `budget-${Date.now()}-${Math.random()}`,
-          section: String(item.section || ''),
-          item: String(item.item || ''),
-          budgetedAmount: typeof item.budgetedAmount === 'number' ? item.budgetedAmount : parseFloat(String(item.budgetedAmount || 0)) || 0,
-          actualAmount: typeof item.actualAmount === 'number' ? item.actualAmount : parseFloat(String(item.actualAmount || 0)) || 0,
-          category: ['material', 'labor', 'tools', 'tool-rentals', 'other'].includes(item.category) ? item.category : 'other',
-          notes: item.notes || undefined
-        }));
-        
-        // Validate and normalize actualEntries
-        const normalizedEntries: ActualEntry[] = (budgetData.actualEntries || []).map((entry: any) => ({
-          id: entry.id || `actual-${Date.now()}-${Math.random()}`,
-          lineItemId: entry.lineItemId || undefined,
-          description: String(entry.description || ''),
-          amount: typeof entry.amount === 'number' ? entry.amount : parseFloat(String(entry.amount || 0)) || 0,
-          date: entry.date || new Date().toISOString().split('T')[0],
-          category: ['material', 'labor', 'tools', 'tool-rentals', 'other'].includes(entry.category) ? entry.category : 'other',
-          receiptUrl: entry.receiptUrl || undefined,
-          notes: entry.notes || undefined
-        }));
-        
-        setBudgetItems(normalizedItems);
-        setActualEntries(normalizedEntries);
-      } catch (error) {
-        console.error('❌ Error parsing budget data:', error);
-        toast({ 
-          title: 'Error loading budget data', 
-          description: 'Some data may be corrupted. Please check your budget entries.',
-          variant: 'destructive' 
-        });
-        setBudgetItems([]);
-        setActualEntries([]);
+        const { data, error } = await supabase
+          .from('project_runs')
+          .select('initial_budget')
+          .eq('id', currentProjectRun.id)
+          .eq('user_id', user.id)
+          .maybeSingle();
+        if (error) throw error;
+        if (cancelled) return;
+        const value = data?.initial_budget ?? currentProjectRun.initial_budget ?? null;
+        setBudgetGoal(value);
+        setProjectBudgetDraft(
+          value != null && value !== '' ? String(value) : ''
+        );
+      } catch {
+        const value = currentProjectRun.initial_budget ?? null;
+        setBudgetGoal(value ?? null);
+        setProjectBudgetDraft(value != null && value !== '' ? String(value) : '');
       }
-    } else {
-      // Reset when no project run or no budget data
-      setBudgetItems([]);
-      setActualEntries([]);
-    }
-  }, [currentProjectRun]);
-  
-  // CRITICAL: Always fetch initial_budget directly from database when window opens
-  // This bypasses any context caching issues and ensures we get the latest value
-  useEffect(() => {
-    if (open && currentProjectRun?.id) {
-      const fetchBudgetGoal = async () => {
-        try {
-          const { data: freshRun, error } = await supabase
-            .from('project_runs')
-            .select('initial_budget')
-            .eq('id', currentProjectRun.id)
-            .single();
-          
-          if (error) {
-            console.error('❌ Error fetching initial_budget:', error);
-            // Fallback to context value if database fetch fails
-            const budgetFromContext = (currentProjectRun as any)?.initial_budget ?? (currentProjectRun as any)?.initialBudget ?? null;
-            setBudgetGoal(budgetFromContext);
-            return;
-          }
-          
-          if (freshRun) {
-            const budgetValue = freshRun.initial_budget || null;
-            setBudgetGoal(budgetValue);
-            
-            // Also update context if it's missing or different
-            const contextBudget = (currentProjectRun as any)?.initial_budget ?? (currentProjectRun as any)?.initialBudget ?? null;
-            if (contextBudget !== budgetValue) {
-              const updatedRun = {
-                ...currentProjectRun,
-                initial_budget: budgetValue
-              };
-              await updateProjectRun(updatedRun);
-            }
-          }
-        } catch (error) {
-          console.error('❌ Exception fetching initial_budget:', error);
-          // Fallback to context value
-          const budgetFromContext = (currentProjectRun as any)?.initial_budget ?? (currentProjectRun as any)?.initialBudget ?? null;
-          setBudgetGoal(budgetFromContext);
-        }
-      };
-      
-      fetchBudgetGoal();
-    } else if (!open) {
-      // Reset budget goal when dialog closes
-      setBudgetGoal(null);
-    }
-  }, [open, currentProjectRun?.id, updateProjectRun]);
+    })();
 
-  // Also update budget goal when currentProjectRun changes
-  useEffect(() => {
-    if (currentProjectRun) {
-      const budgetValue = (currentProjectRun as any)?.initial_budget ?? (currentProjectRun as any)?.initialBudget ?? null;
-      setBudgetGoal(budgetValue);
-    }
-  }, [currentProjectRun]);
+    return () => {
+      cancelled = true;
+    };
+  }, [open, currentProjectRun?.id, currentProjectRun?.initial_budget, user?.id]);
 
-  useEffect(() => {
-    if (!open) return;
-    const v = budgetGoal ?? null;
-    if (v === null || v === undefined || v === '') {
-      setProjectBudgetDraft('');
-      return;
-    }
-    const s = typeof v === 'string' ? v.trim() : String(v).trim();
-    if (s === '') {
-      setProjectBudgetDraft('');
-      return;
-    }
-    const n = parseFloat(s);
-    if (!isNaN(n) && n >= 0) {
-      setProjectBudgetDraft(s);
-    } else {
-      setProjectBudgetDraft('');
-    }
-  }, [open, budgetGoal]);
+  const totals = useMemo(
+    () =>
+      buildBudgetPerformanceTotals({
+        lines: runLines,
+        actualEntries,
+        initialBudget: budgetGoal ?? currentProjectRun?.initial_budget,
+      }),
+    [runLines, actualEntries, budgetGoal, currentProjectRun?.initial_budget]
+  );
 
-  useEffect(() => {
-    if (editingItem) {
-      setBudgetingAccordionValue('advanced-budget');
-    }
-  }, [editingItem]);
+  const sizeLabel = useMemo(
+    () =>
+      projectSizeLabel({
+        initialSizing: currentProjectRun?.initial_sizing,
+        scalingUnit: currentProjectRun?.scalingUnit,
+      }),
+    [currentProjectRun]
+  );
+
+  const reductionOptions = useMemo(() => {
+    if (totals.overGoalBy == null || totals.overGoalBy <= 0) return [];
+    return buildCostReductionOptions({
+      lines: runLines.map((l) => ({
+        id: l.id,
+        line_title: l.line_title,
+        category: l.category,
+        selected_quality_tier: l.selected_quality_tier,
+        selected_unit_cost: Number(l.selected_unit_cost),
+        quantity: Number(l.quantity),
+        calculated_amount: Number(l.calculated_amount),
+        unit_cost_min: Number(l.unit_cost_min),
+        unit_cost_max: Number(l.unit_cost_max),
+        unit_cost_economy: Number(l.unit_cost_economy),
+        unit_cost_mid: Number(l.unit_cost_mid),
+        unit_cost_premium: Number(l.unit_cost_premium),
+        source_kind: l.source_kind,
+      })),
+      overGoalBy: totals.overGoalBy,
+      sizeLabel,
+    });
+  }, [runLines, totals.overGoalBy, sizeLabel]);
+
+  const qualityAlignment = useMemo(
+    () =>
+      assessQualityAlignment({
+        initialQualityGoal: currentProjectRun?.initial_quality_goal,
+        materialTier: projectMaterialTier,
+      }),
+    [currentProjectRun?.initial_quality_goal, projectMaterialTier]
+  );
+
+  const saveActualEntries = async (entries: ActualEntry[]) => {
+    if (!currentProjectRun) return;
+    const budgetData = {
+      lineItems: currentProjectRun.budget_data?.lineItems ?? [],
+      actualEntries: entries,
+      lastUpdated: new Date().toISOString(),
+    };
+    await updateProjectRun({
+      ...currentProjectRun,
+      budget_data: budgetData,
+    });
+    setActualEntries(entries);
+  };
 
   const applyProjectBudgetGoal = async () => {
-    if (!currentProjectRun) {
-      toast({ title: 'No project selected', variant: 'destructive' });
-      return;
-    }
-    const trimmed = projectBudgetDraft.trim();
-    if (!trimmed) {
-      toast({
-        title: 'Enter a budget amount',
-        description: 'Set a positive dollar amount for the project budget goal.',
-        variant: 'destructive',
-      });
-      return;
-    }
-    const n = parseFloat(trimmed);
-    if (isNaN(n) || n <= 0) {
+    if (!currentProjectRun) return;
+    const asString = projectBudgetDraft.trim();
+    const n = parseFloat(asString);
+    if (!asString || !Number.isFinite(n) || n <= 0) {
       toast({
         title: 'Invalid amount',
-        description: 'Enter a valid positive number.',
+        description: 'Enter a positive dollar amount for the kickoff goal.',
         variant: 'destructive',
       });
       return;
     }
-    const asString = String(n);
     try {
       await updateProjectRun({
         ...currentProjectRun,
         initial_budget: asString,
       });
       setBudgetGoal(asString);
+      toast({ title: 'Kickoff goal saved' });
     } catch (error) {
       await reportUserFacingError({
-        source: 'project_budget',
-        operation: 'update_budget_goal',
-        userId: user?.id,
+        source: 'project_budgeting',
+        operation: 'save_initial_budget',
         projectRunId: currentProjectRun.id,
         error,
-        userMessage: 'Your budget goal was not saved.',
-        notificationTitle: 'Budget goal not saved',
-        toastPresenter: 'ui-toast',
+        userMessage: 'Could not save kickoff budget goal.',
+        notificationTitle: 'Budget goal save failed',
       });
     }
   };
 
-  const saveBudgetData = async (items: BudgetLineItem[], entries: ActualEntry[]) => {
-    if (!currentProjectRun) {
-      toast({ title: 'No project selected', variant: 'destructive' });
-      return;
-    }
-
-    try {
-      const budgetData = {
-        lineItems: items,
-        actualEntries: entries,
-        lastUpdated: new Date().toISOString()
-      };
-
-      const updatedProjectRun = {
-        ...currentProjectRun,
-        budget_data: budgetData
-      };
-
-      await updateProjectRun(updatedProjectRun as any);
-      
-      // CRITICAL: Update local state immediately to reflect the saved data
-      // This ensures the UI shows the saved data even if context hasn't updated yet
-      setBudgetItems(items);
-      setActualEntries(entries);
-    } catch (error) {
-      await reportUserFacingError({
-        source: 'project_budget',
-        operation: 'save_budget_data',
-        userId: user?.id,
-        projectRunId: currentProjectRun.id,
-        error,
-        userMessage: 'Your budget was not saved.',
-        notificationTitle: 'Budget not saved',
-        toastPresenter: 'ui-toast',
-      });
-      throw error; // Re-throw so calling function knows save failed
-    }
-  };
-
-  const addBudgetItem = async () => {
-    // Validate required fields with specific messages
-    const missingFields: string[] = [];
-    
-    if (!newItemSection.trim()) {
-      missingFields.push('Section/Phase');
-    }
-    if (!newItemName.trim()) {
-      missingFields.push('Item Description');
-    }
-    if (!newItemAmount.trim()) {
-      missingFields.push('Budget Amount');
-    }
-
-    if (missingFields.length > 0) {
-      toast({ 
-        title: 'Missing Required Fields', 
-        description: `Please fill in: ${missingFields.join(', ')}`,
-        variant: 'destructive' 
-      });
-      return;
-    }
-
-    const parsedAmount = parseFloat(newItemAmount);
-    if (isNaN(parsedAmount) || parsedAmount < 0) {
-      toast({ 
-        title: 'Invalid Budget Amount', 
-        description: 'Please enter a valid positive number for Budget Amount',
-        variant: 'destructive' 
-      });
-      return;
-    }
-
-    const newItem: BudgetLineItem = {
-      id: `budget-${Date.now()}`,
-      section: newItemSection.trim(),
-      item: newItemName.trim(),
-      budgetedAmount: parsedAmount,
-      actualAmount: 0,
-      category: newItemCategory
-    };
-
-    const updatedItems = [...budgetItems, newItem];
-    setBudgetItems(updatedItems);
-    await saveBudgetData(updatedItems, actualEntries);
-
-    setNewItemSection('');
-    setNewItemName('');
-    setNewItemAmount('');
-      };
-
-  const removeBudgetItem = async (id: string) => {
-    const updatedItems = budgetItems.filter(item => item.id !== id);
-    setBudgetItems(updatedItems);
-    await saveBudgetData(updatedItems, actualEntries);
-      };
-
-  const startEditItem = (item: BudgetLineItem) => {
-    setEditingItem(item);
-    setNewItemSection(item.section);
-    setNewItemName(item.item);
-    setNewItemAmount(item.budgetedAmount.toString());
-    setNewItemCategory(item.category as any);
-  };
-
-  const cancelEditItem = () => {
-    setEditingItem(null);
-    setNewItemSection('');
-    setNewItemName('');
-    setNewItemAmount('');
-    setNewItemCategory('material');
-  };
-
-  const updateBudgetItem = async () => {
-    if (!editingItem) return;
-    
-    // Validate required fields with specific messages
-    const missingFields: string[] = [];
-    
-    if (!newItemSection.trim()) {
-      missingFields.push('Section/Phase');
-    }
-    if (!newItemName.trim()) {
-      missingFields.push('Item Description');
-    }
-    if (!newItemAmount.trim()) {
-      missingFields.push('Budget Amount');
-    }
-
-    if (missingFields.length > 0) {
-      toast({ 
-        title: 'Missing Required Fields', 
-        description: `Please fill in: ${missingFields.join(', ')}`,
-        variant: 'destructive' 
-      });
-      return;
-    }
-
-    const parsedAmount = parseFloat(newItemAmount);
-    if (isNaN(parsedAmount) || parsedAmount < 0) {
-      toast({ 
-        title: 'Invalid Budget Amount', 
-        description: 'Please enter a valid positive number for Budget Amount',
-        variant: 'destructive' 
-      });
-      return;
-    }
-
-    const updatedItems = budgetItems.map(item => 
-      item.id === editingItem.id 
-        ? {
-            ...item,
-            section: newItemSection.trim(),
-            item: newItemName.trim(),
-            budgetedAmount: parsedAmount,
-            category: newItemCategory
-          }
-        : item
-    );
-
-    setBudgetItems(updatedItems);
-    await saveBudgetData(updatedItems, actualEntries);
-
-    // Clear form and editing state
-    cancelEditItem();
-    
-      };
-
-  const addActualEntry = async () => {
-    if (!newActualDescription.trim() || !newActualAmount.trim()) {
-      toast({ title: 'Please fill in description and amount', variant: 'destructive' });
-      return;
-    }
-
-    const parsedAmount = parseFloat(newActualAmount);
-    if (isNaN(parsedAmount) || parsedAmount < 0) {
-      toast({ title: 'Please enter a valid positive number for amount', variant: 'destructive' });
-      return;
-    }
-
-    const newEntry: ActualEntry = {
-      id: `actual-${Date.now()}`,
-      lineItemId: selectedLineItemForActual || undefined,
-      description: newActualDescription.trim(),
-      amount: parsedAmount,
-      date: newActualDate,
-      category: newActualCategory
-    };
-
-    const updatedEntries = [...actualEntries, newEntry];
-    
-    // Update the actual amount on the budget line item if matched
-    const updatedItems = budgetItems.map(item => {
-      if (item.id === selectedLineItemForActual) {
-        return { ...item, actualAmount: item.actualAmount + newEntry.amount };
-      }
-      return item;
-    });
-
-    setActualEntries(updatedEntries);
-    setBudgetItems(updatedItems);
-    await saveBudgetData(updatedItems, updatedEntries);
-
-    setNewActualDescription('');
-    setNewActualAmount('');
-    setSelectedLineItemForActual('');
-      };
-
-  const handleReceiptUpload = async (entryId: string, file: File) => {
+  const persistShoppingTier = async (tier: BudgetMaterialTier) => {
     if (!currentProjectRun) return;
+    const prev = currentProjectRun.shopping_checklist_data || {};
+    await updateProjectRun({
+      ...currentProjectRun,
+      shopping_checklist_data: {
+        ...prev,
+        qualityTierPreference: tier,
+      },
+    });
+  };
+
+  const handleProjectMaterialTierChange = async (tier: BudgetMaterialTier) => {
+    if (!currentProjectRun?.id) return;
+    setProjectMaterialTier(tier);
+    setQualityMismatchDismissed(false);
+    try {
+      await persistShoppingTier(tier);
+      await applyShoppingQualityTierToBudgetLines(currentProjectRun.id, tier, {
+        respectOverrides: true,
+      });
+      await reloadRunLines();
+      toast({ title: 'Material grade updated' });
+    } catch (error) {
+      await reportUserFacingError({
+        source: 'project_budgeting',
+        operation: 'apply_material_tier',
+        projectRunId: currentProjectRun.id,
+        error,
+        userMessage: 'Could not update material grade on budget lines.',
+        notificationTitle: 'Material grade sync failed',
+      });
+    }
+  };
+
+  const matchMaterialsToInstallGoal = async () => {
+    if (!qualityAlignment.installGoal || !qualityAlignment.typicalTier) return;
+    await handleProjectMaterialTierChange(qualityAlignment.typicalTier);
+  };
+
+  const updateRunLine = async (
+    lineId: string,
+    patch: Partial<RunBudgetLine>
+  ) => {
+    const { error } = await supabase
+      .from('project_run_budget_lines')
+      .update({ ...patch, updated_at: new Date().toISOString() })
+      .eq('id', lineId);
+    if (error) throw error;
+    await reloadRunLines();
+  };
+
+  const applyLowerCostOption = async (lineId: string) => {
+    const option = reductionOptions.find((o) => o.lineId === lineId);
+    const line = runLines.find((l) => l.id === lineId);
+    if (!option || !line) return;
+
+    const nextTier = option.nextTier ?? 'economy';
+    try {
+      await updateRunLine(lineId, {
+        selected_quality_tier: nextTier,
+        selected_unit_cost: option.lowerUnitCost,
+        calculated_amount: calculateLineAmount(option.lowerUnitCost, Number(line.quantity)),
+        tier_overridden: true,
+      });
+      setQualityMismatchDismissed(false);
+      toast({ title: 'Line cost lowered' });
+    } catch (error) {
+      await reportUserFacingError({
+        source: 'project_budgeting',
+        operation: 'apply_cost_reduction',
+        projectRunId: currentProjectRun?.id,
+        error,
+        userMessage: 'Could not apply cost reduction.',
+        notificationTitle: 'Cost reduction failed',
+      });
+    }
+  };
+
+  const applyProjectWideLowerTier = async () => {
+    const lower =
+      projectMaterialTier === 'premium'
+        ? 'mid'
+        : projectMaterialTier === 'mid'
+          ? 'economy'
+          : null;
+    if (!lower) {
+      toast({
+        title: 'Already at Budget grade',
+        description: 'Lower individual line unit costs toward each line minimum.',
+      });
+      return;
+    }
+    await handleProjectMaterialTierChange(lower);
+  };
+
+  const addUserBudgetLine = async () => {
+    if (!currentProjectRun?.id || !newItemName.trim() || !newItemAmount) {
+      toast({
+        title: 'Missing fields',
+        description: 'Enter an item name and budgeted amount.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    const amount = parseFloat(newItemAmount);
+    if (!Number.isFinite(amount) || amount < 0) return;
 
     try {
-      const fileExt = file.name.split('.').pop();
-      const fileName = `${currentProjectRun.id}/${entryId}.${fileExt}`;
-      
+      const { error } = await supabase.from('project_run_budget_lines').insert({
+        project_run_id: currentProjectRun.id,
+        template_budget_line_id: null,
+        line_title: newItemName.trim(),
+        category: newItemCategory,
+        section_label: newItemSection || 'Unassigned',
+        cost_unit: 'lump_sum',
+        unit_cost_min: amount,
+        unit_cost_max: amount,
+        unit_cost_economy: amount,
+        unit_cost_mid: amount,
+        unit_cost_premium: amount,
+        selected_quality_tier: projectMaterialTier,
+        selected_unit_cost: amount,
+        quantity: 1,
+        calculated_amount: amount,
+        scales_with_project: false,
+        quantity_per_scaling_unit: 1,
+        base_quantity: 1,
+        tier_overridden: true,
+        quantity_overridden: true,
+        source_kind: 'user',
+        display_order: runLines.length,
+      });
+      if (error) throw error;
+      setNewItemName('');
+      setNewItemAmount('');
+      await reloadRunLines();
+    } catch (error) {
+      await reportUserFacingError({
+        source: 'project_budgeting',
+        operation: 'add_user_budget_line',
+        projectRunId: currentProjectRun.id,
+        error,
+        userMessage: 'Could not add budget line.',
+        notificationTitle: 'Budget line add failed',
+      });
+    }
+  };
+
+  const deleteUserBudgetLine = async (line: RunBudgetLine) => {
+    if (line.template_budget_line_id || line.source_kind === 'risk_contingency') {
+      toast({
+        title: 'Template line',
+        description: 'Catalog and risk lines stay on the plan; adjust tier or unit cost instead.',
+      });
+      return;
+    }
+    try {
+      const { error } = await supabase
+        .from('project_run_budget_lines')
+        .delete()
+        .eq('id', line.id);
+      if (error) throw error;
+      await reloadRunLines();
+    } catch (error) {
+      await reportUserFacingError({
+        source: 'project_budgeting',
+        operation: 'delete_user_budget_line',
+        projectRunId: currentProjectRun?.id,
+        error,
+        userMessage: 'Could not delete budget line.',
+        notificationTitle: 'Budget line delete failed',
+      });
+    }
+  };
+
+  const setLineTier = async (line: RunBudgetLine, tier: BudgetMaterialTier) => {
+    const unit = clampUnitCost(
+      unitCostForTier(
+        {
+          unit_cost_min: Number(line.unit_cost_min),
+          unit_cost_max: Number(line.unit_cost_max),
+          unit_cost_economy: Number(line.unit_cost_economy),
+          unit_cost_mid: Number(line.unit_cost_mid),
+          unit_cost_premium: Number(line.unit_cost_premium),
+        },
+        tier
+      ),
+      Number(line.unit_cost_min),
+      Number(line.unit_cost_max)
+    );
+    try {
+      await updateRunLine(line.id, {
+        selected_quality_tier: tier,
+        selected_unit_cost: unit,
+        calculated_amount: calculateLineAmount(unit, Number(line.quantity)),
+        tier_overridden: true,
+      });
+    } catch (error) {
+      await reportUserFacingError({
+        source: 'project_budgeting',
+        operation: 'set_line_tier',
+        projectRunId: currentProjectRun?.id,
+        error,
+        userMessage: 'Could not update line material grade.',
+        notificationTitle: 'Line update failed',
+      });
+    }
+  };
+
+  const addOrUpdateActual = async () => {
+    if (!newActualDescription.trim() || !newActualAmount) {
+      toast({
+        title: 'Missing fields',
+        description: 'Enter a description and amount.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    const amount = parseFloat(newActualAmount);
+    if (!Number.isFinite(amount)) return;
+
+    let entries: ActualEntry[];
+    if (editingActualId) {
+      entries = actualEntries.map((e) =>
+        e.id === editingActualId
+          ? {
+              ...e,
+              description: newActualDescription.trim(),
+              amount,
+              date: newActualDate,
+              category: newActualCategory,
+              lineItemId: selectedLineItemForActual || undefined,
+            }
+          : e
+      );
+    } else {
+      entries = [
+        ...actualEntries,
+        {
+          id: crypto.randomUUID(),
+          description: newActualDescription.trim(),
+          amount,
+          date: newActualDate,
+          category: newActualCategory,
+          lineItemId: selectedLineItemForActual || undefined,
+        },
+      ];
+    }
+
+    try {
+      await saveActualEntries(entries);
+      setNewActualDescription('');
+      setNewActualAmount('');
+      setSelectedLineItemForActual('');
+      setEditingActualId(null);
+      toast({ title: editingActualId ? 'Spend updated' : 'Spend recorded' });
+    } catch (error) {
+      await reportUserFacingError({
+        source: 'project_budgeting',
+        operation: 'save_actual_entry',
+        projectRunId: currentProjectRun?.id,
+        error,
+        userMessage: 'Could not save actual spend.',
+        notificationTitle: 'Spend save failed',
+      });
+    }
+  };
+
+  const startEditActual = (entry: ActualEntry) => {
+    setEditingActualId(entry.id);
+    setNewActualDescription(entry.description);
+    setNewActualAmount(String(entry.amount));
+    setNewActualDate(entry.date);
+    setNewActualCategory(entry.category);
+    setSelectedLineItemForActual(entry.lineItemId || '');
+    setBudgetingAccordionValue('actual-spend');
+  };
+
+  const deleteActual = async (id: string) => {
+    try {
+      await saveActualEntries(actualEntries.filter((e) => e.id !== id));
+      if (editingActualId === id) setEditingActualId(null);
+    } catch (error) {
+      await reportUserFacingError({
+        source: 'project_budgeting',
+        operation: 'delete_actual_entry',
+        projectRunId: currentProjectRun?.id,
+        error,
+        userMessage: 'Could not delete spend entry.',
+        notificationTitle: 'Spend delete failed',
+      });
+    }
+  };
+
+  const handleReceiptUpload = async (
+    entryId: string,
+    file: File | null
+  ) => {
+    if (!file || !user || !currentProjectRun) return;
+    try {
+      const path = `${user.id}/${currentProjectRun.id}/${entryId}-${file.name}`;
       const { error: uploadError } = await supabase.storage
         .from('project-receipts')
-        .upload(fileName, file);
-
+        .upload(path, file, { upsert: true });
       if (uploadError) throw uploadError;
-
-      const { data: { publicUrl } } = supabase.storage
+      const { data: publicUrl } = supabase.storage
         .from('project-receipts')
-        .getPublicUrl(fileName);
-
-      const updatedEntries = actualEntries.map(entry =>
-        entry.id === entryId ? { ...entry, receiptUrl: publicUrl } : entry
+        .getPublicUrl(path);
+      const entries = actualEntries.map((e) =>
+        e.id === entryId ? { ...e, receiptUrl: publicUrl.publicUrl } : e
       );
-
-      setActualEntries(updatedEntries);
-      saveBudgetData(budgetItems, updatedEntries);
-          } catch (error) {
-      toast({ title: 'Failed to upload receipt', variant: 'destructive' });
+      await saveActualEntries(entries);
+    } catch (error) {
+      await reportUserFacingError({
+        source: 'project_budgeting',
+        operation: 'upload_receipt',
+        projectRunId: currentProjectRun.id,
+        error,
+        userMessage: 'Could not upload receipt.',
+        notificationTitle: 'Receipt upload failed',
+      });
     }
   };
 
-  const calculateTotals = () => {
-    const totalBudgeted = Array.isArray(budgetItems) 
-      ? budgetItems.reduce((sum, item) => {
-          if (!item) return sum;
-          const amount = typeof item.budgetedAmount === 'number' ? item.budgetedAmount : parseFloat(String(item.budgetedAmount || 0)) || 0;
-          return sum + amount;
-        }, 0)
-      : 0;
-    const totalActual = Array.isArray(actualEntries)
-      ? actualEntries.reduce((sum, entry) => {
-          if (!entry) return sum;
-          const amount = typeof entry.amount === 'number' ? entry.amount : parseFloat(String(entry.amount || 0)) || 0;
-          return sum + amount;
-        }, 0)
-      : 0;
-    const variance = totalBudgeted - totalActual;
-    return { totalBudgeted, totalActual, variance };
-  };
+  // Refresh qty drivers, risk contingency, and lines when opening
+  useEffect(() => {
+    if (!open || !currentProjectRun?.id) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const ctx = await buildHydrateContextFromRun(currentProjectRun.id);
+        if (cancelled) return;
+        await refreshBudgetLineQuantities(currentProjectRun.id, ctx);
+        await syncRiskContingencyBudgetLine(currentProjectRun.id, {
+          contingencyPercent: ctx.contingencyPercent,
+        });
+        if (!cancelled) await reloadRunLines();
+      } catch {
+        if (!cancelled) await reloadRunLines();
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, currentProjectRun?.id, reloadRunLines]);
 
-  const { totalBudgeted, totalActual, variance } = calculateTotals();
+  if (!currentProjectRun) return null;
 
-  /** Saved project budget goal (initial_budget); drives summary "Total Budget" when set. */
-  const projectBudgetGoalNumber = React.useMemo(() => {
-    const budgetValue =
-      budgetGoal ?? (currentProjectRun as any)?.initial_budget ?? (currentProjectRun as any)?.initialBudget ?? null;
-    if (budgetValue === null || budgetValue === undefined || budgetValue === '') {
-      return null;
-    }
-    const budgetStr = typeof budgetValue === 'string' ? budgetValue.trim() : String(budgetValue).trim();
-    if (!budgetStr) return null;
-    const budgetNum = parseFloat(budgetStr);
-    if (Number.isNaN(budgetNum) || budgetNum <= 0) return null;
-    return budgetNum;
-  }, [budgetGoal, currentProjectRun]);
-
-  const summaryTotalBudget =
-    projectBudgetGoalNumber !== null ? projectBudgetGoalNumber : totalBudgeted;
-  const summaryVariance = summaryTotalBudget - totalActual;
-
-  const getSectionTotal = (section: string) => {
-    if (!Array.isArray(budgetItems)) return { budgeted: 0, actual: 0 };
-    const sectionItems = budgetItems.filter(item => item && item.section === section);
-    const budgeted = sectionItems.reduce((sum, item) => {
-      const amount = typeof item.budgetedAmount === 'number' ? item.budgetedAmount : parseFloat(String(item.budgetedAmount || 0)) || 0;
-      return sum + amount;
-    }, 0);
-    const actual = sectionItems.reduce((sum, item) => {
-      const amount = typeof item.actualAmount === 'number' ? item.actualAmount : parseFloat(String(item.actualAmount || 0)) || 0;
-      return sum + amount;
-    }, 0);
-    return { budgeted, actual };
-  };
-
-  const uniqueSections = Array.isArray(budgetItems) 
-    ? [...new Set(budgetItems.filter(item => item && item.section).map(item => item.section))]
-    : [];
+  const showMismatch =
+    !qualityAlignment.aligned &&
+    qualityAlignment.installGoal != null &&
+    !qualityMismatchDismissed;
 
   return (
-    <Dialog 
-      open={open} 
+    <Dialog
+      open={open}
       onOpenChange={(newOpen) => {
-        // CRITICAL: Only close if explicitly set to false AND performance window is not open
-        // This prevents the budgeting window from closing when performance dashboard opens
-        if (!newOpen) {
-          // Check if performance window is actually open before closing
-          if (!performanceWindowOpen) {
-            onOpenChange(false);
-          }
-        }
-      }} 
+        if (!newOpen && !performanceWindowOpen) onOpenChange(false);
+      }}
       modal={false}
     >
       <DialogPortal>
-        {/* CRITICAL: Manually control overlay visibility for modal={false} dialogs */}
-        {/* Radix UI doesn't automatically manage overlay state when modal={false} */}
         {open && (
-          <div 
+          <div
             className={cn(
-              "bg-black/60 backdrop-blur-md fixed inset-0 z-[90] transition-opacity duration-200",
+              'bg-black/60 backdrop-blur-md fixed inset-0 z-[90] transition-opacity duration-200',
               belowAppHeaderOverlayClasses
             )}
-            style={{ 
+            style={{
               opacity: open ? 1 : 0,
-              pointerEvents: open ? 'auto' : 'none'
+              pointerEvents: open ? 'auto' : 'none',
             }}
             aria-hidden="true"
           />
@@ -629,522 +712,575 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
           {...({ 'data-dialog-content': true } as any)}
           onClick={(e) => e.stopPropagation()}
           className={cn(
-            // Mobile: Full screen. Desktop: center below the app header.
-            "fixed inset-0 z-[91] md:fixed",
+            'fixed inset-0 z-[91] md:fixed',
             belowAppHeaderCenteredWindowClasses,
-            "bg-background md:border md:rounded-lg shadow-lg",
-            "flex flex-col overflow-hidden"
+            'bg-background md:border md:rounded-lg shadow-lg',
+            'flex flex-col overflow-hidden'
           )}
-          style={{ 
-            pointerEvents: 'auto',
-            position: 'fixed'
-          }}
-          {...({ onPointerDownOutside: (e: any) => {
-            // CRITICAL: Prevent closing when clicking outside if performance window is open
-            if (performanceWindowOpen) {
-              e.preventDefault();
-              return;
-            }
-            // Also prevent closing when clicking on another dialog
-            const target = e.target as HTMLElement;
-            if (target.closest('[data-dialog-content]') && target.closest('[data-dialog-content]') !== e.currentTarget) {
-              e.preventDefault();
-            }
-          } } as any)}
+          style={{ pointerEvents: 'auto' }}
+          {...({
+            onPointerDownOutside: (e: any) => {
+              if (performanceWindowOpen) {
+                e.preventDefault();
+                return;
+              }
+              const target = e.target as HTMLElement;
+              if (
+                target.closest('[data-dialog-content]') &&
+                target.closest('[data-dialog-content]') !== e.currentTarget
+              ) {
+                e.preventDefault();
+              }
+            },
+          } as any)}
         >
-        <DialogHeader className={cn(PLANNING_TOOL_WINDOW_HEADER_CLASSNAME, 'flex-shrink-0')}>
-          <DialogTitle className={PLANNING_TOOL_WINDOW_TITLE_CLASSNAME}>
-            Budget
-          </DialogTitle>
-          <PlanningToolWindowHeaderActions
-            onCancel={() => onOpenChange(false)}
-            onSaveAndClose={() => onOpenChange(false)}
-          />
-        </DialogHeader>
-        <div className={cn('flex-1 overflow-y-auto', PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME)}>
-          <PlanningToolContextBanner
-            projectRun={currentProjectRun}
-            label="Budget goal"
-            detail={(() => {
-              const budgetValue =
-                budgetGoal ??
-                (currentProjectRun as any)?.initial_budget ??
-                (currentProjectRun as any)?.initialBudget ??
-                null;
-              if (budgetValue === null || budgetValue === undefined || budgetValue === '') {
-                return null;
+          <DialogHeader
+            className={cn(PLANNING_TOOL_WINDOW_HEADER_CLASSNAME, 'flex-shrink-0')}
+          >
+            <DialogTitle className={PLANNING_TOOL_WINDOW_TITLE_CLASSNAME}>
+              Budget
+            </DialogTitle>
+            <PlanningToolWindowHeaderActions
+              onCancel={() => onOpenChange(false)}
+              onSaveAndClose={() => onOpenChange(false)}
+            />
+          </DialogHeader>
+
+          <div
+            className={cn(
+              'flex-1 overflow-y-auto',
+              PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME
+            )}
+          >
+            <PlanningToolContextBanner
+              projectRun={currentProjectRun}
+              label="Plan target"
+              detail={
+                totals.target > 0
+                  ? `$${totals.target.toLocaleString('en-US', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}`
+                  : null
               }
-              const budgetStr =
-                typeof budgetValue === 'string' ? budgetValue.trim() : String(budgetValue).trim();
-              const budgetNum = budgetStr ? parseFloat(budgetStr) : NaN;
-              if (budgetStr && !isNaN(budgetNum) && budgetNum > 0) {
-                return `$${budgetNum.toLocaleString('en-US', {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}`;
-              }
-              return null;
-            })()}
-            flush
-            className="mb-4"
-            trailing={(() => {
-              const budgetValue =
-                budgetGoal ??
-                (currentProjectRun as any)?.initial_budget ??
-                (currentProjectRun as any)?.initialBudget ??
-                null;
-              if (budgetValue === null || budgetValue === undefined || budgetValue === '') {
-                return null;
-              }
-              const budgetStr =
-                typeof budgetValue === 'string' ? budgetValue.trim() : String(budgetValue).trim();
-              const budgetNum = budgetStr ? parseFloat(budgetStr) : NaN;
-              if (budgetStr && !isNaN(budgetNum) && budgetNum > 0 && totalBudgeted > 0) {
-                return (
+              flush
+              className="mb-4"
+              trailing={
+                totals.goal != null ? (
                   <>
-                    <div className="mb-1 text-xs text-muted-foreground">Budgeted vs Goal</div>
-                    <div
-                      className={`text-lg font-semibold ${
-                        totalBudgeted > budgetNum ? 'text-destructive-soft' : 'text-success'
-                      }`}
-                    >
-                      ${totalBudgeted.toFixed(2)} / ${budgetNum.toFixed(2)}
+                    <div className="mb-1 text-xs text-muted-foreground">
+                      Kickoff goal
+                    </div>
+                    <div className="text-sm text-muted-foreground">
+                      ${totals.goal.toFixed(2)}
                     </div>
                   </>
-                );
+                ) : null
               }
-              return null;
-            })()}
-          />
+            />
 
-          {/* Summary Section - Stacked on mobile, side-by-side on desktop */}
-          <div className="mb-4 space-y-3 md:space-y-0">
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 md:gap-4">
-              <div className="grid grid-cols-3 gap-3 md:gap-4 flex-1">
+            <div className="mb-4 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div className="grid flex-1 grid-cols-3 gap-3">
                 <div>
-                  <div className="text-xs md:text-sm text-muted-foreground">Total Budget</div>
-                  <div className="text-xl md:text-2xl font-bold">${summaryTotalBudget.toFixed(2)}</div>
+                  <div className="text-xs text-muted-foreground md:text-sm">
+                    Plan target
+                  </div>
+                  <div className="text-xl font-bold md:text-2xl">
+                    ${totals.target.toFixed(2)}
+                  </div>
                 </div>
                 <div>
-                  <div className="text-xs md:text-sm text-muted-foreground">Total Actual</div>
-                  <div className="text-xl md:text-2xl font-bold">${totalActual.toFixed(2)}</div>
+                  <div className="text-xs text-muted-foreground md:text-sm">
+                    Actual spent
+                  </div>
+                  <div className="text-xl font-bold md:text-2xl">
+                    ${totals.actual.toFixed(2)}
+                  </div>
                 </div>
                 <div>
-                  <div className="text-xs md:text-sm text-muted-foreground">Variance</div>
-                  <div className={`text-xl md:text-2xl font-bold ${summaryVariance >= 0 ? 'text-success' : 'text-destructive-soft'}`}>
-                    ${summaryVariance.toFixed(2)}
+                  <div className="text-xs text-muted-foreground md:text-sm">
+                    Vs target
+                  </div>
+                  <div
+                    className={`text-xl font-bold md:text-2xl ${
+                      totals.varianceVsTarget >= 0
+                        ? 'text-success'
+                        : 'text-destructive-soft'
+                    }`}
+                  >
+                    ${totals.varianceVsTarget.toFixed(2)}
                   </div>
                 </div>
               </div>
               <Button
                 variant="outline"
                 size="sm"
+                className="h-11 w-full md:h-9 md:w-auto"
                 onClick={(e) => {
                   e.stopPropagation();
-                  // Signal that performance window is opening
                   setPerformanceWindowOpen(true);
                   window.dispatchEvent(new CustomEvent('performance-window-open'));
-                  // Open performance window without closing budgeting window
-                  window.dispatchEvent(new CustomEvent('open-app', { detail: { actionKey: 'project-performance' } }));
+                  window.dispatchEvent(
+                    new CustomEvent('open-app', {
+                      detail: { actionKey: 'project-performance' },
+                    })
+                  );
                 }}
-                className="h-11 w-full md:h-9 md:w-auto"
               >
-                <TrendingUp className="w-4 h-4 mr-2" />
+                <TrendingUp className="mr-2 h-4 w-4" />
                 View Performance
               </Button>
             </div>
-          </div>
 
-          <Accordion
-            type="single"
-            collapsible
-            value={budgetingAccordionValue}
-            onValueChange={(value) => setBudgetingAccordionValue(value || '')}
-            className="w-full space-y-4"
-          >
-            <AccordionItem value="set-project-budget" className="rounded-lg border bg-card px-4">
-              <AccordionTrigger className="py-4 text-lg font-semibold hover:no-underline">
-                Set project budget
-              </AccordionTrigger>
-              <AccordionContent className="pb-4">
-                <CardDescription className="mb-4">
-                  This amount is stored as the project budget goal and drives Budgeted vs Goal comparisons.
-                </CardDescription>
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                  <div className="w-40 space-y-2">
-                    <Label htmlFor="project-budget-goal-input">Amount (USD)</Label>
-                    <Input
-                      id="project-budget-goal-input"
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={projectBudgetDraft}
-                      onChange={(e) => setProjectBudgetDraft(e.target.value)}
-                      placeholder="0.00"
-                      className="h-11 md:h-10"
-                    />
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <div className="text-sm">
+                <span className="text-muted-foreground">Install quality: </span>
+                <span className="font-medium">
+                  {qualityAlignment.installLabel ?? 'Not set'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Label className="text-sm text-muted-foreground">Materials</Label>
+                <Select
+                  value={projectMaterialTier}
+                  onValueChange={(v) => {
+                    if (isBudgetMaterialTier(v)) void handleProjectMaterialTierChange(v);
+                  }}
+                >
+                  <SelectTrigger className="h-9 w-[180px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {BUDGET_MATERIAL_TIER_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {showMismatch && qualityAlignment.typicalTier && (
+              <Alert className="mb-4">
+                <AlertTitle>
+                  {qualityAlignment.installLabel} install with{' '}
+                  {qualityAlignment.materialLabel} materials
+                </AlertTitle>
+                <AlertDescription className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <span>
+                    Workmanship and material grade can differ. Most plans align them.
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      onClick={() => void matchMaterialsToInstallGoal()}
+                    >
+                      Match materials to {qualityAlignment.installLabel}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setQualityMismatchDismissed(true)}
+                    >
+                      Keep both
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    className={cn('h-11 w-full shrink-0 sm:w-auto md:h-10', PLANNING_TOOL_PRIMARY_CTA_CLASSNAME)}
-                    onClick={() => void applyProjectBudgetGoal()}
-                  >
-                    Save project budget
-                  </Button>
-                </div>
-              </AccordionContent>
-            </AccordionItem>
+                </AlertDescription>
+              </Alert>
+            )}
 
-            <AccordionItem value="advanced-budget" className="rounded-lg border bg-card px-4">
-              <AccordionTrigger className="py-4 text-lg font-semibold hover:no-underline">
-                Advanced budget planning
-              </AccordionTrigger>
-              <AccordionContent className="pb-4">
-                <div className="space-y-4">
-                  {editingItem && (
+            {totals.overGoalBy != null && totals.overGoalBy > 0 && (
+              <Alert className="mb-4 border-destructive-soft/40">
+                <AlertTitle>
+                  Project is ${totals.overGoalBy.toFixed(2)} over kickoff goal
+                </AlertTitle>
+                <AlertDescription className="space-y-2">
+                  {reductionOptions.length === 0 ? (
+                    <p>Lower unit costs on plan lines or raise the kickoff goal.</p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {reductionOptions.map((opt) => (
+                        <li
+                          key={opt.lineId}
+                          className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <span className="text-sm">
+                            {formatCostReductionMessage(opt)} Saves $
+                            {opt.lineSavings.toFixed(2)}.
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void applyLowerCostOption(opt.lineId)}
+                          >
+                            Apply
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {projectMaterialTier !== 'economy' && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => void applyProjectWideLowerTier()}
+                    >
+                      Step materials down project-wide
+                    </Button>
+                  )}
+                </AlertDescription>
+              </Alert>
+            )}
+
+            <Accordion
+              type="single"
+              collapsible
+              value={budgetingAccordionValue}
+              onValueChange={(value) => setBudgetingAccordionValue(value || '')}
+              className="w-full space-y-4"
+            >
+              <AccordionItem
+                value="plan-overview"
+                className="rounded-lg border bg-card px-4"
+              >
+                <AccordionTrigger className="py-4 text-lg font-semibold hover:no-underline">
+                  Plan lines ({runLines.length})
+                </AccordionTrigger>
+                <AccordionContent className="space-y-3 pb-4">
+                  {runLines.length === 0 && (
                     <p className="text-sm text-muted-foreground">
-                      Editing: {editingItem.item}
+                      No catalog budget lines on this run yet. Add a custom line below, or
+                      author lines on the project template.
                     </p>
                   )}
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {runLines.map((line) => (
+                    <Card key={line.id}>
+                      <CardContent className="space-y-2 py-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <div className="font-medium">{line.line_title}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {line.category}
+                              {line.section_label ? ` · ${line.section_label}` : ''}
+                              {line.tier_overridden ? ' · overridden' : ''}
+                              {line.source_kind !== 'template' && line.source_kind !== 'user'
+                                ? ` · ${line.source_kind}`
+                                : ''}
+                            </div>
+                          </div>
+                          <div className="text-right font-semibold">
+                            ${Number(line.calculated_amount).toFixed(2)}
+                          </div>
+                        </div>
+                        {line.source_kind !== 'risk_contingency' &&
+                          line.source_kind !== 'profile_contingency' && (
+                            <div className="flex flex-wrap gap-2">
+                              <Select
+                                value={
+                                  isBudgetMaterialTier(line.selected_quality_tier)
+                                    ? line.selected_quality_tier
+                                    : DEFAULT_BUDGET_MATERIAL_TIER
+                                }
+                                onValueChange={(v) => {
+                                  if (isBudgetMaterialTier(v)) void setLineTier(line, v);
+                                }}
+                              >
+                                <SelectTrigger className="h-9 w-[160px]">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {BUDGET_MATERIAL_TIER_OPTIONS.map((opt) => (
+                                    <SelectItem key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                              <Badge variant="outline">
+                                ${Number(line.selected_unit_cost).toFixed(2)} ×{' '}
+                                {Number(line.quantity).toFixed(2)}
+                              </Badge>
+                              {!line.template_budget_line_id &&
+                                line.source_kind === 'user' && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => void deleteUserBudgetLine(line)}
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </Button>
+                                )}
+                            </div>
+                          )}
+                      </CardContent>
+                    </Card>
+                  ))}
+
+                  <div className="grid grid-cols-1 gap-3 border-t pt-3 md:grid-cols-2">
                     <div>
-                      <Label>Section/Phase <span className="text-destructive-soft">*</span></Label>
-                      <Select
-                        value={newItemSection}
-                        onValueChange={setNewItemSection}
-                      >
+                      <Label>Section / phase</Label>
+                      <Select value={newItemSection} onValueChange={setNewItemSection}>
                         <SelectTrigger className="h-11 md:h-10">
                           <SelectValue placeholder="Select a phase" />
                         </SelectTrigger>
                         <SelectContent>
-                          {availablePhases.length === 0 ? (
-                            <SelectItem value="" disabled>No phases available</SelectItem>
-                          ) : (
-                            availablePhases.map(phase => (
-                              <SelectItem key={phase.id} value={phase.name}>
-                                {phase.name}
-                              </SelectItem>
-                            ))
-                          )}
+                          {availablePhases.map((phase) => (
+                            <SelectItem key={phase.id} value={phase.name}>
+                              {phase.name}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
                     <div>
-                      <Label>Item Description <span className="text-destructive-soft">*</span></Label>
+                      <Label>Item</Label>
                       <Input
                         value={newItemName}
                         onChange={(e) => setNewItemName(e.target.value)}
-                        placeholder="e.g., 2x4 Lumber"
+                        placeholder="Custom line"
                         className="h-11 md:h-10"
                       />
                     </div>
-                  </div>
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div>
-                      <Label>Budget Amount <span className="text-destructive-soft">*</span></Label>
+                      <Label>Amount</Label>
                       <Input
                         type="number"
                         value={newItemAmount}
                         onChange={(e) => setNewItemAmount(e.target.value)}
-                        placeholder="0.00"
                         className="h-11 md:h-10"
                       />
                     </div>
                     <div>
                       <Label>Category</Label>
-                      <Select value={newItemCategory} onValueChange={(value: any) => setNewItemCategory(value)}>
+                      <Select
+                        value={newItemCategory}
+                        onValueChange={(v) =>
+                          setNewItemCategory(v as BudgetLineCategory)
+                        }
+                      >
                         <SelectTrigger className="h-11 md:h-10">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="material">Material</SelectItem>
-                          <SelectItem value="labor">Labor</SelectItem>
-                          <SelectItem value="tools">Tools</SelectItem>
-                          <SelectItem value="tool-rentals">Tool Rentals</SelectItem>
-                          <SelectItem value="other">Other</SelectItem>
+                          {CATEGORIES.map((c) => (
+                            <SelectItem key={c} value={c}>
+                              {c}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
                   </div>
-                  <div className="flex flex-col gap-2">
-                    <p className="text-xs text-muted-foreground">
-                      <span className="text-destructive-soft">*</span> Required fields
-                    </p>
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      {editingItem && (
-                        <Button
-                          onClick={cancelEditItem}
-                          variant="outline"
-                          className="h-11 w-full md:h-10 sm:w-auto"
-                        >
-                          Cancel
-                        </Button>
+                  <Button
+                    type="button"
+                    className={cn('h-11', PLANNING_TOOL_PRIMARY_CTA_CLASSNAME)}
+                    onClick={() => void addUserBudgetLine()}
+                  >
+                    <Plus className="mr-2 h-4 w-4" />
+                    Add custom line
+                  </Button>
+                </AccordionContent>
+              </AccordionItem>
+
+              <AccordionItem
+                value="set-project-budget"
+                className="rounded-lg border bg-card px-4"
+              >
+                <AccordionTrigger className="py-4 text-lg font-semibold hover:no-underline">
+                  Kickoff goal
+                </AccordionTrigger>
+                <AccordionContent className="pb-4">
+                  <CardDescription className="mb-4">
+                    Early estimate before line calculations. Plan target above is the working
+                    budget.
+                  </CardDescription>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                    <div className="w-40 space-y-2">
+                      <Label htmlFor="project-budget-goal-input">Amount (USD)</Label>
+                      <Input
+                        id="project-budget-goal-input"
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={projectBudgetDraft}
+                        onChange={(e) => setProjectBudgetDraft(e.target.value)}
+                        placeholder="0.00"
+                        className="h-11 md:h-10"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      className={cn(
+                        'h-11 w-full shrink-0 sm:w-auto md:h-10',
+                        PLANNING_TOOL_PRIMARY_CTA_CLASSNAME
                       )}
-                      <Button
-                        onClick={editingItem ? updateBudgetItem : addBudgetItem}
-                        className="h-11 w-full md:h-10 sm:w-auto"
+                      onClick={() => void applyProjectBudgetGoal()}
+                    >
+                      Save kickoff goal
+                    </Button>
+                  </div>
+                </AccordionContent>
+              </AccordionItem>
+
+              <AccordionItem
+                value="actual-spend"
+                className="rounded-lg border bg-card px-4"
+              >
+                <AccordionTrigger className="py-4 text-lg font-semibold hover:no-underline">
+                  Actual spend
+                </AccordionTrigger>
+                <AccordionContent className="space-y-4 pb-4">
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    <div>
+                      <Label>Description</Label>
+                      <Input
+                        value={newActualDescription}
+                        onChange={(e) => setNewActualDescription(e.target.value)}
+                        className="h-11 md:h-10"
+                      />
+                    </div>
+                    <div>
+                      <Label>Amount</Label>
+                      <Input
+                        type="number"
+                        value={newActualAmount}
+                        onChange={(e) => setNewActualAmount(e.target.value)}
+                        className="h-11 md:h-10"
+                      />
+                    </div>
+                    <div>
+                      <Label>Date</Label>
+                      <Input
+                        type="date"
+                        value={newActualDate}
+                        onChange={(e) => setNewActualDate(e.target.value)}
+                        className="h-11 md:h-10"
+                      />
+                    </div>
+                    <div>
+                      <Label>Category</Label>
+                      <Select
+                        value={newActualCategory}
+                        onValueChange={(v) =>
+                          setNewActualCategory(v as BudgetLineCategory)
+                        }
                       >
-                        {editingItem ? (
-                          <>
-                            <Save className="w-4 h-4 mr-2" />
-                            Update Line Item
-                          </>
-                        ) : (
-                          <>
-                            <Plus className="w-4 h-4 mr-2" />
-                            Add Line Item
-                          </>
-                        )}
-                      </Button>
+                        <SelectTrigger className="h-11 md:h-10">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CATEGORIES.map((c) => (
+                            <SelectItem key={c} value={c}>
+                              {c}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="md:col-span-2">
+                      <Label>Match plan line (optional)</Label>
+                      <Select
+                        value={selectedLineItemForActual || 'none'}
+                        onValueChange={(v) =>
+                          setSelectedLineItemForActual(v === 'none' ? '' : v)
+                        }
+                      >
+                        <SelectTrigger className="h-11 md:h-10">
+                          <SelectValue placeholder="None" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">None (new expense)</SelectItem>
+                          {runLines.map((line) => (
+                            <SelectItem key={line.id} value={line.id}>
+                              {line.line_title}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                   </div>
+                  <Button
+                    type="button"
+                    className={cn('h-11', PLANNING_TOOL_PRIMARY_CTA_CLASSNAME)}
+                    onClick={() => void addOrUpdateActual()}
+                  >
+                    {editingActualId ? (
+                      <>
+                        <Save className="mr-2 h-4 w-4" />
+                        Update spend
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="mr-2 h-4 w-4" />
+                        Record spend
+                      </>
+                    )}
+                  </Button>
+                  {editingActualId && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setEditingActualId(null);
+                        setNewActualDescription('');
+                        setNewActualAmount('');
+                      }}
+                    >
+                      Cancel edit
+                    </Button>
+                  )}
 
-                  <div className="space-y-4 pt-2">
-                    {uniqueSections.length === 0 ? (
-                      <Card>
-                        <CardContent className="text-center py-8">
-                          <p className="text-sm text-muted-foreground">No budget items yet. Add your first line item under Advanced Budget Planning.</p>
+                  <div className="space-y-2">
+                    {actualEntries.map((entry) => (
+                      <Card key={entry.id}>
+                        <CardContent className="flex flex-wrap items-center justify-between gap-2 py-3">
+                          <div>
+                            <div className="font-medium">{entry.description}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {entry.date} · {entry.category} · ${entry.amount.toFixed(2)}
+                              {entry.receiptUrl ? ' · receipt' : ''}
+                            </div>
+                          </div>
+                          <div className="flex gap-1">
+                            <label className="inline-flex h-9 cursor-pointer items-center rounded-md border px-2 text-xs">
+                              <Upload className="mr-1 h-3 w-3" />
+                              Receipt
+                              <input
+                                type="file"
+                                accept="image/*,application/pdf"
+                                className="hidden"
+                                onChange={(e) =>
+                                  void handleReceiptUpload(
+                                    entry.id,
+                                    e.target.files?.[0] ?? null
+                                  )
+                                }
+                              />
+                            </label>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => startEditActual(entry)}
+                            >
+                              <Edit className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => void deleteActual(entry.id)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
                         </CardContent>
                       </Card>
-                    ) : (
-                      uniqueSections.map(section => {
-                        if (!section) return null;
-                        const sectionTotals = getSectionTotal(section);
-                        const sectionItems = Array.isArray(budgetItems)
-                          ? budgetItems.filter(item => item && item.section === section)
-                          : [];
-
-                        return (
-                          <Card key={section}>
-                            <CardHeader>
-                              <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-                                <CardTitle className="text-base md:text-lg">{section}</CardTitle>
-                                <div className="text-xs md:text-sm text-muted-foreground">
-                                  Budget: ${sectionTotals.budgeted.toFixed(2)} | Actual: ${sectionTotals.actual.toFixed(2)}
-                                </div>
-                              </div>
-                            </CardHeader>
-                            <CardContent>
-                              <div className="space-y-2">
-                                {sectionItems.length === 0 ? (
-                                  <p className="text-sm text-muted-foreground">No items in this section</p>
-                                ) : (
-                                  sectionItems.map(item => {
-                                    if (!item || !item.id) return null;
-                                    const budgetedAmount = typeof item.budgetedAmount === 'number' ? item.budgetedAmount : parseFloat(String(item.budgetedAmount || 0)) || 0;
-                                    const actualAmount = typeof item.actualAmount === 'number' ? item.actualAmount : parseFloat(String(item.actualAmount || 0)) || 0;
-
-                                    return (
-                                      <div key={item.id} className="flex items-center justify-between gap-2 rounded border p-2 md:p-3">
-                                        <div className="flex-1 min-w-0">
-                                          <div className="font-medium text-sm md:text-base truncate">{item.item || 'Untitled Item'}</div>
-                                          <div className="text-xs md:text-sm text-muted-foreground mt-1">
-                                            <Badge variant="outline" className="mr-2 text-[10px] md:text-xs">{item.category || 'other'}</Badge>
-                                            <span className="block md:inline">Budget: ${budgetedAmount.toFixed(2)}</span>
-                                            <span className="hidden md:inline"> | </span>
-                                            <span className="block md:inline">Actual: ${actualAmount.toFixed(2)}</span>
-                                          </div>
-                                        </div>
-                                        <div className="flex gap-1 flex-shrink-0">
-                                          <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={() => startEditItem(item)}
-                                            className="h-11 w-11 p-0 md:h-9 md:w-9"
-                                            title="Edit item"
-                                          >
-                                            <Edit className="w-4 h-4" />
-                                          </Button>
-                                          <Button
-                                            variant="ghost"
-                                            size="sm"
-                                            onClick={() => removeBudgetItem(item.id)}
-                                            className="h-11 w-11 p-0 md:h-9 md:w-9"
-                                            title="Delete item"
-                                          >
-                                            <Trash2 className="w-4 h-4" />
-                                          </Button>
-                                        </div>
-                                      </div>
-                                    );
-                                  })
-                                )}
-                              </div>
-                            </CardContent>
-                          </Card>
-                        );
-                      })
-                    )}
+                    ))}
                   </div>
-                </div>
-              </AccordionContent>
-            </AccordionItem>
-
-            <AccordionItem value="budget-vs-actual-spend" className="rounded-lg border bg-card px-4">
-              <AccordionTrigger className="py-4 text-lg font-semibold hover:no-underline">
-                Budget vs Actual Spend
-              </AccordionTrigger>
-              <AccordionContent className="pb-4">
-                <div className="space-y-4">
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-lg">Record Actual Spend</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                        <div>
-                          <Label>Description</Label>
-                          <Input
-                            value={newActualDescription}
-                            onChange={(e) => setNewActualDescription(e.target.value)}
-                            placeholder="What did you buy?"
-                            className="h-11 md:h-10"
-                          />
-                        </div>
-                        <div>
-                          <Label>Amount</Label>
-                          <Input
-                            type="number"
-                            value={newActualAmount}
-                            onChange={(e) => setNewActualAmount(e.target.value)}
-                            placeholder="0.00"
-                            className="h-11 md:h-10"
-                          />
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                        <div>
-                          <Label>Date</Label>
-                          <Input
-                            type="date"
-                            value={newActualDate}
-                            onChange={(e) => setNewActualDate(e.target.value)}
-                            className="h-11 md:h-10"
-                          />
-                        </div>
-                        <div>
-                          <Label>Category</Label>
-                          <Select value={newActualCategory} onValueChange={(value: any) => setNewActualCategory(value)}>
-                            <SelectTrigger className="h-11 md:h-10">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="material">Material</SelectItem>
-                              <SelectItem value="labor">Labor</SelectItem>
-                              <SelectItem value="tools">Tools</SelectItem>
-                              <SelectItem value="tool-rentals">Tool Rentals</SelectItem>
-                              <SelectItem value="other">Other</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div>
-                          <Label>Match to Budget Item (Optional)</Label>
-                          <Select value={selectedLineItemForActual || 'none'} onValueChange={(value) => setSelectedLineItemForActual(value === 'none' ? '' : value)}>
-                            <SelectTrigger className="h-11 md:h-10">
-                              <SelectValue placeholder="Select item" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">None (New expense)</SelectItem>
-                              {Array.isArray(budgetItems) && budgetItems.map(item => (
-                                item && item.id ? (
-                                  <SelectItem key={item.id} value={item.id}>
-                                    {item.section || 'Uncategorized'} - {item.item || 'Untitled Item'}
-                                  </SelectItem>
-                                ) : null
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
-                      <Button
-                        onClick={async () => {
-                          try {
-                            await addActualEntry();
-                          } catch (error) {
-                            await reportUserFacingError({
-                              source: 'project_budget',
-                              operation: 'record_spend',
-                              userId: user?.id,
-                              projectRunId: currentProjectRun?.id ?? null,
-                              error,
-                              userMessage: 'Your spend was not recorded.',
-                              notificationTitle: 'Spend not recorded',
-                              toastPresenter: 'ui-toast',
-                            });
-                          }
-                        }}
-                        className="h-11 w-full md:h-10 md:w-auto"
-                      >
-                        <DollarSign className="w-4 h-4 mr-2" />
-                        Record Spend
-                      </Button>
-                    </CardContent>
-                  </Card>
-
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-lg">Actual Spending History</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="space-y-2">
-                        {!actualEntries || actualEntries.length === 0 ? (
-                          <p className="text-sm text-muted-foreground">No spending recorded yet</p>
-                        ) : (
-                          actualEntries.map(entry => {
-                            if (!entry || !entry.id) return null;
-
-                            const amount = typeof entry.amount === 'number' ? entry.amount : parseFloat(String(entry.amount || 0)) || 0;
-                            const date = entry.date || new Date().toISOString().split('T')[0];
-                            const matchedItem = entry.lineItemId && Array.isArray(budgetItems)
-                              ? budgetItems.find(i => i && i.id === entry.lineItemId)
-                              : null;
-
-                            return (
-                              <div key={entry.id} className="flex items-center justify-between gap-2 rounded border p-2 md:p-3">
-                                <div className="flex-1 min-w-0">
-                                  <div className="font-medium text-sm md:text-base truncate">{entry.description || 'Untitled Entry'}</div>
-                                  <div className="text-xs md:text-sm text-muted-foreground mt-1">
-                                    <Badge variant="outline" className="mr-2 text-[10px] md:text-xs">{entry.category || 'other'}</Badge>
-                                    <span className="block md:inline">{date}</span>
-                                    <span className="hidden md:inline"> | </span>
-                                    <span className="block md:inline">${amount.toFixed(2)}</span>
-                                    {matchedItem && (
-                                      <span className="ml-2 text-info block md:inline">
-                                        (Matched to: {matchedItem.item || 'Unknown Item'})
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                                <div className="flex gap-2 flex-shrink-0">
-                                  <label>
-                                    <input
-                                      type="file"
-                                      className="hidden"
-                                      accept="image/*,.pdf"
-                                      onChange={(e) => e.target.files?.[0] && handleReceiptUpload(entry.id, e.target.files[0])}
-                                    />
-                                    <Button variant="outline" size="sm" asChild className="h-11 w-11 p-0 md:h-9 md:w-9">
-                                      <span>
-                                        <Upload className="w-4 h-4" />
-                                      </span>
-                                    </Button>
-                                  </label>
-                                  {entry.receiptUrl && (
-                                    <Badge variant="secondary" className="text-[10px] md:text-xs">Receipt</Badge>
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                </div>
-              </AccordionContent>
-            </AccordionItem>
-          </Accordion>
-        </div>
+                </AccordionContent>
+              </AccordionItem>
+            </Accordion>
+          </div>
         </div>
       </DialogPortal>
     </Dialog>

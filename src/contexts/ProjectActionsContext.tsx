@@ -31,6 +31,7 @@ import { copyQualityLevelsToProjectRun } from '@/utils/projectQualityLevels';
 import { copyAssumptionsToProjectRun } from '@/utils/projectAssumptions';
 import { parseProjectCategoryField } from '@/utils/catalogProjectFilters';
 import { parseProjectChallengeItems } from '@/utils/projectChallengeItems';
+import { assembleProjectRunBudget } from '@/utils/projectBudgetSync';
 
 function parseCompletedStepsColumn(value: unknown): string[] {
   if (Array.isArray(value)) {
@@ -849,6 +850,25 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
       }
 
       try {
+        const templateRootIdForBudget = await resolveTemplateRootIdForRisks(project.id);
+        await assembleProjectRunBudget(data, templateRootIdForBudget);
+      } catch (budgetAssemblyError) {
+        console.error('❌ Budget assembly failed; deleting created run for consistency:', budgetAssemblyError);
+        await supabase.from('project_runs').delete().eq('id', data);
+        await reportAndThrowUserFacingError({
+          source: 'project_actions',
+          operation: 'assemble_project_run_budget',
+          userId: user.id,
+          projectId: project.id,
+          projectRunId: data,
+          error: budgetAssemblyError,
+          userMessage: 'Could not build the budget plan for this project.',
+          notificationTitle: 'Project budget assembly failed',
+          toastPresenter: 'ui-toast',
+        });
+      }
+
+      try {
         await Promise.all([copyQualityLevelsToProjectRun(data), copyAssumptionsToProjectRun(data)]);
       } catch (snapshotCopyError) {
         console.error('❌ Quality/assumptions snapshot failed; deleting created run:', snapshotCopyError);
@@ -967,6 +987,25 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
             error: riskAssemblyError,
             userMessage: 'Could not build the risk list for this project.',
             notificationTitle: 'Project risk assembly failed',
+            toastPresenter: 'ui-toast',
+          });
+        }
+
+        try {
+          const templateRootIdForBudget = await resolveTemplateRootIdForRisks(projectRunData.projectId);
+          await assembleProjectRunBudget(newProjectRunId, templateRootIdForBudget);
+        } catch (budgetAssemblyError) {
+          console.error('❌ Budget assembly failed; deleting created run:', budgetAssemblyError);
+          await supabase.from('project_runs').delete().eq('id', newProjectRunId);
+          await reportAndThrowUserFacingError({
+            source: 'project_actions',
+            operation: 'assemble_project_run_budget',
+            userId: user.id,
+            projectId: projectRunData.projectId,
+            projectRunId: newProjectRunId,
+            error: budgetAssemblyError,
+            userMessage: 'Could not build the budget plan for this project.',
+            notificationTitle: 'Project budget assembly failed',
             toastPresenter: 'ui-toast',
           });
         }

@@ -575,24 +575,52 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     return endDates.reduce((latest, d) => (d > latest ? d : latest));
   }, [currentProjectRun?.schedule_events]);
 
-  const calculatedBudgetTotal = useMemo(() => {
-    const items = currentProjectRun?.budget_data?.lineItems;
-    if (!Array.isArray(items) || items.length === 0) return null;
+  const [calculatedBudgetTotal, setCalculatedBudgetTotal] = useState<number | null>(null);
 
-    let sum = 0;
-    let hasAmount = false;
-    for (const item of items) {
-      if (!item) continue;
-      const amount =
-        typeof item.budgetedAmount === 'number'
-          ? item.budgetedAmount
-          : Number.parseFloat(String(item.budgetedAmount ?? ''));
-      if (Number.isNaN(amount)) continue;
-      sum += amount;
-      hasAmount = true;
+  useEffect(() => {
+    const runId = currentProjectRun?.id;
+    if (!runId) {
+      setCalculatedBudgetTotal(null);
+      return;
     }
-    return hasAmount ? sum : null;
-  }, [currentProjectRun?.budget_data]);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { loadRunBudgetLines } = await import('@/utils/projectBudgetSync');
+        const { sumCalculatedTarget } = await import('@/utils/projectBudget');
+        const lines = await loadRunBudgetLines(runId);
+        if (cancelled) return;
+        if (lines.length > 0) {
+          setCalculatedBudgetTotal(sumCalculatedTarget(lines));
+          return;
+        }
+      } catch {
+        // Fall through to JSONB line items
+      }
+      if (cancelled) return;
+      const items = currentProjectRun?.budget_data?.lineItems;
+      if (!Array.isArray(items) || items.length === 0) {
+        setCalculatedBudgetTotal(null);
+        return;
+      }
+      let sum = 0;
+      let hasAmount = false;
+      for (const item of items) {
+        if (!item) continue;
+        const amount =
+          typeof item.budgetedAmount === 'number'
+            ? item.budgetedAmount
+            : Number.parseFloat(String(item.budgetedAmount ?? ''));
+        if (Number.isNaN(amount)) continue;
+        sum += amount;
+        hasAmount = true;
+      }
+      setCalculatedBudgetTotal(hasAmount ? sum : null);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProjectRun?.id, currentProjectRun?.budget_data]);
 
   const shoppingSummaryForConfirm = useMemo(() => {
     const shopping = currentProjectRun?.shopping_checklist_data;

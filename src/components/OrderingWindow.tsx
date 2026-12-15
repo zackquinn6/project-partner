@@ -37,6 +37,12 @@ import {
 } from "@/utils/materialQuantity";
 import { useAuth } from "@/contexts/AuthContext";
 import { openToolioForProjectRun } from "@/utils/toolioHandoff";
+import {
+  applyShoppingQualityTierToBudgetLines,
+  buildHydrateContextFromRun,
+  refreshBudgetLineQuantities,
+} from "@/utils/projectBudgetSync";
+import { isBudgetMaterialTier } from "@/utils/projectBudget";
 
 interface OrderingWindowProps {
   open: boolean;
@@ -256,6 +262,32 @@ export function OrderingWindow({
           qualityTierPreference: nextQualityTierPreference,
         }
       });
+
+      // Keep calculated budget lines aligned with shopping material grade and waste qty.
+      if (projectRun.id) {
+        const tierChanged =
+          overrides?.qualityTierPreference != null &&
+          overrides.qualityTierPreference !== prevShoppingData.qualityTierPreference;
+        const riskChanged =
+          overrides?.materialRiskLevel != null &&
+          overrides.materialRiskLevel !== prevShoppingData.materialRiskLevel;
+
+        if (tierChanged && isBudgetMaterialTier(nextQualityTierPreference)) {
+          await applyShoppingQualityTierToBudgetLines(projectRun.id, nextQualityTierPreference, {
+            respectOverrides: true,
+          });
+        }
+        if (riskChanged || tierChanged) {
+          const ctx = await buildHydrateContextFromRun(projectRun.id);
+          await refreshBudgetLineQuantities(projectRun.id, {
+            ...ctx,
+            materialRiskLevel: nextMaterialRiskLevel,
+            materialTier: isBudgetMaterialTier(nextQualityTierPreference)
+              ? nextQualityTierPreference
+              : ctx.materialTier,
+          });
+        }
+      }
     } catch (error) {
       await reportUserFacingError({
         source: 'shopping_checklist',
