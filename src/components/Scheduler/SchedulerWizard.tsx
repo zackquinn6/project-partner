@@ -410,26 +410,39 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
               </button>
             </CollapsibleTrigger>
             <CollapsibleContent>
-              <div className="space-y-3 pt-1" onPointerDownCapture={focusSection('tempo')}>
-            <Label className="text-xs font-medium mb-2 flex items-center gap-1">
-              <Clock className="w-3 h-3" />
-              Schedule Tempo
-            </Label>
+              <div className="space-y-2 pt-1" onPointerDownCapture={focusSection('tempo')}>
+            <TooltipProvider delayDuration={100}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Label className="flex cursor-help items-center gap-1 text-xs font-medium">
+                    <Clock className="h-3 w-3" />
+                    Schedule Tempo
+                    <Info className="h-3 w-3 text-muted-foreground" />
+                  </Label>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-sm p-3 text-xs">
+                  <p>
+                    Picks which time band each step uses when building the schedule: Fast-track the
+                    low end, Steady the middle, Extended the high end.
+                  </p>
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
             <div className="grid min-w-0 grid-cols-3 gap-2">
               <Button
                 variant={scheduleTempo === 'fast_track' ? 'default' : 'outline'}
                 size="sm"
                 onClick={() => selectTempo('fast_track')}
-                className="h-auto min-h-[5.5rem] min-w-0 w-full flex flex-col items-stretch justify-start gap-1.5 overflow-hidden p-2.5 sm:min-h-[6.25rem] sm:gap-2 sm:p-3.5 text-left"
+                className="h-auto min-w-0 w-full flex flex-col items-stretch justify-start gap-1 overflow-hidden px-2.5 py-2 text-left sm:gap-1.5 sm:px-3 sm:py-2.5"
               >
-                <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-                  <Zap className={`h-4 w-4 shrink-0 sm:h-[1.125rem] sm:w-[1.125rem] ${scheduleTempo === 'fast_track' ? 'text-primary-foreground' : ''}`} />
-                  <span className={`min-w-0 text-sm font-semibold leading-tight sm:text-base ${scheduleTempo === 'fast_track' ? 'text-primary-foreground' : ''}`}>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Zap className={`h-4 w-4 shrink-0 ${scheduleTempo === 'fast_track' ? 'text-primary-foreground' : ''}`} />
+                  <span className={`min-w-0 text-sm font-semibold leading-tight ${scheduleTempo === 'fast_track' ? 'text-primary-foreground' : ''}`}>
                     Fast-track
                   </span>
                 </div>
                 <span
-                  className={`min-w-0 break-words text-xs leading-snug text-pretty sm:text-[13px] sm:leading-snug ${scheduleTempo === 'fast_track' ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}
+                  className={`min-w-0 break-words text-xs leading-snug text-pretty ${scheduleTempo === 'fast_track' ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}
                 >
                   Top 10% speed; best for skilled teams.
                 </span>
@@ -438,16 +451,16 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
                 variant={scheduleTempo === 'steady' ? 'default' : 'outline'}
                 size="sm"
                 onClick={() => selectTempo('steady')}
-                className="h-auto min-h-[5.5rem] min-w-0 w-full flex flex-col items-stretch justify-start gap-1.5 overflow-hidden p-2.5 sm:min-h-[6.25rem] sm:gap-2 sm:p-3.5 text-left"
+                className="h-auto min-w-0 w-full flex flex-col items-stretch justify-start gap-1 overflow-hidden px-2.5 py-2 text-left sm:gap-1.5 sm:px-3 sm:py-2.5"
               >
-                <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-                  <Clock className={`h-4 w-4 shrink-0 sm:h-[1.125rem] sm:w-[1.125rem] ${scheduleTempo === 'steady' ? 'text-primary-foreground' : ''}`} />
-                  <span className={`min-w-0 text-sm font-semibold leading-tight sm:text-base ${scheduleTempo === 'steady' ? 'text-primary-foreground' : ''}`}>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Clock className={`h-4 w-4 shrink-0 ${scheduleTempo === 'steady' ? 'text-primary-foreground' : ''}`} />
+                  <span className={`min-w-0 text-sm font-semibold leading-tight ${scheduleTempo === 'steady' ? 'text-primary-foreground' : ''}`}>
                     Steady
                   </span>
                 </div>
                 <span
-                  className={`min-w-0 break-words text-xs leading-snug text-pretty sm:text-[13px] sm:leading-snug ${scheduleTempo === 'steady' ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}
+                  className={`min-w-0 break-words text-xs leading-snug text-pretty ${scheduleTempo === 'steady' ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}
                 >
                   Standard pace; balanced, not rushed.
                 </span>
@@ -456,21 +469,18 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
                 variant={scheduleTempo === 'extended' ? 'default' : 'outline'}
                 size="sm"
                 onClick={() => selectTempo('extended')}
-                className="h-auto min-h-[5.5rem] min-w-0 w-full flex flex-col items-stretch justify-start gap-1.5 overflow-hidden p-2.5 sm:min-h-[6.25rem] sm:gap-2 sm:p-3.5 text-left"
+                className="h-auto min-w-0 w-full flex flex-col items-stretch justify-start gap-1 overflow-hidden px-2.5 py-2 text-left sm:gap-1.5 sm:px-3 sm:py-2.5"
               >
-                <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
-                  <Settings className={`h-4 w-4 shrink-0 sm:h-[1.125rem] sm:w-[1.125rem] ${scheduleTempo === 'extended' ? 'text-primary-foreground' : ''}`} />
-                  <span className={`min-w-0 text-sm font-semibold leading-tight sm:text-base ${scheduleTempo === 'extended' ? 'text-primary-foreground' : ''}`}>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Settings className={`h-4 w-4 shrink-0 ${scheduleTempo === 'extended' ? 'text-primary-foreground' : ''}`} />
+                  <span className={`min-w-0 text-sm font-semibold leading-tight ${scheduleTempo === 'extended' ? 'text-primary-foreground' : ''}`}>
                     Extended
                   </span>
                 </div>
                 <span
-                  className={`min-w-0 break-words text-xs leading-snug text-pretty sm:text-[13px] sm:leading-snug ${scheduleTempo === 'extended' ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}
+                  className={`min-w-0 break-words text-xs leading-snug text-pretty ${scheduleTempo === 'extended' ? 'text-primary-foreground/90' : 'text-muted-foreground'}`}
                 >
-                  <span className="block sm:inline">Longest timelines</span>
-                  <span className="max-[420px]:hidden">
-                    ; ideal for beginners or low-urgency projects.
-                  </span>
+                  Longest timelines; ideal for beginners or low-urgency projects.
                 </span>
               </Button>
             </div>
