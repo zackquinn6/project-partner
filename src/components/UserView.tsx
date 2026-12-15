@@ -149,8 +149,10 @@ import { getNativeAppById, NATIVE_APPS } from '@/utils/appsRegistry';
 import {
   mergeQualityControlSettings,
   isOutputInQualityScope,
-  parseQualityControlSettingsColumn
+  parseQualityControlSettingsColumn,
+  stepRequiresPhotoForQc,
 } from '@/utils/qualityControlSettings';
+import { useQcAdminSettings } from '@/hooks/useQcAdminSettings';
 import { isRiskFocusRun } from '@/utils/projectRunRiskFocus';
 import { 
   formatEstimatedFinishDate,
@@ -260,6 +262,7 @@ export default function UserView({
   const { refetchProjectRuns, updateProjectRunsCache } = useProjectData();
   const guarantee = useSuccessGuarantee(currentProjectRun?.id, currentProjectRun?.projectId);
   const guaranteeCovered = guarantee.coverage.status === 'covered';
+  const { requirePhotosOnStandardPhases } = useQcAdminSettings();
   /** Steps whose required gate was skipped this session (coverage already ended for the run). */
   const [bypassedGateStepIds, setBypassedGateStepIds] = useState<Set<string>>(new Set());
   const [gateBypassConfirmOpen, setGateBypassConfirmOpen] = useState(false);
@@ -2088,8 +2091,13 @@ export default function UserView({
         return false;
       }
     }
+    const photosRequired = stepRequiresPhotoForQc({
+      requirePhotosPerStep: qc.require_photos_per_step,
+      requirePhotosOnStandardPhases,
+      phaseIsStandard: getCurrentPhase()?.isStandard === true,
+    });
     if (
-      qc.require_photos_per_step &&
+      photosRequired &&
       currentProjectRun &&
       currentStep &&
       step.id === currentStep.id &&
@@ -2171,7 +2179,12 @@ export default function UserView({
         requiredOutputs.length === 0 ||
         requiredOutputs.every((output) => stepCheckedOutputs.has(output.id));
 
-      if (qc.require_photos_per_step && currentProjectRun && !gateBypassed) {
+      const photosRequired = stepRequiresPhotoForQc({
+        requirePhotosPerStep: qc.require_photos_per_step,
+        requirePhotosOnStandardPhases,
+        phaseIsStandard: getCurrentPhase()?.isStandard === true,
+      });
+      if (photosRequired && currentProjectRun && !gateBypassed) {
         const { count, error: photoCountError } = await supabase
           .from('project_run_photos')
           .select('id', { count: 'exact' })
@@ -3586,10 +3599,13 @@ export default function UserView({
             mergeQualityControlSettings(currentProjectRun?.quality_control_settings)
               .require_all_outputs
           }
-          requirePhotosPerStep={
-            mergeQualityControlSettings(currentProjectRun?.quality_control_settings)
-              .require_photos_per_step
-          }
+          requirePhotosPerStep={stepRequiresPhotoForQc({
+            requirePhotosPerStep: mergeQualityControlSettings(
+              currentProjectRun?.quality_control_settings
+            ).require_photos_per_step,
+            requirePhotosOnStandardPhases,
+            phaseIsStandard: getCurrentPhase()?.isStandard === true,
+          })}
           stepPhotoCount={stepPhotoCountForCompletion ?? 0}
           onUploadPhoto={() => setMobilePhotoUploadOpen(true)}
           canCompleteStep={areAllOutputsCompleted(currentStep)}
@@ -3905,7 +3921,11 @@ export default function UserView({
                                 {optional.map((output) => renderRow(output, true))}
                               </>
                             )}
-                            {qc.require_photos_per_step && (
+                            {stepRequiresPhotoForQc({
+                              requirePhotosPerStep: qc.require_photos_per_step,
+                              requirePhotosOnStandardPhases,
+                              phaseIsStandard: getCurrentPhase()?.isStandard === true,
+                            }) && (
                               <p className="text-xs text-warning-soft bg-warning-soft/10 border border-warning-soft/40 rounded-md px-2 py-1.5 mt-2">
                                 Quality Control: add at least one photo tagged to this step before marking it
                                 complete.

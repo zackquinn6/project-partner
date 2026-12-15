@@ -40,6 +40,7 @@ import { BetaModeToggle } from './BetaModeToggle';
 import { PartnerAppToggles } from './PartnerAppToggles';
 import { AiFeatureToggles } from '@/components/admin/AiFeatureToggles';
 import { PublicSiteSettingsCard } from '@/components/admin/PublicSiteSettingsCard';
+import { QualityControlAdminCard } from '@/components/admin/QualityControlAdminCard';
 import { ToolioServedStatsCard } from '@/components/admin/ToolioServedStatsCard';
 import { AppManager } from './AppManager';
 import { ProjectSkillAssessmentsAdmin } from '@/components/ProjectSkillAssessmentsAdmin';
@@ -475,6 +476,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
               </div>
               <div className="md:px-6 md:py-5 md:[&>div]:rounded-none md:[&>div]:border-0 md:[&>div]:shadow-none">
                 <PublicSiteSettingsCard />
+              </div>
+              <div className="md:px-6 md:py-5 md:[&>div]:rounded-none md:[&>div]:border-0 md:[&>div]:shadow-none">
+                <QualityControlAdminCard />
               </div>
               <div className="md:px-6 md:py-5 md:[&>div]:rounded-none md:[&>div]:border-0 md:[&>div]:shadow-none">
                 <ToolioServedStatsCard />
