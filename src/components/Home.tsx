@@ -2,6 +2,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import { useGlobalPublicSettings } from '@/hooks/useGlobalPublicSettings';
 import { useAiFeatureSettings } from '@/hooks/useAiFeatureSettings';
+import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -44,6 +45,7 @@ export default function Home({
   const {
     user
   } = useAuth();
+  const { isToolRentalsVisible } = usePartnerAppSettings();
   const stats = useWorkshopDashboardStatsContext();
   const navigate = useNavigate();
   const {
@@ -383,6 +385,7 @@ export default function Home({
                         <ArrowRight className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                       </div>
                       
+                      {isToolRentalsVisible && (
                       <div className="flex items-center gap-3 p-3 sm:p-4 cursor-pointer hover:bg-accent/50 transition-colors" onClick={() => window.dispatchEvent(new CustomEvent('show-tool-rentals'))}>
                         <div className="w-10 h-10 bg-primary/10 rounded-lg flex items-center justify-center flex-shrink-0">
                           <Hammer className="h-5 w-5 text-primary" />
@@ -393,6 +396,7 @@ export default function Home({
                         </div>
                         <ArrowRight className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                       </div>
+                      )}
                       
                       {aiRepairEnabled && (
                         <div className="flex items-center gap-3 p-3 sm:p-4 cursor-pointer hover:bg-accent/50 transition-colors" onClick={() => window.dispatchEvent(new CustomEvent('show-ai-repair'))}>

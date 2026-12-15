@@ -44,7 +44,7 @@ export const ScheduleStep: React.FC<ScheduleStepProps> = ({
             <div className={PLANNING_WIZARD_STEP_ACTION_SLOT_CLASSNAME}>
               <div className={PLANNING_WIZARD_STEP_BUTTON_WRAP_CLASSNAME}>
                 <p className={PLANNING_WIZARD_STEP_DESCRIPTION_CLASSNAME}>
-                  Scheduling puts a realistic timeline to the work plan
+                  Turn availability and target dates into a work timeline
                 </p>
                 <PlanningToolOpenCardButton toolId="schedule" onClick={handleOpenScheduler} />
               </div>

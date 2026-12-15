@@ -3,7 +3,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
+import {
+  isExpertSupportVisible,
+  isToolRentalsVisible,
+  isWasteRemovalVisible,
+  usePartnerAppSettings,
+} from '@/hooks/usePartnerAppSettings';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -33,70 +38,70 @@ export const PLANNING_TOOLS: {
   {
     id: 'scope',
     label: 'Scope',
-    benefit: 'Shape the work to fit your situation',
-    doneWhen: 'Scope choices are saved for this run',
+    benefit: 'Decide home, spaces, and what work is in this run',
+    doneWhen: 'Home, spaces, and required decisions are complete',
   },
   {
     id: 'assumptions',
     label: 'Assumptions',
-    benefit: 'Confirm the conditions your plan depends on',
-    doneWhen: 'Each condition is agreed or marked does not apply',
+    benefit: 'Decide which plan conditions still apply to this run',
+    doneWhen: 'Every condition is agreed or marked does not apply',
   },
   {
     id: 'schedule',
     label: 'Schedule',
-    benefit: 'Set a realistic timeline',
-    doneWhen: 'A working schedule is set',
+    benefit: 'Turn availability and target dates into a work timeline',
+    doneWhen: 'A schedule is generated and saved',
   },
   {
     id: 'communication_plan',
     label: 'Communication Plan',
     trackerLabel: 'Comms',
-    benefit: 'Decide who gets updates and how you will share progress',
-    doneWhen: 'Who gets updates and how is decided',
+    benefit: 'Name recipients, cadence, and how updates leave the app',
+    doneWhen: 'Recipients and update method are set',
   },
   {
     id: 'risk',
     label: 'Risk Radar',
-    benefit: 'Proactively avoid issues',
-    doneWhen: 'Key risks are reviewed and addressed',
+    benefit: 'Spot uncertainties that could hit timeline or budget',
+    doneWhen: 'Key risks have a handling plan',
   },
   {
     id: 'budget',
     label: 'Budget',
-    benefit: 'Set a spending target you can track',
-    doneWhen: 'Budget targets are set',
+    benefit: 'Set a plan target against the cost lines for this run',
+    doneWhen: 'Plan target is set for this run',
   },
   {
     id: 'shopping_list',
     label: 'Shopping',
-    benefit: 'Track tool & material shopping',
-    doneWhen: 'Shopping list is ready to use',
+    benefit: 'Set buy preferences and work the tools-and-materials list',
+    doneWhen: 'Shopping settings are saved for this run',
   },
   {
     id: 'tool_rentals',
     label: 'Tool Rental',
-    benefit: 'Plan what to borrow or rent with rental options matched to your area',
-    doneWhen: 'Rental needs are planned',
+    benefit: 'Open Toolio in Boston so a rental order can link to this run',
+    doneWhen: 'Toolio handoff for this run is ready',
   },
   {
     id: 'waste_removal',
     label: 'Waste Removal',
-    benefit: 'Plan disposal and debris handling during the project',
-    doneWhen: 'Disposal plan is in place',
+    benefit: 'Reserve disposal planning for this run',
+    doneWhen: 'Waste step noted until tools ship',
   },
   {
     id: 'quality_control',
     label: 'Quality',
-    benefit: 'Document results for future inspections',
-    doneWhen: 'Quality checks are configured',
+    benefit: 'Set the quality goal and how critical steps get documented',
+    doneWhen: 'Quality goal and documentation scope are set',
   },
   {
     id: 'expert_support',
     label: 'Expert Support',
     trackerLabel: 'Support',
-    benefit: 'Setup on-call expert support for when you need help',
-    doneWhen: 'Support preferences are set',
+    benefit: 'Book a live pro when in-step AI is not enough',
+    doneWhen: 'Pro booking path is available for this run',
   },
 ];
 
@@ -164,11 +169,16 @@ export function filterByPartnerAvailability(
   toolRentalsEnabled: boolean,
   wasteRemovalEnabled: boolean
 ): PlanningToolId[] {
+  const flags = {
+    partnerAppsEnabled,
+    expertSupportEnabled,
+    toolRentalsEnabled,
+    wasteRemovalEnabled,
+  };
   return ids.filter(id => {
-    if (!partnerAppsEnabled && (id === 'expert_support' || id === 'tool_rentals' || id === 'waste_removal')) return false;
-    if (id === 'expert_support' && !expertSupportEnabled) return false;
-    if (id === 'tool_rentals' && !toolRentalsEnabled) return false;
-    if (id === 'waste_removal' && !wasteRemovalEnabled) return false;
+    if (id === 'expert_support') return isExpertSupportVisible(flags);
+    if (id === 'tool_rentals') return isToolRentalsVisible(flags);
+    if (id === 'waste_removal') return isWasteRemovalVisible(flags);
     return true;
   });
 }
@@ -215,13 +225,15 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
   const [projectFocus, setProjectFocus] = useState<string | null>(null);
 
   const toolsToShow = React.useMemo(() => {
-    const filtered = PLANNING_TOOLS.filter(t => {
-      if (!partnerAppsEnabled && (t.id === 'expert_support' || t.id === 'tool_rentals' || t.id === 'waste_removal')) return false;
-      if (t.id === 'expert_support' && !expertSupportEnabled) return false;
-      if (t.id === 'tool_rentals' && !toolRentalsEnabled) return false;
-      if (t.id === 'waste_removal' && !wasteRemovalEnabled) return false;
-      return true;
-    });
+    const filtered = PLANNING_TOOLS.filter(t =>
+      filterByPartnerAvailability(
+        [t.id],
+        partnerAppsEnabled,
+        expertSupportEnabled,
+        toolRentalsEnabled,
+        wasteRemovalEnabled
+      ).length > 0
+    );
     return sortToolsForKickoffGrid(filtered);
   }, [partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled, wasteRemovalEnabled]);
 
@@ -305,13 +317,13 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
 
   const handleSelectAll = () => {
     const all = new Set(
-      PLANNING_TOOL_IDS.filter(id => {
-        if (!partnerAppsEnabled && (id === 'expert_support' || id === 'tool_rentals' || id === 'waste_removal')) return false;
-        if (id === 'expert_support' && !expertSupportEnabled) return false;
-        if (id === 'tool_rentals' && !toolRentalsEnabled) return false;
-        if (id === 'waste_removal' && !wasteRemovalEnabled) return false;
-        return true;
-      })
+      filterByPartnerAvailability(
+        [...PLANNING_TOOL_IDS],
+        partnerAppsEnabled,
+        expertSupportEnabled,
+        toolRentalsEnabled,
+        wasteRemovalEnabled
+      )
     );
     setSelected(all);
     notifySelection(all);
@@ -400,7 +412,6 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
         {toolsToShow.map(({ id, label, benefit }) => {
           const isRequired = REQUIRED_PLANNING_TOOL_IDS.includes(id);
           const isChecked = selected.has(id);
-          const blurb = id === 'scope' ? 'Make key decisions' : benefit;
           return (
             <button
               key={id}
@@ -465,7 +476,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
                       : 'line-clamp-2 text-xs leading-snug'
                   )}
                 >
-                  {blurb}
+                  {benefit}
                 </span>
               </div>
             </button>

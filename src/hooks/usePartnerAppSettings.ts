@@ -1,5 +1,25 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+
+export type PartnerAppVisibilityFlags = {
+  partnerAppsEnabled: boolean;
+  expertSupportEnabled: boolean;
+  toolRentalsEnabled: boolean;
+  wasteRemovalEnabled: boolean;
+};
+
+/** Pure visibility: master partner switch AND the per-tool flag. */
+export function isExpertSupportVisible(flags: PartnerAppVisibilityFlags): boolean {
+  return flags.partnerAppsEnabled && flags.expertSupportEnabled;
+}
+
+export function isToolRentalsVisible(flags: PartnerAppVisibilityFlags): boolean {
+  return flags.partnerAppsEnabled && flags.toolRentalsEnabled;
+}
+
+export function isWasteRemovalVisible(flags: PartnerAppVisibilityFlags): boolean {
+  return flags.partnerAppsEnabled && flags.wasteRemovalEnabled;
+}
 
 export function usePartnerAppSettings() {
   const [partnerAppsEnabled, setPartnerAppsEnabled] = useState(true);
@@ -60,11 +80,24 @@ export function usePartnerAppSettings() {
     return () => { supabase.removeChannel(channel); };
   }, []);
 
+  const flags = useMemo(
+    (): PartnerAppVisibilityFlags => ({
+      partnerAppsEnabled,
+      expertSupportEnabled,
+      toolRentalsEnabled,
+      wasteRemovalEnabled,
+    }),
+    [partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled, wasteRemovalEnabled]
+  );
+
   return {
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
     wasteRemovalEnabled,
+    isExpertSupportVisible: isExpertSupportVisible(flags),
+    isToolRentalsVisible: isToolRentalsVisible(flags),
+    isWasteRemovalVisible: isWasteRemovalVisible(flags),
     loading,
     refetch: fetchSettings
   };

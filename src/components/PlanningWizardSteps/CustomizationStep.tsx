@@ -44,7 +44,7 @@ export const CustomizationStep: React.FC<CustomizationStepProps> = ({
             <div className={PLANNING_WIZARD_STEP_ACTION_SLOT_CLASSNAME}>
               <div className={PLANNING_WIZARD_STEP_BUTTON_WRAP_CLASSNAME}>
                 <p className={PLANNING_WIZARD_STEP_DESCRIPTION_CLASSNAME}>
-                  Make the decisions that customize your project
+                  Decide home, spaces, and what work is in this run
                 </p>
                 <PlanningToolOpenCardButton toolId="scope" onClick={handleOpenCustomizer} />
               </div>

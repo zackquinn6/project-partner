@@ -52,7 +52,7 @@ export const UncertaintyStep: React.FC<UncertaintyStepProps> = ({
             <div className={PLANNING_WIZARD_STEP_ACTION_SLOT_CLASSNAME}>
               <div className={PLANNING_WIZARD_STEP_BUTTON_WRAP_CLASSNAME}>
                 <p className={PLANNING_WIZARD_STEP_DESCRIPTION_CLASSNAME}>
-                  Identify and plan for things that could impact your timeline and budget
+                  Spot uncertainties that could hit timeline or budget
                 </p>
                 <PlanningToolOpenCardButton toolId="risk" onClick={handleOpenRiskManagement} />
               </div>

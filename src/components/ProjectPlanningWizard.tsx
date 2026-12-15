@@ -830,7 +830,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
                   <div className={PLANNING_WIZARD_STEP_ACTION_SLOT_CLASSNAME}>
                     <div className={PLANNING_WIZARD_STEP_BUTTON_WRAP_CLASSNAME}>
                       <p className={PLANNING_WIZARD_STEP_DESCRIPTION_CLASSNAME}>
-                        Plan disposal and debris handling during the project.
+                        Reserve disposal planning for this run. Tools for this step are still shipping.
                       </p>
                       <PlanningToolOpenCardButton
                         toolId="waste_removal"

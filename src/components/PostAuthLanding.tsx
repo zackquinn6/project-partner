@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import { useGlobalPublicSettings } from '@/hooks/useGlobalPublicSettings';
 import { useAiFeatureSettings } from '@/hooks/useAiFeatureSettings';
+import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -27,6 +28,7 @@ export const PostAuthLanding = () => {
   const navigate = useNavigate();
   const { projectCatalogEnabled, workshopLabsAccordionEnabled } = useGlobalPublicSettings();
   const { aiRepairEnabled } = useAiFeatureSettings();
+  const { isExpertSupportVisible, isToolRentalsVisible } = usePartnerAppSettings();
   const {
     user
   } = useAuth();
@@ -164,22 +166,37 @@ export const PostAuthLanding = () => {
             },
           ]
         : []),
-      {
-        icon: HelpCircle,
-        title: 'Expert Help',
-        action: () => setShowExpertHelp(true),
-        color: 'bg-category-3 text-category-3-foreground',
-        textColor: '',
-      },
-      {
-        icon: Hammer,
-        title: 'Tool Rental',
-        action: () => setShowToolRentals(true),
-        color: 'bg-warning-soft text-warning-soft-foreground',
-        textColor: '',
-      },
+      ...(isExpertSupportVisible
+        ? [
+            {
+              icon: HelpCircle,
+              title: 'Expert Help',
+              action: () => setShowExpertHelp(true),
+              color: 'bg-category-3 text-category-3-foreground',
+              textColor: '',
+            },
+          ]
+        : []),
+      ...(isToolRentalsVisible
+        ? [
+            {
+              icon: Hammer,
+              title: 'Tool Rental',
+              action: () => setShowToolRentals(true),
+              color: 'bg-warning-soft text-warning-soft-foreground',
+              textColor: '',
+            },
+          ]
+        : []),
     ],
-    [projectCatalogEnabled, navigate, hasProjectsTier, membershipLoading]
+    [
+      projectCatalogEnabled,
+      navigate,
+      hasProjectsTier,
+      membershipLoading,
+      isExpertSupportVisible,
+      isToolRentalsVisible,
+    ]
   );
 
   // Section 3: Account
@@ -298,6 +315,7 @@ export const PostAuthLanding = () => {
                         <ArrowRight className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                       </div>
                       
+                      {isToolRentalsVisible && (
                       <div className="flex items-center gap-3 p-3 sm:p-4 cursor-pointer hover:bg-accent/50 transition-colors" onClick={() => setShowToolRentals(true)}>
                         <div className="w-10 h-10 bg-primary/10 rounded-lg flex items-center justify-center flex-shrink-0">
                           <Hammer className="h-5 w-5 text-primary" />
@@ -308,6 +326,7 @@ export const PostAuthLanding = () => {
                         </div>
                         <ArrowRight className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                       </div>
+                      )}
                       
                       {aiRepairEnabled && (
                         <div className="flex items-center gap-3 p-3 sm:p-4 cursor-pointer hover:bg-accent/50 transition-colors" onClick={() => setShowAIRepair(true)}>

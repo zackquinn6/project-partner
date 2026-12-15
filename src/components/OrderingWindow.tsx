@@ -37,6 +37,7 @@ import {
 } from "@/utils/materialQuantity";
 import { useAuth } from "@/contexts/AuthContext";
 import { openToolioForProjectRun } from "@/utils/toolioHandoff";
+import { usePartnerAppSettings } from "@/hooks/usePartnerAppSettings";
 import {
   applyShoppingQualityTierToBudgetLines,
   buildHydrateContextFromRun,
@@ -118,7 +119,11 @@ export function OrderingWindow({
     currentProjectRun,
   } = useProject();
   const { user } = useAuth();
+  const { isToolRentalsVisible } = usePartnerAppSettings();
   const [openingToolio, setOpeningToolio] = useState(false);
+  const shoppingSites = SHOPPING_SITES.filter(
+    (site) => !("toolio" in site && site.toolio) || isToolRentalsVisible
+  );
 
   const handleShoppingSite = async (site: (typeof SHOPPING_SITES)[number]) => {
     if (!("toolio" in site) || !site.toolio) {
@@ -785,7 +790,7 @@ export function OrderingWindow({
                 <div>
                   <h4 className="font-medium text-xs mb-2">Quick links</h4>
                   <div className="flex flex-wrap gap-1.5">
-                    {SHOPPING_SITES.map(site => <Button key={site.name} onClick={() => void handleShoppingSite(site)} size="sm" disabled={Boolean(("toolio" in site) && site.toolio && openingToolio)} className={`text-xs px-2 py-1 h-auto ${site.color}`}>
+                    {shoppingSites.map(site => <Button key={site.name} onClick={() => void handleShoppingSite(site)} size="sm" disabled={Boolean(("toolio" in site) && site.toolio && openingToolio)} className={`text-xs px-2 py-1 h-auto ${site.color}`}>
                         <ExternalLink className="w-2.5 h-2.5 mr-1" />
                         {site.name}
                       </Button>)}

@@ -151,7 +151,7 @@ export const NATIVE_APPS: Record<string, Omit<AppReference, 'id'>> = {
     appName: 'Waste Removal',
     appType: 'native',
     icon: 'Trash2',
-    description: 'Manage waste handling during a project (coming soon)',
+    description: 'Reserve disposal planning for a run until waste tools ship',
     actionKey: 'waste-removal',
     displayOrder: 11
   }

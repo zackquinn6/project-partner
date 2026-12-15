@@ -51,7 +51,7 @@ export const BudgetStep: React.FC<BudgetStepProps> = ({
             <div className={PLANNING_WIZARD_STEP_ACTION_SLOT_CLASSNAME}>
               <div className={PLANNING_WIZARD_STEP_BUTTON_WRAP_CLASSNAME}>
                 <p className={PLANNING_WIZARD_STEP_DESCRIPTION_CLASSNAME}>
-                  Manage finances for this project.
+                  Set a plan target against the cost lines for this run
                 </p>
                 <PlanningToolOpenCardButton toolId="budget" onClick={handleOpenBudgeting} />
               </div>

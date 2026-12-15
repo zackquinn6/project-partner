@@ -39,7 +39,7 @@ export const ToolRentalsWindow = ({ isOpen, onClose }: ToolRentalsWindowProps) =
       open={isOpen}
       onOpenChange={onClose}
       title="Tool Rental"
-      description="Find rentals and plan tool access for your project"
+      description="Find rentals and open Toolio so this run can link to a Boston kit order"
       planningToolHeader
     >
       <PlanningToolContextBanner projectRun={currentProjectRun} flush className="mb-4" />
@@ -73,22 +73,22 @@ export const ToolRentalsWindow = ({ isOpen, onClose }: ToolRentalsWindowProps) =
                   <div className="text-center space-y-4">
                     <div className="inline-flex items-center gap-2 rounded-full border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground">
                       <Wrench className="h-4 w-4" />
-                      Partner rental in Boston
+                      Project kits in Boston
                     </div>
 
                     <h2 className="text-2xl font-bold text-foreground md:text-3xl">
-                      Rent tools for this run
+                      Finish this run with the right kit
                     </h2>
 
                     <p className="text-base text-muted-foreground max-w-2xl mx-auto md:text-lg">
-                      Opens the matching Toolio project and ties the rental order back to this run.
-                      Checkout stays on Toolio.
+                      Opens the matching Toolio project for this run. Checkout stays on Toolio.
+                      When the order is placed, this run is marked as served.
                     </p>
 
                     <div className="bg-background/80 backdrop-blur rounded-lg border p-4 inline-block">
                       <p className="text-sm text-muted-foreground font-medium">
                         <MapPin className="inline h-4 w-4 mr-1" />
-                        Currently available in Boston, MA
+                        Delivery and pickup in Boston, MA
                       </p>
                     </div>
                   </div>
@@ -101,9 +101,9 @@ export const ToolRentalsWindow = ({ isOpen, onClose }: ToolRentalsWindowProps) =
                     <div className="w-12 h-12 bg-muted rounded-full flex items-center justify-center mx-auto mb-3">
                       <Calendar className="h-6 w-6 text-foreground" />
                     </div>
-                    <h3 className="font-semibold mb-2">Project packages</h3>
+                    <h3 className="font-semibold mb-2">Complete kits</h3>
                     <p className="text-sm text-muted-foreground">
-                      Toolio packages tools around projects, not single SKUs.
+                      Tools are grouped around the whole project, including the small ones that finish the job cleanly.
                     </p>
                   </CardContent>
                 </Card>
@@ -115,7 +115,7 @@ export const ToolRentalsWindow = ({ isOpen, onClose }: ToolRentalsWindowProps) =
                     </div>
                     <h3 className="font-semibold mb-2">Book on Toolio</h3>
                     <p className="text-sm text-muted-foreground">
-                      Online booking with local delivery in the Boston service area.
+                      Schedule delivery and pickup in the Boston service area from Toolio checkout.
                     </p>
                   </CardContent>
                 </Card>
@@ -125,9 +125,9 @@ export const ToolRentalsWindow = ({ isOpen, onClose }: ToolRentalsWindowProps) =
                     <div className="w-12 h-12 bg-muted rounded-full flex items-center justify-center mx-auto mb-3">
                       <Wrench className="h-6 w-6 text-foreground" />
                     </div>
-                    <h3 className="font-semibold mb-2">Connected catalogs</h3>
+                    <h3 className="font-semibold mb-2">Tied to this run</h3>
                     <p className="text-sm text-muted-foreground">
-                      Synced project and tool keys keep the matching page in sync with your plan.
+                      The handoff keeps the rental order linked to the plan you are executing here.
                     </p>
                   </CardContent>
                 </Card>
@@ -135,7 +135,7 @@ export const ToolRentalsWindow = ({ isOpen, onClose }: ToolRentalsWindowProps) =
 
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-xl">How partnering works</CardTitle>
+                  <CardTitle className="text-xl">How it works</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <div className="space-y-3">
@@ -144,7 +144,7 @@ export const ToolRentalsWindow = ({ isOpen, onClose }: ToolRentalsWindowProps) =
                         1
                       </div>
                       <p className="text-sm">
-                        Project Partner plans and executes; Toolio rents the package in Boston.
+                        Project Partner holds the plan. Toolio rents the kit in Boston.
                       </p>
                     </div>
                     <div className="flex items-start gap-3">
@@ -152,8 +152,7 @@ export const ToolRentalsWindow = ({ isOpen, onClose }: ToolRentalsWindowProps) =
                         2
                       </div>
                       <p className="text-sm">
-                        Synced families open the matching Toolio project; unkeyed runs open Toolio home with
-                        the same run handoff.
+                        Linked projects open the matching Toolio page. Other runs open Toolio home with the same handoff.
                       </p>
                     </div>
                     <div className="flex items-start gap-3">
@@ -161,7 +160,7 @@ export const ToolRentalsWindow = ({ isOpen, onClose }: ToolRentalsWindowProps) =
                         3
                       </div>
                       <p className="text-sm">
-                        When Toolio places the order, this run is marked as served for reporting.
+                        After Toolio places the order, this run is marked as served for reporting.
                       </p>
                     </div>
                   </div>

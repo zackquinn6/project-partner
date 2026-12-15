@@ -32,6 +32,7 @@ import { Phase } from '@/interfaces/Project';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 
 export interface SomethingWrongDialogProps {
   open: boolean;
@@ -112,6 +113,7 @@ export function SomethingWrongDialog({
   onAskAi,
   onScheduleSlip,
 }: SomethingWrongDialogProps) {
+  const { isToolRentalsVisible, isExpertSupportVisible } = usePartnerAppSettings();
   const [triageType, setTriageType] = useState<TriageType | null>(null);
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -308,7 +310,7 @@ export function SomethingWrongDialog({
       if (recoveryPlan.actions.includes('open_shopping')) {
         onOpenShopping?.();
       }
-      if (recoveryPlan.actions.includes('open_tool_rentals')) {
+      if (recoveryPlan.actions.includes('open_tool_rentals') && isToolRentalsVisible) {
         onOpenToolRentals?.();
       }
       if (recoveryPlan.actions.includes('schedule_slip')) {
@@ -317,7 +319,7 @@ export function SomethingWrongDialog({
       if (recoveryPlan.actions.includes('ask_ai')) {
         onAskAi?.();
       }
-      if (recoveryPlan.severity === 'stop') {
+      if (recoveryPlan.severity === 'stop' && isExpertSupportVisible) {
         onOpenExpertHelp?.();
       }
 
@@ -413,6 +415,8 @@ export function SomethingWrongDialog({
                 <div className="flex flex-wrap gap-1 pt-1">
                   {recoveryPlan.actions
                     .filter((a) => a !== 'ask_ai' || Boolean(onAskAi))
+                    .filter((a) => a !== 'open_tool_rentals' || isToolRentalsVisible)
+                    .filter((a) => a !== 'stop_and_seek_help' || isExpertSupportVisible)
                     .map((a) => (
                       <Badge key={a} variant="outline" className="text-[10px]">
                         {actionLabel(a)}

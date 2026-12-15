@@ -15,6 +15,7 @@ import * as Icons from 'lucide-react';
 import { LucideIcon } from 'lucide-react';
 import { Check, Plus } from 'lucide-react';
 import { toast } from 'sonner';
+import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 
 interface AppsLibraryDialogProps {
   open: boolean;
@@ -31,6 +32,15 @@ export const AppsLibraryDialog = ({
 }: AppsLibraryDialogProps) => {
   const [tempSelected, setTempSelected] = useState<AppReference[]>(selectedApps);
   const [nativeApps, setNativeApps] = useState<AppReference[]>([]);
+  const { isToolRentalsVisible, isWasteRemovalVisible } = usePartnerAppSettings();
+
+  const filterPartnerNativeApps = (apps: AppReference[]) =>
+    apps.filter((app) => {
+      const key = app.actionKey || app.id.replace('app-', '');
+      if (key === 'tool-access') return isToolRentalsVisible;
+      if (key === 'waste-removal') return isWasteRemovalVisible;
+      return true;
+    });
   
   // Load native apps with overrides from database (same logic as AppManager)
   useEffect(() => {
@@ -72,7 +82,7 @@ export const AppsLibraryDialog = ({
         });
         
         // Sort native apps alphabetically by name
-        const sortedApps = [...appsWithOverrides].sort((a, b) => {
+        const sortedApps = filterPartnerNativeApps([...appsWithOverrides]).sort((a, b) => {
           const nameA = (a.appName || '').toLowerCase();
           const nameB = (b.appName || '').toLowerCase();
           return nameA.localeCompare(nameB);
@@ -83,7 +93,7 @@ export const AppsLibraryDialog = ({
         console.error('Error loading apps with overrides:', error);
         // Fallback to basic native apps if override loading fails
         const allNativeApps = getAllNativeApps();
-        const sortedApps = [...allNativeApps].sort((a, b) => {
+        const sortedApps = filterPartnerNativeApps([...allNativeApps]).sort((a, b) => {
           const nameA = (a.appName || '').toLowerCase();
           const nameB = (b.appName || '').toLowerCase();
           return nameA.localeCompare(nameB);
@@ -96,7 +106,7 @@ export const AppsLibraryDialog = ({
       loadAppsWithOverrides();
       setTempSelected(selectedApps);
     }
-  }, [open, selectedApps]);
+  }, [open, selectedApps, isToolRentalsVisible, isWasteRemovalVisible]);
   
   // External app form state
   const [externalAppName, setExternalAppName] = useState('');

@@ -47,7 +47,7 @@ export const CommunicationPlanStep: React.FC<CommunicationPlanStepProps> = ({
             <div className={PLANNING_WIZARD_STEP_ACTION_SLOT_CLASSNAME}>
               <div className={PLANNING_WIZARD_STEP_BUTTON_WRAP_CLASSNAME}>
                 <p className={PLANNING_WIZARD_STEP_DESCRIPTION_CLASSNAME}>
-                  Set up who needs updates, how often, and send email or copy summaries for group chats.
+                  Name recipients, cadence, and how updates leave the app
                 </p>
                 <PlanningToolOpenCardButton toolId="communication_plan" onClick={handleOpen} />
               </div>

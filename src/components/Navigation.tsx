@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useUserRole } from '@/hooks/useUserRole';
 import { useProjectOwner } from '@/hooks/useProjectOwner';
 import { useMembership } from '@/contexts/MembershipContext';
+import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 import { FeedbackDialog } from './FeedbackDialog';
 import { ContactUsWindow } from './ContactUsWindow';
 import { UpgradePrompt } from './UpgradePrompt';
@@ -81,6 +82,7 @@ export default function Navigation({
   const { hasProjectOwnerRole } = useProjectOwner();
   const showAdminPanel = isAdmin || hasProjectOwnerRole;
   const { hasProjectsTier, hasRiskRadarTier, loading: membershipLoading, isBetaMode } = useMembership();
+  const { isExpertSupportVisible } = usePartnerAppSettings();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -112,7 +114,10 @@ export default function Navigation({
     const openFeedback = () => setShowFeedback(true);
     const openRoadmap = () => setIsRoadmapOpen(true);
     const openDocumentation = () => setIsDocumentationOpen(true);
-    const openExpertHelp = () => setIsExpertHelpOpen(true);
+    const openExpertHelp = () => {
+      if (!isExpertSupportVisible) return;
+      setIsExpertHelpOpen(true);
+    };
     window.addEventListener('open-policies-window', openPolicies);
     window.addEventListener('open-feedback-dialog', openFeedback);
     window.addEventListener('open-roadmap-window', openRoadmap);
@@ -125,7 +130,7 @@ export default function Navigation({
       window.removeEventListener('open-documentation-window', openDocumentation);
       window.removeEventListener('open-expert-help', openExpertHelp);
     };
-  }, []);
+  }, [isExpertSupportVisible]);
   useEffect(() => {
     // Only handle Navigation-specific events
     const handleToolsLibraryEvent = (event: Event) => {

@@ -29,6 +29,7 @@ import { toast } from "@/hooks/use-toast";
 import { useWorkflowMicroDecisions } from '@/hooks/useWorkflowMicroDecisions';
 import { isStepCompleted, getStepCompletionKey } from '@/utils/projectUtils';
 import { useStepInstructions } from '@/hooks/useStepInstructions';
+import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 import {
   filterSectionRowsForMicroDecisions,
   getInstructionSectionsForStep,
@@ -45,6 +46,7 @@ interface EditableUserViewProps {
 
 export default function EditableUserView({ onBackToAdmin, isAdminEditing = false }: EditableUserViewProps) {
   const { currentProject, currentProjectRun, updateProject, updateProjectRun } = useProject();
+  const { isExpertSupportVisible } = usePartnerAppSettings();
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [completedSteps, setCompletedSteps] = useState<Set<string>>(new Set());
   
@@ -756,7 +758,7 @@ export default function EditableUserView({ onBackToAdmin, isAdminEditing = false
                 </div>
               </div>
               
-              {/* Help button prominently at top */}
+              {isExpertSupportVisible && (
               <Button 
                 variant="outline" 
                 onClick={() => setExpertHelpOpen(true)}
@@ -764,6 +766,7 @@ export default function EditableUserView({ onBackToAdmin, isAdminEditing = false
               >
                 Expert Virtual Consults
               </Button>
+              )}
             </div>
           </CardHeader>
           <CardContent className="space-y-6">

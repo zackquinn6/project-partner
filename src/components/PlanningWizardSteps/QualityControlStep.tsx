@@ -39,7 +39,7 @@ export const QualityControlStep: React.FC<QualityControlStepProps> = ({
             <div className={PLANNING_WIZARD_STEP_ACTION_SLOT_CLASSNAME}>
               <div className={PLANNING_WIZARD_STEP_BUTTON_WRAP_CLASSNAME}>
                 <p className={PLANNING_WIZARD_STEP_DESCRIPTION_CLASSNAME}>
-                  Set the detail level of quality (documentation) tracking.
+                  Set the quality goal and how critical steps get documented
                 </p>
                 <PlanningToolOpenCardButton
                   toolId="quality_control"

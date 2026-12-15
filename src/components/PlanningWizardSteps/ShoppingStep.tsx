@@ -47,7 +47,7 @@ export const ShoppingStep: React.FC<ShoppingStepProps> = ({
             <div className={PLANNING_WIZARD_STEP_ACTION_SLOT_CLASSNAME}>
               <div className={PLANNING_WIZARD_STEP_BUTTON_WRAP_CLASSNAME}>
                 <p className={PLANNING_WIZARD_STEP_DESCRIPTION_CLASSNAME}>
-                  Setup your shopping list preferences
+                  Set buy preferences and work the tools-and-materials list
                 </p>
                 <PlanningToolOpenCardButton toolId="shopping_list" onClick={handleOpenShoppingList} />
               </div>

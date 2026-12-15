@@ -35,6 +35,7 @@ import { Button } from '@/components/ui/button';
 import { useLiabilityAcceptance } from '@/hooks/useLiabilityAcceptance';
 import { useGlobalPublicSettings } from '@/hooks/useGlobalPublicSettings';
 import { useAiFeatureSettings } from '@/hooks/useAiFeatureSettings';
+import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 import { LiabilityAgreementDialog } from '@/components/LiabilityAgreementDialog';
 import { RiskFocusLauncherDialog } from '@/components/RiskFocusLauncher';
 import { RiskManagementWindow } from '@/components/RiskManagementWindow';
@@ -95,6 +96,7 @@ const Index = () => {
   const { hasProjectsTier, hasRiskRadarTier, loading: membershipLoading } = useMembership();
   const { projectCatalogEnabled } = useGlobalPublicSettings();
   const { aiRepairEnabled } = useAiFeatureSettings();
+  const { isExpertSupportVisible, isToolRentalsVisible } = usePartnerAppSettings();
   const { accepted: liabilityAccepted, loading: liabilityLoading, refetch: refetchLiability } = useLiabilityAcceptance();
   const { isAdmin, loading: roleLoading } = useUserRole();
   const { hasProjectOwnerRole, loading: ownerLoading } = useProjectOwner();
@@ -370,6 +372,7 @@ const Index = () => {
 
     const handleToolRentalsEvent = (event: Event) => {
       event.stopPropagation();
+      if (!isToolRentalsVisible) return;
       setIsToolRentalsOpen(true);
     };
 
@@ -387,6 +390,7 @@ const Index = () => {
 
     const handleExpertHelpEvent = (event: Event) => {
       event.stopPropagation();
+      if (!isExpertSupportVisible) return;
       setIsExpertHelpOpen(true);
     };
 
@@ -459,7 +463,7 @@ const Index = () => {
       window.removeEventListener('open-risk-focus-register-for-run', handleOpenRiskFocusRegisterForRun);
       window.removeEventListener('open-risk-dashboard', handleOpenRiskDashboard);
     };
-  }, [isMobile, aiRepairEnabled]);
+  }, [isMobile, aiRepairEnabled, isToolRentalsVisible, isExpertSupportVisible]);
 
   // Listen for force-project-dashboard-listing event - CRITICAL for Project Dashboard button
   useEffect(() => {
@@ -700,10 +704,14 @@ const Index = () => {
         // Don't set showProfileManager here, Navigation handles this
         break;
       case 'help':
-        window.dispatchEvent(new CustomEvent('show-expert-help'));
+        if (isExpertSupportVisible) {
+          window.dispatchEvent(new CustomEvent('show-expert-help'));
+        }
         break;
       case 'expert':
-        setIsExpertHelpOpen(true);
+        if (isExpertSupportVisible) {
+          setIsExpertHelpOpen(true);
+        }
         break;
     }
   };

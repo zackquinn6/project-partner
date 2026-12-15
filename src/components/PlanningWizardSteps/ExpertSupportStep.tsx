@@ -47,7 +47,7 @@ export const ExpertSupportStep: React.FC<ExpertSupportStepProps> = ({
             <div className={PLANNING_WIZARD_STEP_ACTION_SLOT_CLASSNAME}>
               <div className={PLANNING_WIZARD_STEP_BUTTON_WRAP_CLASSNAME}>
                 <p className={PLANNING_WIZARD_STEP_DESCRIPTION_CLASSNAME}>
-                  Configure expert support so you can get guidance when you need it during your project.
+                  Book a live pro when in-step AI is not enough
                 </p>
                 <PlanningToolOpenCardButton toolId="expert_support" onClick={handleOpen} />
               </div>

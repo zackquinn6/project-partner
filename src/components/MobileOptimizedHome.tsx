@@ -26,6 +26,7 @@ import { useProject } from '@/contexts/ProjectContext';
 import { useWorkshopDashboardStatsContext } from '@/contexts/WorkshopDashboardStatsContext';
 import { useGlobalPublicSettings } from '@/hooks/useGlobalPublicSettings';
 import { useAiFeatureSettings } from '@/hooks/useAiFeatureSettings';
+import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 import { calculateProjectProgress } from '@/utils/progressCalculation';
 import { 
   Home as HomeIcon,
@@ -60,6 +61,7 @@ export function MobileOptimizedHome() {
   const navigate = useNavigate();
   const { projectCatalogEnabled, workshopLabsAccordionEnabled } = useGlobalPublicSettings();
   const { aiRepairEnabled } = useAiFeatureSettings();
+  const { isToolRentalsVisible } = usePartnerAppSettings();
   
   const [userNickname, setUserNickname] = useState<string>('');
   const [isAccountOpen, setIsAccountOpen] = useState(false);
@@ -170,13 +172,17 @@ export function MobileOptimizedHome() {
       description: 'Connect with other DIYers',
       action: () => window.dispatchEvent(new CustomEvent('show-community-posts'))
     },
-    {
-      id: 'tool-rentals',
-      icon: Hammer,
-      title: 'Tool Rental',
-      description: 'Find and rent tools nearby',
-      action: () => window.dispatchEvent(new CustomEvent('show-tool-rentals'))
-    },
+    ...(isToolRentalsVisible
+      ? [
+          {
+            id: 'tool-rentals',
+            icon: Hammer,
+            title: 'Tool Rental',
+            description: 'Find and rent tools nearby',
+            action: () => window.dispatchEvent(new CustomEvent('show-tool-rentals'))
+          },
+        ]
+      : []),
     ...(aiRepairEnabled
       ? [
           {

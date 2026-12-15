@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Card, CardTitle, CardDescription, CardHeader, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Target, Calculator, HelpCircle, Home, Calendar, Wrench, ShoppingCart, Users, FileText, TrendingUp, ChevronDown, ChevronUp, Rocket, Globe } from 'lucide-react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 
 export const FeaturesSection = () => {
   const [isExpanded, setIsExpanded] = useState(false);
+  const { isToolRentalsVisible } = usePartnerAppSettings();
 
   const coreFeatures = [
     {
@@ -32,16 +34,19 @@ export const FeaturesSection = () => {
     }
   ];
 
-  const additionalFeatures = [
-    { icon: Home, label: "Home Maintenance" },
-    { icon: Calendar, label: "Schedule" },
-    { icon: Wrench, label: "Tool Rentals" },
-    { icon: ShoppingCart, label: "Materials Ordering" },
-    { icon: Users, label: "Contractor Finder" },
-    { icon: FileText, label: "Project Analytics" },
-    { icon: TrendingUp, label: "Progress Tracking" },
-    { icon: Target, label: "Risk Manager" }
-  ];
+  const additionalFeatures = useMemo(
+    () => [
+      { icon: Home, label: "Home Maintenance" },
+      { icon: Calendar, label: "Schedule" },
+      ...(isToolRentalsVisible ? [{ icon: Wrench, label: "Tool Rentals" }] : []),
+      { icon: ShoppingCart, label: "Materials Ordering" },
+      { icon: Users, label: "Contractor Finder" },
+      { icon: FileText, label: "Project Analytics" },
+      { icon: TrendingUp, label: "Progress Tracking" },
+      { icon: Target, label: "Risk Manager" }
+    ],
+    [isToolRentalsVisible]
+  );
 
   return (
     <section className="section-spacing bg-muted/30" id="features">

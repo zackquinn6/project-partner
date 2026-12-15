@@ -113,6 +113,7 @@ import type { PlanningToolId } from '@/components/KickoffSteps/ProjectToolsStep'
 import { useUserRole } from '@/hooks/useUserRole';
 import { useGlobalPublicSettings } from '@/hooks/useGlobalPublicSettings';
 import { useAiFeatureSettings } from '@/hooks/useAiFeatureSettings';
+import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 import { useMembership } from '@/contexts/MembershipContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { UpgradePrompt } from './UpgradePrompt';
@@ -231,6 +232,11 @@ export default function UserView({
   const navigate = useNavigate();
   const { projectCatalogEnabled } = useGlobalPublicSettings();
   const { aiProjectHelpChatEnabled } = useAiFeatureSettings();
+  const {
+    isExpertSupportVisible,
+    isToolRentalsVisible,
+    isWasteRemovalVisible,
+  } = usePartnerAppSettings();
   const { isMobile } = useResponsive();
   const { isAdmin } = useUserRole();
   const { canAccessApp, hasProjectsTier, hasRiskRadarTier, loading: membershipLoading } = useMembership();
@@ -2540,6 +2546,7 @@ export default function UserView({
         window.dispatchEvent(new CustomEvent('show-tools-library-grid'));
         break;
       case 'tool-access':
+        if (!isToolRentalsVisible) break;
         setToolRentalsOpen(true);
         break;
       case 'project-budgeting':
@@ -2579,6 +2586,7 @@ export default function UserView({
         setCommunicationPlanOpen(true);
         break;
       case 'waste-removal':
+        if (!isWasteRemovalVisible) break;
         setWasteRemovalOpen(true);
         break;
       case 'project-catalog':
@@ -3504,18 +3512,26 @@ export default function UserView({
               setQualityCheckExpandSettingsAccordion(true);
               setQualityCheckOpen(true);
             }}
-            onOpenToolRentals={(options) => {
-              if (options?.fromPlanningWizard) {
-                registerPlanningWizardToolCloseCallback('toolRentals', options.onComplete);
-              }
-              setToolRentalsOpen(true);
-            }}
-            onOpenExpertSupport={(options) => {
-              if (options?.fromPlanningWizard) {
-                registerPlanningWizardToolCloseCallback('expertSupport', options.onComplete);
-              }
-              setExpertHelpOpen(true);
-            }}
+            onOpenToolRentals={
+              isToolRentalsVisible
+                ? (options) => {
+                    if (options?.fromPlanningWizard) {
+                      registerPlanningWizardToolCloseCallback('toolRentals', options.onComplete);
+                    }
+                    setToolRentalsOpen(true);
+                  }
+                : undefined
+            }
+            onOpenExpertSupport={
+              isExpertSupportVisible
+                ? (options) => {
+                    if (options?.fromPlanningWizard) {
+                      registerPlanningWizardToolCloseCallback('expertSupport', options.onComplete);
+                    }
+                    setExpertHelpOpen(true);
+                  }
+                : undefined
+            }
             onOpenCommunicationPlan={(options) => {
               if (options?.fromPlanningWizard) {
                 registerPlanningWizardToolCloseCallback('communicationPlan', options.onComplete);
@@ -3523,12 +3539,16 @@ export default function UserView({
               setCommunicationPlanFromPlanningWizard(Boolean(options?.fromPlanningWizard));
               setCommunicationPlanOpen(true);
             }}
-            onOpenWasteRemoval={(options) => {
-              if (options?.fromPlanningWizard) {
-                registerPlanningWizardToolCloseCallback('wasteRemoval', options.onComplete);
-              }
-              setWasteRemovalOpen(true);
-            }}
+            onOpenWasteRemoval={
+              isWasteRemovalVisible
+                ? (options) => {
+                    if (options?.fromPlanningWizard) {
+                      registerPlanningWizardToolCloseCallback('wasteRemoval', options.onComplete);
+                    }
+                    setWasteRemovalOpen(true);
+                  }
+                : undefined
+            }
             onOpenAssumptions={(options) => {
               if (options?.fromPlanningWizard) {
                 registerPlanningWizardToolCloseCallback('assumptions', options.onComplete);
@@ -3619,7 +3639,9 @@ export default function UserView({
           }}
           onProgressViewsClick={() => setProgressViewsOpen(true)}
           onProjectNameClick={handleProjectNameClick}
-          onExpertHelpClick={() => setExpertHelpOpen(true)}
+          onExpertHelpClick={
+            isExpertSupportVisible ? () => setExpertHelpOpen(true) : undefined
+          }
           estimatedFinishDate={estimatedFinishDate}
           estimatedFinishDateLoading={estimatedFinishDateLoading}
           isKickoffComplete={isKickoffComplete}
@@ -3654,7 +3676,9 @@ export default function UserView({
                 scrollWorkflowMainToTop();
               }
             }}
-            onHelpClick={() => setExpertHelpOpen(true)}
+            onHelpClick={
+              isExpertSupportVisible ? () => setExpertHelpOpen(true) : undefined
+            }
             onUnplannedWorkClick={() => {
               setDecisionRollupMode('unplanned-work');
               setDecisionRollupOpen(true);
@@ -3674,7 +3698,9 @@ export default function UserView({
               window.dispatchEvent(new CustomEvent('show-schedule-calendar'));
             }}
             onProgressViewsClick={() => setProgressViewsOpen(true)}
-            onToolRentalsClick={() => setToolRentalsOpen(true)}
+            onToolRentalsClick={
+              isToolRentalsVisible ? () => setToolRentalsOpen(true) : undefined
+            }
             onProjectNameClick={handleProjectNameClick}
             onProjectVisualizerClick={() => setProjectVisualizerOpen(true)}
             projectPlanningWizardOpen={projectPlanningWizardOpen}
@@ -4298,11 +4324,15 @@ export default function UserView({
           phaseName={getCurrentPhase()?.name}
           instructionLevel={currentProjectRun?.instruction_level_preference}
           initialMessage={helpChatInitialMessage}
-          onEscalateToPro={(ctx) => {
-            setProjectHelpChatOpen(false);
-            setExpertEscalateContext(ctx);
-            setExpertHelpOpen(true);
-          }}
+          onEscalateToPro={
+            isExpertSupportVisible
+              ? (ctx) => {
+                  setProjectHelpChatOpen(false);
+                  setExpertEscalateContext(ctx);
+                  setExpertHelpOpen(true);
+                }
+              : undefined
+          }
         />
       )}
 
@@ -4326,8 +4356,12 @@ export default function UserView({
         onGuaranteeChanged={guarantee.refresh}
         onOpenUnplannedWork={() => setUnplannedWorkOpen(true)}
         onOpenShopping={() => setOrderingWindowOpen(true)}
-        onOpenToolRentals={() => setToolRentalsOpen(true)}
-        onOpenExpertHelp={() => setExpertHelpOpen(true)}
+        onOpenToolRentals={
+          isToolRentalsVisible ? () => setToolRentalsOpen(true) : undefined
+        }
+        onOpenExpertHelp={
+          isExpertSupportVisible ? () => setExpertHelpOpen(true) : undefined
+        }
         onScheduleSlip={async () => {
           if (!currentProjectRun || !workflowTemplateProject) {
             toast.message('Schedule slip noted', {
@@ -4563,8 +4597,8 @@ export default function UserView({
             <div className="min-w-0 flex-1">
               <DialogTitle className={PLANNING_TOOL_WINDOW_TITLE_CLASSNAME}>Waste Removal</DialogTitle>
               <DialogDescription className={PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME}>
-                Plan disposal and debris handling for this project. Full Waste Removal tools are coming soon —
-                close this window to mark the Plan step complete and continue.
+                Disposal planning for this run is reserved. Full Waste Removal tools are still shipping.
+                Close this window to note the Plan step and continue.
               </DialogDescription>
             </div>
             <PlanningToolWindowHeaderActions

@@ -459,23 +459,25 @@ export function ProjectHelpChatWindow({
                       <ImagePlus className="h-4 w-4 mr-1" />
                       Photo
                     </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        onEscalateToPro?.({
-                          threadId: activeThreadId,
-                          stepTitle,
-                          recentMessages: messages.slice(-6).map((m) => ({
-                            role: m.role,
-                            content: m.content,
-                          })),
-                        })
-                      }
-                    >
-                      Escalate to pro
-                    </Button>
+                    {onEscalateToPro ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          onEscalateToPro({
+                            threadId: activeThreadId,
+                            stepTitle,
+                            recentMessages: messages.slice(-6).map((m) => ({
+                              role: m.role,
+                              content: m.content,
+                            })),
+                          })
+                        }
+                      >
+                        Escalate to pro
+                      </Button>
+                    ) : null}
                   </div>
                   <Button
                     size="sm"

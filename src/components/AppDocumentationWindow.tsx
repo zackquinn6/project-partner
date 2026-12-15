@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -25,6 +25,7 @@ import {
   ListChecks,
   Building2
 } from 'lucide-react';
+import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 
 interface AppDocumentationWindowProps {
   open: boolean;
@@ -301,10 +302,17 @@ const betaFeatures = [
   }
 ];
 
-const allFeatures = [...coreFeatures, ...betaFeatures];
-
 export function AppDocumentationWindow({ open, onOpenChange }: AppDocumentationWindowProps) {
   const [activeTab, setActiveTab] = useState('overview');
+  const { isExpertSupportVisible } = usePartnerAppSettings();
+
+  const visibleCoreFeatures = useMemo(
+    () =>
+      coreFeatures.filter(
+        (feature) => feature.id !== 'expert-help' || isExpertSupportVisible
+      ),
+    [isExpertSupportVisible]
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -372,6 +380,7 @@ export function AppDocumentationWindow({ open, onOpenChange }: AppDocumentationW
                           </CardContent>
                         </Card>
 
+                        {isExpertSupportVisible && (
                         <Card className="border-secondary/20 bg-gradient-to-br from-secondary/5 to-secondary/10">
                           <CardHeader className="pb-3">
                             <CardTitle className="flex items-center gap-2 text-base">
@@ -385,6 +394,7 @@ export function AppDocumentationWindow({ open, onOpenChange }: AppDocumentationW
                             </p>
                           </CardContent>
                         </Card>
+                        )}
                       </div>
 
                       <Card>
@@ -408,10 +418,12 @@ export function AppDocumentationWindow({ open, onOpenChange }: AppDocumentationW
                               <Target className="w-4 h-4 text-category-3 mt-0.5 flex-shrink-0" />
                               <span><strong>Personalization:</strong> Recommendations based on your skills, tools, and home</span>
                             </li>
+                            {isExpertSupportVisible && (
                             <li className="flex items-start gap-2 text-sm">
                               <Users className="w-4 h-4 text-warning-soft mt-0.5 flex-shrink-0" />
                               <span><strong>Human Support:</strong> Expert help when you need it most</span>
                             </li>
+                            )}
                           </ul>
                         </CardContent>
                       </Card>
@@ -497,7 +509,7 @@ export function AppDocumentationWindow({ open, onOpenChange }: AppDocumentationW
                           <Star className="w-5 h-5 text-primary" />
                           <h3 className="text-xl font-bold">Core Features</h3>
                         </div>
-                        {coreFeatures.map((feature) => (
+                        {visibleCoreFeatures.map((feature) => (
                           <Card key={feature.id} className="border-l-4 border-l-primary">
                             <CardHeader className="pb-3">
                               <CardTitle className="flex items-center gap-3">
@@ -683,7 +695,9 @@ export function AppDocumentationWindow({ open, onOpenChange }: AppDocumentationW
                             <ul className="space-y-1 text-sm">
                               <li>• Follow step-by-step guidance in "Project Dashboard"</li>
                               <li>• Document progress with photos at each phase</li>
+                              {isExpertSupportVisible && (
                               <li>• Use Expert Support for help when needed</li>
+                              )}
                               <li>• Celebrate completion and share with the community!</li>
                             </ul>
                           </CardContent>
@@ -717,15 +731,17 @@ export function AppDocumentationWindow({ open, onOpenChange }: AppDocumentationW
                           </CardTitle>
                         </CardHeader>
                         <CardContent>
-                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+                          <div className={`grid grid-cols-1 gap-4 text-sm ${isExpertSupportVisible ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
                             <div>
                               <h4 className="font-semibold mb-1">Quick Questions</h4>
                               <p className="text-muted-foreground text-xs">Use the Community forum for DIY tips and advice</p>
                             </div>
+                            {isExpertSupportVisible && (
                             <div>
                               <h4 className="font-semibold mb-1">Expert Support</h4>
                               <p className="text-muted-foreground text-xs">Schedule one-on-one consultations via Expert Support</p>
                             </div>
+                            )}
                             <div>
                               <h4 className="font-semibold mb-1">Technical Issues</h4>
                               <p className="text-muted-foreground text-xs">Contact support through "Give us feedback"</p>

@@ -38,7 +38,7 @@ interface WorkflowSidebarProps {
   estimatedFinishDateLoading?: boolean;
   onInstructionLevelChange: (level: 'beginner' | 'intermediate' | 'advanced') => void;
   onStepClick: (stepIndex: number, step: any) => void;
-  onHelpClick: () => void;
+  onHelpClick?: () => void;
   onUnplannedWorkClick: () => void;
   onKeysToSuccessClick: () => void;
   onPhotosClick: () => void;
@@ -84,7 +84,11 @@ export function WorkflowSidebar({
 }: WorkflowSidebarProps) {
   const { updateProjectRun } = useProject();
   const { user } = useAuth();
-  const { expertSupportEnabled, toolRentalsEnabled, wasteRemovalEnabled } = usePartnerAppSettings();
+  const {
+    isExpertSupportVisible,
+    isToolRentalsVisible,
+    isWasteRemovalVisible,
+  } = usePartnerAppSettings();
   const {
     state,
     toggleSidebar,
@@ -710,14 +714,14 @@ export function WorkflowSidebar({
                         className="min-w-[var(--radix-dropdown-menu-trigger-width)] w-[var(--radix-dropdown-menu-trigger-width)] max-w-[min(100%,14rem)] bg-popover border-category-6/30"
                       >
                         {/* Non–project-tool entries first, alphabetical: Partner Tools, Progress */}
-                        {(expertSupportEnabled || (toolRentalsEnabled && onToolRentalsClick) || wasteRemovalEnabled) && (
+                        {((isExpertSupportVisible && onHelpClick) || (isToolRentalsVisible && onToolRentalsClick) || isWasteRemovalVisible) && (
                           <DropdownMenuSub>
                             <DropdownMenuSubTrigger className="text-xs gap-2 cursor-pointer px-2 py-1.5">
                               <Handshake className="h-3.5 w-3.5 shrink-0" />
                               Partner Tools
                             </DropdownMenuSubTrigger>
                             <DropdownMenuSubContent className="min-w-[10rem] bg-popover border-category-6/30">
-                              {expertSupportEnabled && (
+                              {isExpertSupportVisible && onHelpClick && (
                                 <DropdownMenuItem
                                   className="text-xs gap-2 cursor-pointer"
                                   onClick={onHelpClick}
@@ -726,7 +730,7 @@ export function WorkflowSidebar({
                                   Expert Support
                                 </DropdownMenuItem>
                               )}
-                              {toolRentalsEnabled && onToolRentalsClick && (
+                              {isToolRentalsVisible && onToolRentalsClick && (
                                 <DropdownMenuItem
                                   className="text-xs gap-2 cursor-pointer"
                                   onClick={onToolRentalsClick}
@@ -735,7 +739,7 @@ export function WorkflowSidebar({
                                   Tool Rental
                                 </DropdownMenuItem>
                               )}
-                              {wasteRemovalEnabled && (
+                              {isWasteRemovalVisible && (
                                 <DropdownMenuItem
                                   className="text-xs gap-2 cursor-pointer"
                                   onClick={() => openAppByActionKey('waste-removal')}
