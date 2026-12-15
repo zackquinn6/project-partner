@@ -447,8 +447,8 @@ export function PlanningConfirmationStep({
                     {scheduleToolSelected ||
                     originalTimelineLabel !== null ||
                     scheduledTimelineLabel !== null ? (
-                      <div className="grid gap-1.5 text-sm sm:grid-cols-2">
-                        <div className={HIGHLIGHT_CARD_CLASSNAME}>
+                      <div className={cn(HIGHLIGHT_CARD_CLASSNAME, 'grid gap-3 text-sm sm:grid-cols-2')}>
+                        <div>
                           <p className="text-xs text-muted-foreground">Goal Timeline</p>
                           <p className="font-medium text-foreground">
                             {originalTimelineLabel ?? (
@@ -456,7 +456,7 @@ export function PlanningConfirmationStep({
                             )}
                           </p>
                         </div>
-                        <div className={HIGHLIGHT_CARD_CLASSNAME}>
+                        <div>
                           <p className="text-xs text-muted-foreground">Scheduled timeline</p>
                           <p className="font-medium text-foreground">
                             {!scheduleToolSelected ? (
@@ -474,8 +474,8 @@ export function PlanningConfirmationStep({
                     {budgetToolSelected ||
                     originalBudgetLabel !== null ||
                     calculatedBudgetLabel !== null ? (
-                      <div className="grid gap-1.5 text-sm sm:grid-cols-2">
-                        <div className={HIGHLIGHT_CARD_CLASSNAME}>
+                      <div className={cn(HIGHLIGHT_CARD_CLASSNAME, 'grid gap-3 text-sm sm:grid-cols-2')}>
+                        <div>
                           <p className="text-xs text-muted-foreground">Goal Budget</p>
                           <p className="font-medium text-foreground">
                             {originalBudgetLabel ?? (
@@ -483,7 +483,7 @@ export function PlanningConfirmationStep({
                             )}
                           </p>
                         </div>
-                        <div className={HIGHLIGHT_CARD_CLASSNAME}>
+                        <div>
                           <p className="text-xs text-muted-foreground">Calculated Budget</p>
                           <p className="font-medium text-foreground">
                             {!budgetToolSelected ? (
