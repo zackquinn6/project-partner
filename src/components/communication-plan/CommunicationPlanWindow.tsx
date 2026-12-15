@@ -55,10 +55,14 @@ import {
   TEMPLATE_LABELS,
   TRIGGER_TYPES,
   TRIGGER_LABELS,
+  DISRUPTION_TYPES,
+  DISRUPTION_LABELS,
   type TemplateKey,
   type TriggerType,
+  type DisruptionType,
   buildDraftContextFromRun,
   buildUpdateDraft,
+  buildDisruptionDraft,
   templateKeyForTrigger,
 } from './buildUpdateDraft';
 import { PlanningToolWindowHeaderActions } from '@/components/PlanningWizardSteps/PlanningToolWindowHeaderActions';
@@ -71,10 +75,14 @@ import {
   PLANNING_TOOL_WINDOW_TITLE_CLASSNAME,
 } from '@/components/PlanningWizardSteps/planningToolWindowChrome';
 
+type CommunicationMode = 'reminders' | 'automated';
+type StakeholderPurpose = 'keep_informed' | 'ask_guidance';
+
 type PlanRow = {
   id: string;
   project_run_id: string;
   enabled: boolean;
+  communication_mode: CommunicationMode;
 };
 
 type StakeholderRow = {
@@ -87,6 +95,17 @@ type StakeholderRow = {
   delivery_method: string;
   email: string | null;
   sort_order: number;
+  purpose: StakeholderPurpose;
+};
+
+type DisruptionWindowRow = {
+  id: string;
+  plan_id: string;
+  disruption_type: DisruptionType;
+  window_start: string;
+  window_end: string;
+  notes: string | null;
+  linked_risk_id: string | null;
 };
 
 type ScheduleRow = {
@@ -117,7 +136,9 @@ type LogRow = {
 };
 
 type CommunicationPlanSectionKey =
+  | 'overview'
   | 'people'
+  | 'ask_guidance'
   | 'compose'
   | 'schedule'
   | 'triggers'
@@ -125,6 +146,20 @@ type CommunicationPlanSectionKey =
 
 const PLAN_DISABLED_HINT =
   'Add Communication Plan in project planning to use this section.';
+
+const AUTOMATION_OFF_HINT =
+  'Automated schedules and progress triggers stay off in Reminders mode. Individual messages still work.';
+
+type QuickAddPreset = {
+  id: string;
+  label: string;
+  role_label: string;
+  preferred_frequency: string;
+  concerns: string[];
+  delivery_method: 'email' | 'off_app';
+  defaultName: string;
+  purpose: StakeholderPurpose;
+};
 
 const CONCERN_OPTIONS: { id: string; label: string }[] = [
   { id: 'budget', label: 'Budget' },
@@ -154,18 +189,8 @@ const FREQUENCY_OPTIONS: { value: string; label: string }[] = [
   { value: 'milestone', label: 'At milestones' },
 ];
 
-type QuickAddPreset = {
-  id: string;
-  label: string;
-  role_label: string;
-  preferred_frequency: string;
-  concerns: string[];
-  delivery_method: 'email' | 'off_app';
-  defaultName: string;
-};
-
-/** One-tap people with role-appropriate update cadence and topics. */
-const QUICK_ADD_PRESETS: QuickAddPreset[] = [
+/** One-tap people to keep informed (one-way updates). */
+const QUICK_ADD_INFORMED_PRESETS: QuickAddPreset[] = [
   {
     id: 'neighbor',
     label: 'Neighbor',
@@ -174,6 +199,7 @@ const QUICK_ADD_PRESETS: QuickAddPreset[] = [
     concerns: ['noise_disruption', 'access', 'safety'],
     delivery_method: 'off_app',
     defaultName: 'Neighbor',
+    purpose: 'keep_informed',
   },
   {
     id: 'spouse',
@@ -183,6 +209,7 @@ const QUICK_ADD_PRESETS: QuickAddPreset[] = [
     concerns: ['budget', 'timeline', 'decisions', 'general'],
     delivery_method: 'off_app',
     defaultName: 'Spouse',
+    purpose: 'keep_informed',
   },
   {
     id: 'tenant',
@@ -192,6 +219,7 @@ const QUICK_ADD_PRESETS: QuickAddPreset[] = [
     concerns: ['access', 'noise_disruption', 'timeline', 'safety'],
     delivery_method: 'off_app',
     defaultName: 'Tenant',
+    purpose: 'keep_informed',
   },
   {
     id: 'friend',
@@ -201,6 +229,41 @@ const QUICK_ADD_PRESETS: QuickAddPreset[] = [
     concerns: ['general', 'timeline'],
     delivery_method: 'off_app',
     defaultName: 'Friend',
+    purpose: 'keep_informed',
+  },
+];
+
+/** One-tap people who can review progress and advise. */
+const QUICK_ADD_GUIDANCE_PRESETS: QuickAddPreset[] = [
+  {
+    id: 'contractor_friend',
+    label: 'Contractor friend',
+    role_label: 'contractor',
+    preferred_frequency: 'as_needed',
+    concerns: ['timeline', 'decisions', 'budget', 'safety'],
+    delivery_method: 'off_app',
+    defaultName: 'Contractor friend',
+    purpose: 'ask_guidance',
+  },
+  {
+    id: 'experienced_friend',
+    label: 'Experienced friend',
+    role_label: 'friend',
+    preferred_frequency: 'weekly',
+    concerns: ['timeline', 'decisions', 'general'],
+    delivery_method: 'off_app',
+    defaultName: 'Experienced friend',
+    purpose: 'ask_guidance',
+  },
+  {
+    id: 'co_owner_advisor',
+    label: 'Co-owner',
+    role_label: 'sibling_co_owner',
+    preferred_frequency: 'weekly',
+    concerns: ['budget', 'timeline', 'decisions'],
+    delivery_method: 'off_app',
+    defaultName: 'Co-owner',
+    purpose: 'ask_guidance',
   },
 ];
 
@@ -262,10 +325,13 @@ export function CommunicationPlanWindow({
   const [stakeholders, setStakeholders] = useState<StakeholderRow[]>([]);
   const [scheduleItems, setScheduleItems] = useState<ScheduleRow[]>([]);
   const [triggers, setTriggers] = useState<TriggerRow[]>([]);
+  const [disruptionWindows, setDisruptionWindows] = useState<DisruptionWindowRow[]>([]);
   const [log, setLog] = useState<LogRow[]>([]);
-  const [openRisks, setOpenRisks] = useState<{ risk_title: string; status: string | null }[]>([]);
+  const [openRisks, setOpenRisks] = useState<
+    { id: string; risk_title: string; status: string | null; risk_dimension: string | null }[]
+  >([]);
 
-  const [openSection, setOpenSection] = useState<CommunicationPlanSectionKey>('people');
+  const [openSection, setOpenSection] = useState<CommunicationPlanSectionKey>('overview');
   const tabBodyPad = PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME;
 
   const [composeTemplate, setComposeTemplate] = useState<TemplateKey>('weekly_summary');
@@ -275,6 +341,7 @@ export function CommunicationPlanWindow({
 
   const [stakeFormOpen, setStakeFormOpen] = useState(false);
   const [editingStakeholder, setEditingStakeholder] = useState<StakeholderRow | null>(null);
+  const [sfPurpose, setSfPurpose] = useState<StakeholderPurpose>('keep_informed');
   const [sfName, setSfName] = useState('');
   const [sfRole, setSfRole] = useState('spouse_or_partner');
   const [sfRoleOtherText, setSfRoleOtherText] = useState('');
@@ -282,6 +349,12 @@ export function CommunicationPlanWindow({
   const [sfFreq, setSfFreq] = useState('weekly');
   const [sfDelivery, setSfDelivery] = useState<'email' | 'off_app'>('email');
   const [sfEmail, setSfEmail] = useState('');
+
+  const [disruptionFormType, setDisruptionFormType] = useState<DisruptionType | null>(null);
+  const [dwStart, setDwStart] = useState('');
+  const [dwEnd, setDwEnd] = useState('');
+  const [dwNotes, setDwNotes] = useState('');
+  const [linkRiskWindowId, setLinkRiskWindowId] = useState<string | null>(null);
 
   const draftCtx = useMemo(() => {
     if (!currentProjectRun) return null;
@@ -296,7 +369,7 @@ export function CommunicationPlanWindow({
     }
     const { data, error } = await supabase
       .from('project_run_risks')
-      .select('risk_title, status')
+      .select('id, risk_title, status, risk_dimension')
       .eq('project_run_id', runId);
     if (error) {
       console.error(error);
@@ -305,6 +378,16 @@ export function CommunicationPlanWindow({
     }
     setOpenRisks(data ?? []);
   }, [runId]);
+
+  const isAutomatedMode = plan?.communication_mode === 'automated';
+  const informedStakeholders = useMemo(
+    () => stakeholders.filter((s) => s.purpose !== 'ask_guidance'),
+    [stakeholders],
+  );
+  const guidanceStakeholders = useMemo(
+    () => stakeholders.filter((s) => s.purpose === 'ask_guidance'),
+    [stakeholders],
+  );
 
   const ensureTriggerRows = useCallback(async (planId: string) => {
     const rows = TRIGGER_TYPES.map((trigger_type) => ({
@@ -316,12 +399,30 @@ export function CommunicationPlanWindow({
     if (error && error.code !== '23505') console.error('trigger seed', error);
   }, []);
 
+  const normalizePlanRow = (row: {
+    id: string;
+    project_run_id: string;
+    enabled: boolean;
+    communication_mode?: string | null;
+  }): PlanRow => ({
+    id: row.id,
+    project_run_id: row.project_run_id,
+    enabled: row.enabled,
+    communication_mode: row.communication_mode === 'automated' ? 'automated' : 'reminders',
+  });
+
+  const normalizeStakeholder = (row: StakeholderRow & { purpose?: string | null }): StakeholderRow => ({
+    ...row,
+    purpose: row.purpose === 'ask_guidance' ? 'ask_guidance' : 'keep_informed',
+  });
+
   const loadAll = useCallback(async () => {
     if (!runId) {
       setPlan(null);
       setStakeholders([]);
       setScheduleItems([]);
       setTriggers([]);
+      setDisruptionWindows([]);
       setLog([]);
       setLoading(false);
       return;
@@ -338,7 +439,7 @@ export function CommunicationPlanWindow({
 
       let { data: planRow, error: pErr } = await supabase
         .from('project_communication_plans')
-        .select('id, project_run_id, enabled')
+        .select('id, project_run_id, enabled, communication_mode')
         .eq('project_run_id', runId)
         .maybeSingle();
 
@@ -351,6 +452,7 @@ export function CommunicationPlanWindow({
             setStakeholders([]);
             setScheduleItems([]);
             setTriggers([]);
+            setDisruptionWindows([]);
             setLog([]);
             return;
           }
@@ -359,8 +461,9 @@ export function CommunicationPlanWindow({
             .insert({
               project_run_id: runId,
               enabled: true,
+              communication_mode: 'reminders',
             })
-            .select('id, project_run_id, enabled')
+            .select('id, project_run_id, enabled, communication_mode')
             .single();
           if (insertErr) throw insertErr;
           planRow = inserted;
@@ -390,15 +493,16 @@ export function CommunicationPlanWindow({
         setStakeholders([]);
         setScheduleItems([]);
         setTriggers([]);
+        setDisruptionWindows([]);
         setLog([]);
         return;
       }
 
-      setPlan(planRow as PlanRow);
+      setPlan(normalizePlanRow(planRow));
 
       const pid = planRow.id;
 
-      const [stRes, schRes, trRes, logRes] = await Promise.all([
+      const [stRes, schRes, trRes, dwRes, logRes] = await Promise.all([
         supabase
           .from('communication_stakeholders')
           .select('*')
@@ -411,6 +515,11 @@ export function CommunicationPlanWindow({
           .order('next_due_at', { ascending: true }),
         supabase.from('communication_trigger_rules').select('*').eq('plan_id', pid),
         supabase
+          .from('communication_disruption_windows')
+          .select('id, plan_id, disruption_type, window_start, window_end, notes, linked_risk_id')
+          .eq('plan_id', pid)
+          .order('window_start', { ascending: true }),
+        supabase
           .from('communication_outbound_log')
           .select('id, channel, recipient_email, subject, body_text, template_key, sent_at')
           .eq('project_run_id', runId)
@@ -421,6 +530,7 @@ export function CommunicationPlanWindow({
       if (stRes.error) throw stRes.error;
       if (schRes.error) throw schRes.error;
       if (trRes.error) throw trRes.error;
+      if (dwRes.error) throw dwRes.error;
       if (logRes.error) throw logRes.error;
 
       let triggerRows = (trRes.data ?? []) as TriggerRow[];
@@ -430,9 +540,10 @@ export function CommunicationPlanWindow({
         if (!tr2.error && tr2.data) triggerRows = tr2.data as TriggerRow[];
       }
 
-      setStakeholders((stRes.data ?? []) as StakeholderRow[]);
+      setStakeholders(((stRes.data ?? []) as StakeholderRow[]).map(normalizeStakeholder));
       setScheduleItems((schRes.data ?? []) as ScheduleRow[]);
       setTriggers(triggerRows);
+      setDisruptionWindows((dwRes.data ?? []) as DisruptionWindowRow[]);
       setLog((logRes.data ?? []) as LogRow[]);
     } catch (e) {
       console.error(e);
@@ -454,19 +565,46 @@ export function CommunicationPlanWindow({
   }, [open, loadAll]);
 
   useEffect(() => {
-    if (!draftCtx) return;
+    if (!draftCtx || composeSubject || composeBody) return;
     const { subject, body } = buildUpdateDraft(composeTemplate, draftCtx);
     setComposeSubject(subject);
     setComposeBody(body);
-  }, [composeTemplate, draftCtx]);
+  }, [draftCtx, composeTemplate, composeSubject, composeBody]);
 
-  const openNewStakeholder = () => {
+  const onComposeTemplateChange = (next: TemplateKey) => {
+    setComposeTemplate(next);
+    if (!draftCtx) return;
+    const { subject, body } = buildUpdateDraft(next, draftCtx);
+    setComposeSubject(subject);
+    setComposeBody(body);
+  };
+
+  const setCommunicationMode = async (mode: CommunicationMode) => {
+    if (!plan) return;
+    if (plan.communication_mode === mode) return;
+    const { error } = await supabase
+      .from('project_communication_plans')
+      .update({ communication_mode: mode })
+      .eq('id', plan.id);
+    if (error) {
+      toast.error('Could not update communication mode.');
+      return;
+    }
+    setPlan({ ...plan, communication_mode: mode });
+    await logCommunicationChange(
+      mode === 'automated' ? 'Communication mode set to automated.' : 'Communication mode set to reminders.',
+      { action: 'communication_mode', mode },
+    );
+  };
+
+  const openNewStakeholder = (purpose: StakeholderPurpose = 'keep_informed') => {
     setEditingStakeholder(null);
+    setSfPurpose(purpose);
     setSfName('');
-    setSfRole('spouse_or_partner');
+    setSfRole(purpose === 'ask_guidance' ? 'contractor' : 'spouse_or_partner');
     setSfRoleOtherText('');
-    setSfConcerns(['general']);
-    setSfFreq('weekly');
+    setSfConcerns(purpose === 'ask_guidance' ? ['timeline', 'decisions'] : ['general']);
+    setSfFreq(purpose === 'ask_guidance' ? 'as_needed' : 'weekly');
     setSfDelivery('email');
     setSfEmail('');
     setStakeFormOpen(true);
@@ -474,7 +612,9 @@ export function CommunicationPlanWindow({
 
   const quickAddStakeholder = async (preset: QuickAddPreset) => {
     if (!plan) return;
-    const sameRoleCount = stakeholders.filter((s) => s.role_label === preset.role_label).length;
+    const sameRoleCount = stakeholders.filter(
+      (s) => s.role_label === preset.role_label && s.purpose === preset.purpose,
+    ).length;
     const displayName =
       sameRoleCount === 0 ? preset.defaultName : `${preset.defaultName} ${sameRoleCount + 1}`;
     const maxOrder = stakeholders.reduce((m, s) => Math.max(m, s.sort_order), -1);
@@ -488,12 +628,14 @@ export function CommunicationPlanWindow({
         delivery_method: preset.delivery_method,
         email: null,
         sort_order: maxOrder + 1,
+        purpose: preset.purpose,
       });
       if (error) throw error;
       await logCommunicationChange('Stakeholder quick-added.', {
         action: 'stakeholder_quick_add',
         role_label: preset.role_label,
         preferred_frequency: preset.preferred_frequency,
+        purpose: preset.purpose,
       });
       await loadAll();
     } catch (e) {
@@ -504,6 +646,7 @@ export function CommunicationPlanWindow({
 
   const openEditStakeholder = (s: StakeholderRow) => {
     setEditingStakeholder(s);
+    setSfPurpose(s.purpose === 'ask_guidance' ? 'ask_guidance' : 'keep_informed');
     setSfName(s.display_name);
     const preset = ROLE_PRESETS.some((r) => r.value === s.role_label);
     if (preset) {
@@ -545,10 +688,11 @@ export function CommunicationPlanWindow({
             preferred_frequency: sfFreq,
             delivery_method: delivery,
             email: emailVal,
+            purpose: sfPurpose,
           })
           .eq('id', editingStakeholder.id);
         if (error) throw error;
-              } else {
+      } else {
         const maxOrder = stakeholders.reduce((m, s) => Math.max(m, s.sort_order), -1);
         const { error } = await supabase.from('communication_stakeholders').insert({
           plan_id: plan.id,
@@ -559,12 +703,13 @@ export function CommunicationPlanWindow({
           delivery_method: delivery,
           email: emailVal,
           sort_order: maxOrder + 1,
+          purpose: sfPurpose,
         });
         if (error) throw error;
-              }
+      }
       await logCommunicationChange(
         editingStakeholder ? 'Stakeholder updated.' : 'Stakeholder added.',
-        { action: editingStakeholder ? 'stakeholder_update' : 'stakeholder_insert' },
+        { action: editingStakeholder ? 'stakeholder_update' : 'stakeholder_insert', purpose: sfPurpose },
       );
       setStakeFormOpen(false);
       await loadAll();
@@ -585,6 +730,10 @@ export function CommunicationPlanWindow({
   };
 
   const toggleTrigger = async (row: TriggerRow, enabled: boolean) => {
+    if (!isAutomatedMode) {
+      toast.error('Switch to Automated mode to use progress triggers.');
+      return;
+    }
     const { error } = await supabase
       .from('communication_trigger_rules')
       .update({ enabled })
@@ -600,10 +749,134 @@ export function CommunicationPlanWindow({
     );
   };
 
+  const openDisruptionForm = (type: DisruptionType) => {
+    setDisruptionFormType(type);
+    const start = new Date();
+    start.setMinutes(0, 0, 0);
+    const end = addDays(start, 1);
+    const toLocalInput = (d: Date) => {
+      const pad = (n: number) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+    setDwStart(toLocalInput(start));
+    setDwEnd(toLocalInput(end));
+    setDwNotes('');
+  };
+
+  const saveDisruptionWindow = async () => {
+    if (!plan || !disruptionFormType) return;
+    if (!dwStart || !dwEnd) {
+      toast.error('Start and end are required.');
+      return;
+    }
+    const startIso = new Date(dwStart).toISOString();
+    const endIso = new Date(dwEnd).toISOString();
+    if (new Date(endIso) < new Date(startIso)) {
+      toast.error('End must be on or after start.');
+      return;
+    }
+    try {
+      const { error } = await supabase.from('communication_disruption_windows').insert({
+        plan_id: plan.id,
+        disruption_type: disruptionFormType,
+        window_start: startIso,
+        window_end: endIso,
+        notes: dwNotes.trim() ? dwNotes.trim() : null,
+      });
+      if (error) throw error;
+      await logCommunicationChange('Disruption window added.', {
+        action: 'disruption_window_insert',
+        disruption_type: disruptionFormType,
+      });
+      setDisruptionFormType(null);
+      await loadAll();
+    } catch (e) {
+      console.error(e);
+      toast.error('Could not save disruption window.');
+    }
+  };
+
+  const deleteDisruptionWindow = async (id: string) => {
+    const { error } = await supabase.from('communication_disruption_windows').delete().eq('id', id);
+    if (error) {
+      toast.error('Could not remove window.');
+      return;
+    }
+    await logCommunicationChange('Disruption window removed.', { action: 'disruption_window_delete' });
+    await loadAll();
+  };
+
+  const draftForDisruption = (row: DisruptionWindowRow) => {
+    if (!draftCtx) return;
+    const { subject, body } = buildDisruptionDraft(row.disruption_type, draftCtx, row);
+    setComposeTemplate('heads_up');
+    setComposeSubject(subject);
+    setComposeBody(body);
+    setOpenSection('compose');
+  };
+
+  const createRiskForDisruption = async (row: DisruptionWindowRow) => {
+    if (!runId) return;
+    const title = `${DISRUPTION_LABELS[row.disruption_type]} (${new Date(row.window_start).toLocaleDateString()} - ${new Date(row.window_end).toLocaleDateString()})`;
+    const dimension = row.disruption_type === 'loud_noise' ? 'safety' : 'schedule';
+    try {
+      const { data: inserted, error } = await supabase
+        .from('project_run_risks')
+        .insert({
+          project_run_id: runId,
+          risk_title: title,
+          risk_description: row.notes,
+          risk_dimension: dimension,
+          likelihood: 'medium',
+          severity: 'medium',
+          status: 'open',
+          source: 'communication_plan',
+        })
+        .select('id')
+        .single();
+      if (error) throw error;
+      const { error: linkErr } = await supabase
+        .from('communication_disruption_windows')
+        .update({ linked_risk_id: inserted.id })
+        .eq('id', row.id);
+      if (linkErr) throw linkErr;
+      await logCommunicationChange('Disruption linked to new risk.', {
+        action: 'disruption_create_risk',
+        disruption_type: row.disruption_type,
+        risk_id: inserted.id,
+      });
+      await loadAll();
+    } catch (e) {
+      console.error(e);
+      toast.error('Could not create risk for this disruption.');
+    }
+  };
+
+  const linkRiskToDisruption = async (windowId: string, riskId: string) => {
+    const { error } = await supabase
+      .from('communication_disruption_windows')
+      .update({ linked_risk_id: riskId === '_none' ? null : riskId })
+      .eq('id', windowId);
+    if (error) {
+      toast.error('Could not link risk.');
+      return;
+    }
+    setLinkRiskWindowId(null);
+    await logCommunicationChange('Disruption risk link updated.', {
+      action: 'disruption_link_risk',
+      risk_id: riskId === '_none' ? null : riskId,
+    });
+    await loadAll();
+  };
+
   const autoGenerateSchedule = async () => {
     if (!plan) return;
-    if (stakeholders.length === 0) {
-      toast.error('Add at least one person before generating a schedule.');
+    if (!isAutomatedMode) {
+      toast.error('Switch to Automated mode to generate recurring schedules.');
+      return;
+    }
+    if (informedStakeholders.length === 0) {
+      toast.error('Add at least one person to keep informed before generating a schedule.');
       return;
     }
     try {
@@ -622,7 +895,7 @@ export function CommunicationPlanWindow({
         next_due_at: string | null;
       }[] = [];
 
-      for (const s of stakeholders) {
+      for (const s of informedStakeholders) {
         const c = cadenceFromFreq(s.preferred_frequency);
         if (!c) continue;
         const days = cadenceDays(s.preferred_frequency);
@@ -756,7 +1029,14 @@ export function CommunicationPlanWindow({
 
   const draftForTrigger = (tt: TriggerType) => {
     const tk = templateKeyForTrigger(tt);
-    setComposeTemplate(tk);
+    if (draftCtx) {
+      const { subject, body } = buildUpdateDraft(tk, draftCtx);
+      setComposeTemplate(tk);
+      setComposeSubject(subject);
+      setComposeBody(body);
+    } else {
+      setComposeTemplate(tk);
+    }
     setOpenSection('compose');
   };
 
@@ -786,12 +1066,109 @@ export function CommunicationPlanWindow({
     activeStep: openSection,
     setActiveStep: setOpenSectionStable,
     steps: [
-      { key: 'people', isComplete: stakeholders.length > 0, next: 'compose' },
+      { key: 'overview', isComplete: Boolean(plan?.communication_mode), next: 'people' },
+      { key: 'people', isComplete: informedStakeholders.length > 0, next: 'ask_guidance' },
+      { key: 'ask_guidance', isComplete: guidanceStakeholders.length > 0, next: 'compose' },
       // Compose stays open for drafting; send/download handlers move forward explicitly.
-      { key: 'schedule', isComplete: scheduleItems.length > 0, next: 'triggers' },
-      { key: 'triggers', isComplete: anyTriggerEnabled, next: 'sent' },
+      {
+        key: 'schedule',
+        isComplete: isAutomatedMode && scheduleItems.length > 0,
+        next: 'triggers',
+      },
+      {
+        key: 'triggers',
+        isComplete: isAutomatedMode ? anyTriggerEnabled : disruptionWindows.length > 0,
+        next: 'sent',
+      },
     ],
   });
+
+  const openLinkableRisks = openRisks.filter((r) => r.status !== 'closed');
+
+  const renderStakeholderList = (rows: StakeholderRow[]) =>
+    rows.length === 0 ? null : (
+      <>
+        <div className="space-y-3 md:hidden">
+          {rows.map((s) => (
+            <Card key={s.id} className="border-border/70 bg-background">
+              <CardContent className="space-y-3 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-medium">{s.display_name}</div>
+                    <div className="text-sm text-muted-foreground">
+                      {ROLE_PRESETS.find((r) => r.value === s.role_label)?.label ?? s.role_label}
+                    </div>
+                  </div>
+                  <div className="flex gap-1">
+                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEditStakeholder(s)} aria-label="Edit">
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => void deleteStakeholder(s.id)} aria-label="Remove">
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <Badge variant="secondary">
+                    {FREQUENCY_OPTIONS.find((f) => f.value === s.preferred_frequency)?.label ?? s.preferred_frequency}
+                  </Badge>
+                  <Badge variant="outline">
+                    {s.delivery_method === 'email' ? 'Email' : 'Off-app copy'}
+                  </Badge>
+                </div>
+                {s.email ? <p className="text-xs text-muted-foreground">{s.email}</p> : null}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+        <div className="hidden overflow-x-auto md:block">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Role</TableHead>
+                <TableHead>Frequency</TableHead>
+                <TableHead>Channel</TableHead>
+                <TableHead className="w-[100px]" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((s) => (
+                <TableRow key={s.id}>
+                  <TableCell className="font-medium">{s.display_name}</TableCell>
+                  <TableCell className="text-sm text-muted-foreground">
+                    {ROLE_PRESETS.find((r) => r.value === s.role_label)?.label ?? s.role_label}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {FREQUENCY_OPTIONS.find((f) => f.value === s.preferred_frequency)?.label ?? s.preferred_frequency}
+                  </TableCell>
+                  <TableCell className="text-sm">
+                    {s.delivery_method === 'email' ? (
+                      <span className="inline-flex items-center gap-1">
+                        <Mail className="h-3.5 w-3.5" />
+                        Email
+                      </span>
+                    ) : (
+                      'Off-app (copy / paste)'
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex gap-1">
+                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEditStakeholder(s)} aria-label="Edit">
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => void deleteStakeholder(s.id)} aria-label="Remove">
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </>
+    );
 
   if (!currentProjectRun) {
     return (
@@ -875,8 +1252,8 @@ export function CommunicationPlanWindow({
                 >
                   <Card className="border-border/70 shadow-sm">
                     <Collapsible
-                      open={openSection === 'people'}
-                      onOpenChange={(next) => setOpenSection(next ? 'people' : openSection === 'people' ? 'compose' : openSection)}
+                      open={openSection === 'overview'}
+                      onOpenChange={(next) => setOpenSection(next ? 'overview' : openSection === 'overview' ? 'people' : openSection)}
                     >
                       <CardContent className="space-y-4 p-4">
                         <CollapsibleTrigger asChild>
@@ -886,8 +1263,77 @@ export function CommunicationPlanWindow({
                                 1
                               </div>
                               <div>
+                                <h3 className="text-sm font-semibold">Overview</h3>
+                                <p className="text-xs text-muted-foreground">How much of this runs for you vs goes out automatically.</p>
+                              </div>
+                            </div>
+                            {openSection === 'overview' ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
+                          </button>
+                        </CollapsibleTrigger>
+                        <CollapsibleContent>
+                          <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('overview')}>
+                            {!plan?.enabled ? (
+                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
+                            ) : (
+                              <>
+                                <p className="text-sm text-muted-foreground">
+                                  Staying in touch keeps you accountable to your goals - others are expecting updates and can help when you need them.
+                                </p>
+                                <div className="grid gap-3 md:grid-cols-2">
+                                  <button
+                                    type="button"
+                                    className={cn(
+                                      'rounded-lg border p-4 text-left transition-colors',
+                                      plan.communication_mode === 'reminders'
+                                        ? 'border-primary bg-primary/5'
+                                        : 'border-border/70 hover:bg-muted/40',
+                                    )}
+                                    onClick={() => void setCommunicationMode('reminders')}
+                                  >
+                                    <div className="text-sm font-semibold">Reminders to myself</div>
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      Progress cues and reminders to share with people you choose. Automated cadences and progress triggers stay off; you can still send individual messages.
+                                    </p>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className={cn(
+                                      'rounded-lg border p-4 text-left transition-colors',
+                                      plan.communication_mode === 'automated'
+                                        ? 'border-primary bg-primary/5'
+                                        : 'border-border/70 hover:bg-muted/40',
+                                    )}
+                                    onClick={() => void setCommunicationMode('automated')}
+                                  >
+                                    <div className="text-sm font-semibold">Automated</div>
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      Set who needs to know and when recurring updates and progress triggers should go out.
+                                    </p>
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        </CollapsibleContent>
+                      </CardContent>
+                    </Collapsible>
+                  </Card>
+
+                  <Card className="border-border/70 shadow-sm">
+                    <Collapsible
+                      open={openSection === 'people'}
+                      onOpenChange={(next) => setOpenSection(next ? 'people' : openSection === 'people' ? 'ask_guidance' : openSection)}
+                    >
+                      <CardContent className="space-y-4 p-4">
+                        <CollapsibleTrigger asChild>
+                          <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
+                            <div className="flex items-center gap-3">
+                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                                2
+                              </div>
+                              <div>
                                 <h3 className="text-sm font-semibold">People</h3>
-                                <p className="text-xs text-muted-foreground">Who should hear from you, and how often.</p>
+                                <p className="text-xs text-muted-foreground">One-way updates - neighbors, tenants, status recipients.</p>
                               </div>
                             </div>
                             {openSection === 'people' ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
@@ -899,11 +1345,14 @@ export function CommunicationPlanWindow({
                               <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
                             ) : (
                               <>
+                                <p className="text-sm text-muted-foreground">
+                                  Example: &quot;Hey neighbor, we&apos;ll be busy for the next 2 days with demo and loud noise.&quot;
+                                </p>
                                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                                   <div className="space-y-2">
                                     <p className="text-xs font-medium text-muted-foreground">Quick-add</p>
                                     <div className="flex flex-wrap gap-2">
-                                      {QUICK_ADD_PRESETS.map((preset) => {
+                                      {QUICK_ADD_INFORMED_PRESETS.map((preset) => {
                                         const freqLabel =
                                           FREQUENCY_OPTIONS.find((f) => f.value === preset.preferred_frequency)
                                             ?.label ?? preset.preferred_frequency;
@@ -924,94 +1373,80 @@ export function CommunicationPlanWindow({
                                       })}
                                     </div>
                                   </div>
-                                  <Button size="sm" className="shrink-0 self-start" onClick={openNewStakeholder}>
+                                  <Button size="sm" className="shrink-0 self-start" onClick={() => openNewStakeholder('keep_informed')}>
                                     <Plus className="mr-1 h-4 w-4" />
                                     Add person
                                   </Button>
                                 </div>
-                                {stakeholders.length > 0 ? (
-                                  <>
-                                    <div className="space-y-3 md:hidden">
-                                      {stakeholders.map((s) => (
-                                        <Card key={s.id} className="border-border/70 bg-background">
-                                          <CardContent className="space-y-3 p-4">
-                                            <div className="flex items-start justify-between gap-3">
-                                              <div className="min-w-0">
-                                                <div className="font-medium">{s.display_name}</div>
-                                                <div className="text-sm text-muted-foreground">
-                                                  {ROLE_PRESETS.find((r) => r.value === s.role_label)?.label ?? s.role_label}
-                                                </div>
-                                              </div>
-                                              <div className="flex gap-1">
-                                                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEditStakeholder(s)} aria-label="Edit">
-                                                  <Pencil className="h-4 w-4" />
-                                                </Button>
-                                                <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => void deleteStakeholder(s.id)} aria-label="Remove">
-                                                  <Trash2 className="h-4 w-4" />
-                                                </Button>
-                                              </div>
-                                            </div>
-                                            <div className="flex flex-wrap gap-2 text-xs">
-                                              <Badge variant="secondary">
-                                                {FREQUENCY_OPTIONS.find((f) => f.value === s.preferred_frequency)?.label ?? s.preferred_frequency}
-                                              </Badge>
-                                              <Badge variant="outline">
-                                                {s.delivery_method === 'email' ? 'Email' : 'Off-app copy'}
-                                              </Badge>
-                                            </div>
-                                            {s.email ? <p className="text-xs text-muted-foreground">{s.email}</p> : null}
-                                          </CardContent>
-                                        </Card>
-                                      ))}
+                                {renderStakeholderList(informedStakeholders)}
+                              </>
+                            )}
+                          </div>
+                        </CollapsibleContent>
+                      </CardContent>
+                    </Collapsible>
+                  </Card>
+
+                  <Card className="border-border/70 shadow-sm">
+                    <Collapsible
+                      open={openSection === 'ask_guidance'}
+                      onOpenChange={(next) => setOpenSection(next ? 'ask_guidance' : openSection === 'ask_guidance' ? 'compose' : openSection)}
+                    >
+                      <CardContent className="space-y-4 p-4">
+                        <CollapsibleTrigger asChild>
+                          <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
+                            <div className="flex items-center gap-3">
+                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                                3
+                              </div>
+                              <div>
+                                <h3 className="text-sm font-semibold">Ask for guidance</h3>
+                                <p className="text-xs text-muted-foreground">People who can review progress and advise - not one-way FYIs.</p>
+                              </div>
+                            </div>
+                            {openSection === 'ask_guidance' ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
+                          </button>
+                        </CollapsibleTrigger>
+                        <CollapsibleContent>
+                          <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('ask_guidance')}>
+                            {!plan?.enabled ? (
+                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
+                            ) : (
+                              <>
+                                <p className="text-sm text-muted-foreground">
+                                  Example: &quot;Hey contractor friend, I&apos;m a week late finishing prep - could use some advice.&quot;
+                                </p>
+                                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                  <div className="space-y-2">
+                                    <p className="text-xs font-medium text-muted-foreground">Quick-add</p>
+                                    <div className="flex flex-wrap gap-2">
+                                      {QUICK_ADD_GUIDANCE_PRESETS.map((preset) => {
+                                        const freqLabel =
+                                          FREQUENCY_OPTIONS.find((f) => f.value === preset.preferred_frequency)
+                                            ?.label ?? preset.preferred_frequency;
+                                        return (
+                                          <Button
+                                            key={preset.id}
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => void quickAddStakeholder(preset)}
+                                          >
+                                            {preset.label}
+                                            <span className="ml-1.5 font-normal text-muted-foreground">
+                                              {freqLabel}
+                                            </span>
+                                          </Button>
+                                        );
+                                      })}
                                     </div>
-                                    <div className="hidden overflow-x-auto md:block">
-                                      <Table>
-                                        <TableHeader>
-                                          <TableRow>
-                                            <TableHead>Name</TableHead>
-                                            <TableHead>Role</TableHead>
-                                            <TableHead>Frequency</TableHead>
-                                            <TableHead>Channel</TableHead>
-                                            <TableHead className="w-[100px]" />
-                                          </TableRow>
-                                        </TableHeader>
-                                        <TableBody>
-                                          {stakeholders.map((s) => (
-                                            <TableRow key={s.id}>
-                                              <TableCell className="font-medium">{s.display_name}</TableCell>
-                                              <TableCell className="text-sm text-muted-foreground">
-                                                {ROLE_PRESETS.find((r) => r.value === s.role_label)?.label ?? s.role_label}
-                                              </TableCell>
-                                              <TableCell className="text-sm">
-                                                {FREQUENCY_OPTIONS.find((f) => f.value === s.preferred_frequency)?.label ?? s.preferred_frequency}
-                                              </TableCell>
-                                              <TableCell className="text-sm">
-                                                {s.delivery_method === 'email' ? (
-                                                  <span className="inline-flex items-center gap-1">
-                                                    <Mail className="h-3.5 w-3.5" />
-                                                    Email
-                                                  </span>
-                                                ) : (
-                                                  'Off-app (copy / paste)'
-                                                )}
-                                              </TableCell>
-                                              <TableCell>
-                                                <div className="flex gap-1">
-                                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEditStakeholder(s)} aria-label="Edit">
-                                                    <Pencil className="h-4 w-4" />
-                                                  </Button>
-                                                  <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => void deleteStakeholder(s.id)} aria-label="Remove">
-                                                    <Trash2 className="h-4 w-4" />
-                                                  </Button>
-                                                </div>
-                                              </TableCell>
-                                            </TableRow>
-                                          ))}
-                                        </TableBody>
-                                      </Table>
-                                    </div>
-                                  </>
-                                ) : null}
+                                  </div>
+                                  <Button size="sm" className="shrink-0 self-start" onClick={() => openNewStakeholder('ask_guidance')}>
+                                    <Plus className="mr-1 h-4 w-4" />
+                                    Add advisor
+                                  </Button>
+                                </div>
+                                {renderStakeholderList(guidanceStakeholders)}
                               </>
                             )}
                           </div>
@@ -1030,7 +1465,7 @@ export function CommunicationPlanWindow({
                           <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
                             <div className="flex items-center gap-3">
                               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                2
+                                4
                               </div>
                               <div>
                                 <h3 className="text-sm font-semibold">Compose & send</h3>
@@ -1049,7 +1484,7 @@ export function CommunicationPlanWindow({
                                 <div className="grid gap-4 lg:grid-cols-2">
                                   <div className="space-y-2">
                                     <Label>Template</Label>
-                                    <Select value={composeTemplate} onValueChange={(v) => setComposeTemplate(v as TemplateKey)}>
+                                    <Select value={composeTemplate} onValueChange={(v) => onComposeTemplateChange(v as TemplateKey)}>
                                       <SelectTrigger>
                                         <SelectValue />
                                       </SelectTrigger>
@@ -1073,6 +1508,7 @@ export function CommunicationPlanWindow({
                                         {stakeholders.map((s) => (
                                           <SelectItem key={s.id} value={s.id}>
                                             {s.display_name}
+                                            {s.purpose === 'ask_guidance' ? ' (guidance)' : ''}
                                             {s.delivery_method === 'email' ? ` (${s.email})` : ''}
                                           </SelectItem>
                                         ))}
@@ -1140,7 +1576,7 @@ export function CommunicationPlanWindow({
                           <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
                             <div className="flex items-center gap-3">
                               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                3
+                                5
                               </div>
                               <div>
                                 <h3 className="text-sm font-semibold">Schedule</h3>
@@ -1154,6 +1590,8 @@ export function CommunicationPlanWindow({
                           <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('schedule')}>
                             {!plan?.enabled ? (
                               <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
+                            ) : !isAutomatedMode ? (
+                              <p className="text-sm text-muted-foreground">{AUTOMATION_OFF_HINT}</p>
                             ) : (
                               <>
                                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1240,11 +1678,11 @@ export function CommunicationPlanWindow({
                           <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
                             <div className="flex items-center gap-3">
                               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                4
+                                6
                               </div>
                               <div>
                                 <h3 className="text-sm font-semibold">Triggers</h3>
-                                <p className="text-xs text-muted-foreground">Pick the project moments you want to communicate.</p>
+                                <p className="text-xs text-muted-foreground">Living disruptions and project moments to communicate.</p>
                               </div>
                             </div>
                             {openSection === 'triggers' ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
@@ -1256,32 +1694,114 @@ export function CommunicationPlanWindow({
                               <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
                             ) : (
                               <>
-                                <p className="text-sm text-muted-foreground">
-                                  Turn on triggers you care about. When something happens, open here and draft an update with one tap.
-                                </p>
                                 <div className="space-y-3">
-                                  {TRIGGER_TYPES.map((tt) => {
-                                    const row = triggers.find((t) => t.trigger_type === tt);
-                                    if (!row) return null;
+                                  <h4 className="text-sm font-semibold">Living disruptions</h4>
+                                  <p className="text-sm text-muted-foreground">
+                                    Schedule when noise, water, or facilities will be affected, draft a heads-up, and optionally link a project risk.
+                                  </p>
+                                  {DISRUPTION_TYPES.map((dtype) => {
+                                    const windows = disruptionWindows.filter((w) => w.disruption_type === dtype);
                                     return (
-                                      <Card key={tt} className="border-border/70 bg-background">
-                                        <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                                          <div className="min-w-0 flex-1">
-                                            <div className="font-medium">{TRIGGER_LABELS[tt]}</div>
-                                            <p className="mt-1 text-xs text-muted-foreground">
-                                              Open a draft quickly when this happens in the project.
-                                            </p>
-                                          </div>
-                                          <div className="flex items-center gap-3">
-                                            <Switch checked={row.enabled} onCheckedChange={(v) => void toggleTrigger(row, v)} aria-label={`Enable ${tt}`} />
-                                            <Button variant="outline" size="sm" onClick={() => draftForTrigger(tt)}>
-                                              Draft update
+                                      <Card key={dtype} className="border-border/70 bg-background">
+                                        <CardContent className="space-y-3 p-4">
+                                          <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <div className="font-medium">{DISRUPTION_LABELS[dtype]}</div>
+                                            <Button type="button" size="sm" variant="outline" onClick={() => openDisruptionForm(dtype)}>
+                                              <Plus className="mr-1 h-4 w-4" />
+                                              Add window
                                             </Button>
                                           </div>
+                                          {windows.length === 0 ? (
+                                            <p className="text-xs text-muted-foreground">No windows scheduled.</p>
+                                          ) : (
+                                            <div className="space-y-2">
+                                              {windows.map((w) => (
+                                                <div key={w.id} className="rounded-md border border-border/60 p-3 space-y-2">
+                                                  <div className="text-sm">
+                                                    {new Date(w.window_start).toLocaleString()} - {new Date(w.window_end).toLocaleString()}
+                                                  </div>
+                                                  {w.notes ? <p className="text-xs text-muted-foreground">{w.notes}</p> : null}
+                                                  {w.linked_risk_id ? (
+                                                    <Badge variant="secondary" className="text-xs">
+                                                      Risk linked
+                                                    </Badge>
+                                                  ) : null}
+                                                  <div className="flex flex-wrap gap-2">
+                                                    <Button type="button" size="sm" variant="outline" onClick={() => draftForDisruption(w)}>
+                                                      Draft update
+                                                    </Button>
+                                                    {!w.linked_risk_id ? (
+                                                      <Button type="button" size="sm" variant="secondary" onClick={() => void createRiskForDisruption(w)}>
+                                                        Create risk
+                                                      </Button>
+                                                    ) : null}
+                                                    <Button type="button" size="sm" variant="outline" onClick={() => setLinkRiskWindowId(w.id)}>
+                                                      Link risk
+                                                    </Button>
+                                                    <Button type="button" size="sm" variant="ghost" className="text-destructive" onClick={() => void deleteDisruptionWindow(w.id)}>
+                                                      Remove
+                                                    </Button>
+                                                  </div>
+                                                  {linkRiskWindowId === w.id ? (
+                                                    <Select
+                                                      value={w.linked_risk_id ?? '_none'}
+                                                      onValueChange={(v) => void linkRiskToDisruption(w.id, v)}
+                                                    >
+                                                      <SelectTrigger>
+                                                        <SelectValue placeholder="Choose open risk" />
+                                                      </SelectTrigger>
+                                                      <SelectContent>
+                                                        <SelectItem value="_none">No linked risk</SelectItem>
+                                                        {openLinkableRisks.map((r) => (
+                                                          <SelectItem key={r.id} value={r.id}>
+                                                            {r.risk_title}
+                                                          </SelectItem>
+                                                        ))}
+                                                      </SelectContent>
+                                                    </Select>
+                                                  ) : null}
+                                                </div>
+                                              ))}
+                                            </div>
+                                          )}
                                         </CardContent>
                                       </Card>
                                     );
                                   })}
+                                </div>
+
+                                <div className="space-y-3 pt-2">
+                                  <h4 className="text-sm font-semibold">Progress triggers</h4>
+                                  {!isAutomatedMode ? (
+                                    <p className="text-sm text-muted-foreground">{AUTOMATION_OFF_HINT}</p>
+                                  ) : (
+                                    <>
+                                      <p className="text-sm text-muted-foreground">
+                                        When something happens, open here and draft an update with one tap.
+                                      </p>
+                                      <div className="space-y-3">
+                                        {TRIGGER_TYPES.map((tt) => {
+                                          const row = triggers.find((t) => t.trigger_type === tt);
+                                          if (!row) return null;
+                                          return (
+                                            <Card key={tt} className="border-border/70 bg-background">
+                                              <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                                                <div className="min-w-0 flex-1">
+                                                  <div className="font-medium">{TRIGGER_LABELS[tt]}</div>
+                                                </div>
+                                                <div className="flex items-center gap-3">
+                                                  <Switch checked={row.enabled} onCheckedChange={(v) => void toggleTrigger(row, v)} aria-label={`Enable ${tt}`} />
+                                                  <Button variant="outline" size="sm" onClick={() => draftForTrigger(tt)}>
+                                                    Draft update
+                                                  </Button>
+                                                </div>
+                                              </CardContent>
+                                            </Card>
+                                          );
+                                        })}
+                                      </div>
+                                    </>
+                                  )}
                                 </div>
                               </>
                             )}
@@ -1294,14 +1814,14 @@ export function CommunicationPlanWindow({
                   <Card className="border-border/70 shadow-sm">
                     <Collapsible
                       open={openSection === 'sent'}
-                      onOpenChange={(next) => setOpenSection(next ? 'sent' : openSection === 'sent' ? 'people' : openSection)}
+                      onOpenChange={(next) => setOpenSection(next ? 'sent' : openSection === 'sent' ? 'overview' : openSection)}
                     >
                       <CardContent className="space-y-4 p-4">
                         <CollapsibleTrigger asChild>
                           <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
                             <div className="flex items-center gap-3">
                               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                5
+                                7
                               </div>
                               <div>
                                 <h3 className="text-sm font-semibold">Sent & copied</h3>
@@ -1385,9 +1905,30 @@ export function CommunicationPlanWindow({
             )}
           >
             <DialogHeader>
-              <DialogTitle>{editingStakeholder ? 'Edit person' : 'Add person'}</DialogTitle>
+              <DialogTitle>
+                {editingStakeholder
+                  ? 'Edit person'
+                  : sfPurpose === 'ask_guidance'
+                    ? 'Add advisor'
+                    : 'Add person'}
+              </DialogTitle>
             </DialogHeader>
             <div className="space-y-4 py-2">
+              <div className="space-y-2">
+                <Label>Purpose</Label>
+                <Select
+                  value={sfPurpose}
+                  onValueChange={(v) => setSfPurpose(v as StakeholderPurpose)}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="keep_informed">Keep informed (one-way)</SelectItem>
+                    <SelectItem value="ask_guidance">Ask for guidance</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="space-y-2">
                 <Label>Name</Label>
                 <Input value={sfName} onChange={(e) => setSfName(e.target.value)} placeholder="Alex" />
@@ -1484,6 +2025,67 @@ export function CommunicationPlanWindow({
                 Cancel
               </Button>
               <Button onClick={() => void saveStakeholder()}>Save</Button>
+            </div>
+            <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 hover:opacity-100">
+              <span className="sr-only">Close</span>
+              <span aria-hidden>×</span>
+            </DialogPrimitive.Close>
+          </DialogPrimitive.Content>
+        </DialogPortal>
+      </Dialog>
+
+      <Dialog
+        open={disruptionFormType !== null}
+        onOpenChange={(next) => {
+          if (!next) setDisruptionFormType(null);
+        }}
+      >
+        <DialogPortal>
+          <DialogOverlay className="z-[60]" />
+          <DialogPrimitive.Content
+            className={cn(
+              'fixed left-[50%] top-[50%] z-[61] w-[min(96vw,440px)] translate-x-[-50%] translate-y-[-50%] rounded-lg border bg-background p-6 shadow-lg',
+            )}
+          >
+            <DialogHeader>
+              <DialogTitle>
+                {disruptionFormType ? `Schedule ${DISRUPTION_LABELS[disruptionFormType].toLowerCase()}` : 'Schedule disruption'}
+              </DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4 py-2">
+              <div className="space-y-2">
+                <Label htmlFor="dw-start">Starts</Label>
+                <Input
+                  id="dw-start"
+                  type="datetime-local"
+                  value={dwStart}
+                  onChange={(e) => setDwStart(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="dw-end">Ends</Label>
+                <Input
+                  id="dw-end"
+                  type="datetime-local"
+                  value={dwEnd}
+                  onChange={(e) => setDwEnd(e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="dw-notes">Notes</Label>
+                <Textarea
+                  id="dw-notes"
+                  value={dwNotes}
+                  onChange={(e) => setDwNotes(e.target.value)}
+                  placeholder="What neighbors or housemates should know"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" onClick={() => setDisruptionFormType(null)}>
+                Cancel
+              </Button>
+              <Button onClick={() => void saveDisruptionWindow()}>Save window</Button>
             </div>
             <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 hover:opacity-100">
               <span className="sr-only">Close</span>

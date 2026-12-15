@@ -11,6 +11,7 @@ export const TEMPLATE_KEYS = [
   'task_slip',
   'risk_active',
   'budget_overage',
+  'ask_guidance',
   'custom',
 ] as const;
 
@@ -135,8 +136,8 @@ export function buildUpdateDraft(
   switch (templateKey) {
     case 'weekly_summary':
       return {
-        subject: `${p} — weekly update`,
-        body: `Hi — quick update on "${p}".
+        subject: `${p} - weekly update`,
+        body: `Hi - quick update on "${p}".
 
 ${progressLine}
 
@@ -152,8 +153,8 @@ Let me know if you want more detail on any area.`,
       };
     case 'budget_change':
       return {
-        subject: `${p} — budget update`,
-        body: `Hi — sharing a budget update for "${p}".
+        subject: `${p} - budget update`,
+        body: `Hi - sharing a budget update for "${p}".
 
 ${budgetBlock}
 
@@ -163,8 +164,8 @@ Reply if you want the full breakdown or receipts.`,
       };
     case 'schedule_shift':
       return {
-        subject: `${p} — schedule change`,
-        body: `Hi — there’s a change to the timeline for "${p}".
+        subject: `${p} - schedule change`,
+        body: `Hi - there’s a change to the timeline for "${p}".
 
 ${scheduleLine || 'Please see the project calendar in the app for the latest dates.'}
 
@@ -174,8 +175,8 @@ I’ll keep you posted if anything else moves.`,
       };
     case 'decision_needed':
       return {
-        subject: `${p} — need your input`,
-        body: `Hi — I need a decision on "${p}".
+        subject: `${p} - need your input`,
+        body: `Hi - I need a decision on "${p}".
 
 [Describe the choice and options here]
 
@@ -186,21 +187,21 @@ ${budgetBlock}`,
       };
     case 'milestone':
       return {
-        subject: `${p} — milestone reached`,
-        body: `Hi — we hit a milestone on "${p}".
+        subject: `${p} - milestone reached`,
+        body: `Hi - we hit a milestone on "${p}".
 
 ${progressLine}
 
 ${scheduleLine || ''}
 
-Thanks for bearing with the disruption — next up: [describe what’s next].`,
+Thanks for bearing with the disruption - next up: [describe what’s next].`,
       };
     case 'heads_up':
       return {
-        subject: `${p} — quick heads-up`,
-        body: `Hi — heads-up about work on "${p}":
+        subject: `${p} - quick heads-up`,
+        body: `Hi - heads-up about work on "${p}":
 
-• [Noise / access / water shutoff / parking / etc. — add specifics]
+• [Noise / access / water shutoff / parking / etc. - add specifics]
 
 When: [date/time window]
 ${scheduleLine ? `\n${scheduleLine}` : ''}
@@ -209,8 +210,8 @@ Thanks for your patience.`,
       };
     case 'task_slip':
       return {
-        subject: `${p} — timeline slipping`,
-        body: `Hi — some work on "${p}" is running behind what we planned.
+        subject: `${p} - timeline slipping`,
+        body: `Hi - some work on "${p}" is running behind what we planned.
 
 ${progressLine}
 
@@ -220,8 +221,8 @@ I’ll share a revised plan shortly.`,
       };
     case 'risk_active':
       return {
-        subject: `${p} — risk to flag`,
-        body: `Hi — I want you aware of a risk on "${p}".
+        subject: `${p} - risk to flag`,
+        body: `Hi - I want you aware of a risk on "${p}".
 
 ${riskBlock}
 
@@ -231,19 +232,34 @@ Here’s what I’m doing about it: [add mitigation steps]`,
       };
     case 'budget_overage':
       return {
-        subject: `${p} — spending over budget`,
-        body: `Hi — actual costs on "${p}" are above what we budgeted.
+        subject: `${p} - spending over budget`,
+        body: `Hi - actual costs on "${p}" are above what we budgeted.
 
 ${budgetBlock}
 
 ${progressLine}
 
-Let’s talk about how we want to handle the gap.`,
+Let's talk about how we want to handle the gap.`,
+      };
+    case 'ask_guidance':
+      return {
+        subject: `${p} - could use your advice`,
+        body: `Hi - I'm looking for guidance on "${p}".
+
+${progressLine}
+
+${scheduleLine || 'Schedule: dates not set in the app yet.'}
+
+Where I'm stuck: [describe the delay, decision, or problem]
+
+What would help: [specific question or kind of advice]
+
+Thanks for taking a look.`,
       };
     case 'custom':
     default:
       return {
-        subject: `${p} — update`,
+        subject: `${p} - update`,
         body: `[Write your update here]\n\n${progressLine}`,
       };
   }
@@ -259,8 +275,55 @@ export const TEMPLATE_LABELS: Record<TemplateKey, string> = {
   task_slip: 'Task / timeline slipping',
   risk_active: 'Risk became active',
   budget_overage: 'Budget overage',
+  ask_guidance: 'Ask for guidance',
   custom: 'Blank',
 };
+
+export const DISRUPTION_TYPES = [
+  'loud_noise',
+  'loss_of_water',
+  'loss_of_facilities',
+] as const;
+
+export type DisruptionType = (typeof DISRUPTION_TYPES)[number];
+
+export const DISRUPTION_LABELS: Record<DisruptionType, string> = {
+  loud_noise: 'Loud noise',
+  loss_of_water: 'Loss of water',
+  loss_of_facilities: 'Loss of facilities',
+};
+
+export function buildDisruptionDraft(
+  disruptionType: DisruptionType,
+  ctx: DraftContext,
+  window: { window_start: string; window_end: string; notes?: string | null },
+): { subject: string; body: string } {
+  const p = ctx.projectDisplayName;
+  const start = new Date(window.window_start);
+  const end = new Date(window.window_end);
+  const whenLabel =
+    !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime())
+      ? `${start.toLocaleString()} - ${end.toLocaleString()}`
+      : '[date/time window]';
+  const detail =
+    window.notes?.trim() ||
+    (disruptionType === 'loud_noise'
+      ? 'Loud work (demo, cutting, or similar)'
+      : disruptionType === 'loss_of_water'
+        ? 'Water service will be interrupted'
+        : 'Kitchen/bath or other facilities will be unavailable');
+
+  return {
+    subject: `${p} - heads-up: ${DISRUPTION_LABELS[disruptionType].toLowerCase()}`,
+    body: `Hi - heads-up about work on "${p}":
+
+• ${detail}
+
+When: ${whenLabel}
+
+Thanks for your patience.`,
+  };
+}
 
 export const TRIGGER_TYPES = [
   'task_slip',

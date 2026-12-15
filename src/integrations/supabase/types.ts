@@ -402,6 +402,7 @@ export type Database = {
           id: string
           plan_id: string
           preferred_frequency: string
+          purpose: string
           role_label: string
           sort_order: number
         }
@@ -415,6 +416,7 @@ export type Database = {
           id?: string
           plan_id: string
           preferred_frequency: string
+          purpose?: string
           role_label: string
           sort_order?: number
         }
@@ -427,12 +429,62 @@ export type Database = {
           id?: string
           plan_id?: string
           preferred_frequency?: string
+          purpose?: string
           role_label?: string
           sort_order?: number
         }
         Relationships: [
           {
             foreignKeyName: "communication_stakeholders_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "project_communication_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      communication_disruption_windows: {
+        Row: {
+          created_at: string
+          disruption_type: string
+          id: string
+          linked_risk_id: string | null
+          notes: string | null
+          plan_id: string
+          window_end: string
+          window_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          disruption_type: string
+          id?: string
+          linked_risk_id?: string | null
+          notes?: string | null
+          plan_id: string
+          window_end: string
+          window_start: string
+        }
+        Update: {
+          created_at?: string
+          disruption_type?: string
+          id?: string
+          linked_risk_id?: string | null
+          notes?: string | null
+          plan_id?: string
+          window_end?: string
+          window_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "communication_disruption_windows_linked_risk_id_fkey"
+            columns: ["linked_risk_id"]
+            isOneToOne: false
+            referencedRelation: "project_run_risks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "communication_disruption_windows_plan_id_fkey"
             columns: ["plan_id"]
             isOneToOne: false
             referencedRelation: "project_communication_plans"
@@ -2910,6 +2962,7 @@ export type Database = {
       }
       project_communication_plans: {
         Row: {
+          communication_mode: string
           created_at: string
           enabled: boolean
           id: string
@@ -2919,6 +2972,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          communication_mode?: string
           created_at?: string
           enabled?: boolean
           id?: string
@@ -2927,6 +2981,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          communication_mode?: string
           created_at?: string
           enabled?: boolean
           id?: string
