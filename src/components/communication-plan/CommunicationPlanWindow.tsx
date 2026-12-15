@@ -619,25 +619,30 @@ export function CommunicationPlanWindow({
       sameRoleCount === 0 ? preset.defaultName : `${preset.defaultName} ${sameRoleCount + 1}`;
     const maxOrder = stakeholders.reduce((m, s) => Math.max(m, s.sort_order), -1);
     try {
-      const { error } = await supabase.from('communication_stakeholders').insert({
-        plan_id: plan.id,
-        display_name: displayName,
-        role_label: preset.role_label,
-        concerns: preset.concerns,
-        preferred_frequency: preset.preferred_frequency,
-        delivery_method: preset.delivery_method,
-        email: null,
-        sort_order: maxOrder + 1,
-        purpose: preset.purpose,
-      });
+      const { data, error } = await supabase
+        .from('communication_stakeholders')
+        .insert({
+          plan_id: plan.id,
+          display_name: displayName,
+          role_label: preset.role_label,
+          concerns: preset.concerns,
+          preferred_frequency: preset.preferred_frequency,
+          delivery_method: preset.delivery_method,
+          email: null,
+          sort_order: maxOrder + 1,
+          purpose: preset.purpose,
+        })
+        .select('*')
+        .single();
       if (error) throw error;
+      if (!data) throw new Error('Quick-add returned no stakeholder row.');
+      setStakeholders((prev) => [...prev, normalizeStakeholder(data as StakeholderRow)]);
       await logCommunicationChange('Stakeholder quick-added.', {
         action: 'stakeholder_quick_add',
         role_label: preset.role_label,
         preferred_frequency: preset.preferred_frequency,
         purpose: preset.purpose,
       });
-      await loadAll();
     } catch (e) {
       console.error(e);
       toast.error('Could not add person.');
