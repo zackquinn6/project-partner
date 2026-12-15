@@ -37,7 +37,7 @@ import { AccountabilityMessagePopup } from './AccountabilityMessagePopup';
 import { PhaseRatingPopup } from './PhaseRatingPopup';
 import { ExpertHelpWindow } from './ExpertHelpWindow';
 import { SomethingWrongDialog } from './SomethingWrongDialog';
-import { AssumptionsAcknowledgementDialog } from './AssumptionsAcknowledgementDialog';
+import { AssumptionsWindow } from './AssumptionsWindow';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -52,10 +52,8 @@ import { useSuccessGuarantee } from '@/hooks/useSuccessGuarantee';
 import { recordGuaranteeEvent } from '@/utils/successGuarantee';
 import { reworkTriggerStepId } from '@/utils/reworkPaths';
 import {
-  acknowledgeRunAssumptions,
+  areRunAssumptionsReadyForWorkflow,
   fetchRunAssumptions,
-  unacknowledgedAssumptions,
-  type RunAssumption,
 } from '@/utils/projectAssumptions';
 import { ProjectHelpChatWindow } from './ProjectHelpChatWindow';
 import { PhaseCompletionPopup } from './PhaseCompletionPopup';
@@ -267,11 +265,6 @@ export default function UserView({
   const [bypassedGateStepIds, setBypassedGateStepIds] = useState<Set<string>>(new Set());
   const [gateBypassConfirmOpen, setGateBypassConfirmOpen] = useState(false);
   const [gateBypassSaving, setGateBypassSaving] = useState(false);
-  /** Planning lock waits on assumption acknowledgement when any are still pending. */
-  const [assumptionGate, setAssumptionGate] = useState<{
-    tools: PlanningToolId[];
-    assumptions: RunAssumption[];
-  } | null>(null);
   const [viewMode, setViewMode] = useState<'listing' | 'workflow'>(() =>
     typeof projectRunId === 'string' && projectRunId.length > 0 ? 'workflow' : 'listing'
   );
@@ -395,6 +388,8 @@ export default function UserView({
   const [projectPerformanceOpen, setProjectPerformanceOpen] = useState(false);
   const [communicationPlanOpen, setCommunicationPlanOpen] = useState(false);
   const [communicationPlanFromPlanningWizard, setCommunicationPlanFromPlanningWizard] = useState(false);
+  const [assumptionsOpen, setAssumptionsOpen] = useState(false);
+  const [assumptionsFromPlanningWizard, setAssumptionsFromPlanningWizard] = useState(false);
   const [qualityCheckOpen, setQualityCheckOpen] = useState(false);
   const [qualityCheckExpandSettingsAccordion, setQualityCheckExpandSettingsAccordion] = useState(false);
   const [photoGalleryOpen, setPhotoGalleryOpen] = useState(false);
@@ -412,13 +407,23 @@ export default function UserView({
     tools: any[];
   }>({ materials: [], tools: [] });
   const [previousToolsAndMaterials, setPreviousToolsAndMaterials] = useState<{ tools: any[], materials: any[] } | null>(null);
-  const planningWizardToolCloseCallbacksRef = useRef<Partial<Record<
-    'customizer' | 'scheduler' | 'shopping' | 'budget' | 'risk' | 'quality' | 'toolRentals' | 'expertSupport' | 'communicationPlan' | 'wasteRemoval',
-    () => void
-  >>>({});
+  type PlanningWizardToolCloseKey =
+    | 'customizer'
+    | 'assumptions'
+    | 'scheduler'
+    | 'shopping'
+    | 'budget'
+    | 'risk'
+    | 'quality'
+    | 'toolRentals'
+    | 'expertSupport'
+    | 'communicationPlan'
+    | 'wasteRemoval';
+
+  const planningWizardToolCloseCallbacksRef = useRef<Partial<Record<PlanningWizardToolCloseKey, () => void>>>({});
 
   const registerPlanningWizardToolCloseCallback = useCallback((
-    key: 'customizer' | 'scheduler' | 'shopping' | 'budget' | 'risk' | 'quality' | 'toolRentals' | 'expertSupport' | 'communicationPlan' | 'wasteRemoval',
+    key: PlanningWizardToolCloseKey,
     callback?: unknown
   ) => {
     if (typeof callback === 'function') {
@@ -429,7 +434,7 @@ export default function UserView({
   }, []);
 
   const completePlanningWizardToolCloseCallback = useCallback((
-    key: 'customizer' | 'scheduler' | 'shopping' | 'budget' | 'risk' | 'quality' | 'toolRentals' | 'expertSupport' | 'communicationPlan' | 'wasteRemoval'
+    key: PlanningWizardToolCloseKey
   ) => {
     const callback = planningWizardToolCloseCallbacksRef.current[key];
     delete planningWizardToolCloseCallbacksRef.current[key];
@@ -2129,32 +2134,17 @@ export default function UserView({
   const handleWorkflowFullyComplete = async (tools: PlanningToolId[]) => {
     if (!currentProjectRun) return;
     clearPlanningStudioPending(currentProjectRun.id);
-    let runAssumptions: RunAssumption[];
     try {
-      runAssumptions = await fetchRunAssumptions(currentProjectRun.id);
+      const runAssumptions = await fetchRunAssumptions(currentProjectRun.id);
+      if (!areRunAssumptionsReadyForWorkflow(runAssumptions)) {
+        toast.message('Complete Assumptions in Planning Studio before starting your project');
+        setProjectPlanningWizardOpen(true);
+        return;
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not load plan assumptions.');
       return;
     }
-    if (unacknowledgedAssumptions(runAssumptions).length > 0) {
-      setAssumptionGate({ tools, assumptions: runAssumptions });
-      return;
-    }
-    const completed = await handlePlanningWizardFullyComplete(tools);
-    openWorkflowAtFirstIncompleteStep(completed);
-  };
-
-  const handleAcknowledgeAssumptionsAndLock = async () => {
-    if (!assumptionGate || !currentProjectRun) return;
-    try {
-      await acknowledgeRunAssumptions(currentProjectRun.id);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not acknowledge assumptions.');
-      return;
-    }
-    const { tools } = assumptionGate;
-    setAssumptionGate(null);
-    await guarantee.refresh();
     const completed = await handlePlanningWizardFullyComplete(tools);
     openWorkflowAtFirstIncompleteStep(completed);
   };
@@ -3539,6 +3529,13 @@ export default function UserView({
               }
               setWasteRemovalOpen(true);
             }}
+            onOpenAssumptions={(options) => {
+              if (options?.fromPlanningWizard) {
+                registerPlanningWizardToolCloseCallback('assumptions', options.onComplete);
+              }
+              setAssumptionsFromPlanningWizard(Boolean(options?.fromPlanningWizard));
+              setAssumptionsOpen(true);
+            }}
           />
         </div>
       ) : isMobile ? (
@@ -4685,17 +4682,21 @@ export default function UserView({
         }}
       />
 
-      {assumptionGate && (
-        <AssumptionsAcknowledgementDialog
-          open
-          assumptions={assumptionGate.assumptions}
-          onCancel={() => {
-            setAssumptionGate(null);
-            setProjectPlanningWizardOpen(true);
-          }}
-          onAcknowledge={handleAcknowledgeAssumptionsAndLock}
-        />
-      )}
+      <AssumptionsWindow
+        open={assumptionsOpen}
+        fromPlanningWizard={assumptionsFromPlanningWizard}
+        onOpenChange={(open) => {
+          setAssumptionsOpen(open);
+          if (!open) {
+            setAssumptionsFromPlanningWizard(false);
+            // Drop pending checkoff without completing (Cancel / dismiss).
+            registerPlanningWizardToolCloseCallback('assumptions');
+          }
+        }}
+        onPlanningWizardComplete={() => {
+          completePlanningWizardToolCloseCallback('assumptions');
+        }}
+      />
 
       <AlertDialog open={gateBypassConfirmOpen} onOpenChange={setGateBypassConfirmOpen}>
         <AlertDialogContent>

@@ -15,6 +15,7 @@ const PLANNING_COMPLETION_STEP_LABELS = new Set([
 /** Native app action keys used to match workflow steps to Planning Studio tools. */
 const TOOL_TO_BUTTON_ACTIONS: Record<PlanningToolId, readonly string[]> = {
   scope: ['project-customizer'],
+  assumptions: [],
   schedule: ['project-scheduler'],
   communication_plan: ['communication-plan'],
   risk: ['risk-management', 'risk-focus'],
@@ -29,6 +30,7 @@ const TOOL_TO_BUTTON_ACTIONS: Record<PlanningToolId, readonly string[]> = {
 /** Standard output ids that indicate a step is covered by a planning tool. */
 const TOOL_TO_OUTPUT_IDS: Record<PlanningToolId, readonly string[]> = {
   scope: ['scope-output', 'customizer-output'],
+  assumptions: [],
   schedule: ['scheduling-output'],
   communication_plan: [],
   risk: [],

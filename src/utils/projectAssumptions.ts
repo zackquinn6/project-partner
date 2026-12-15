@@ -49,6 +49,8 @@ export const ASSUMPTION_CATEGORY_LABELS: Record<AssumptionCategory, string> = {
 
 export type AssumptionLevel = 'foundation' | 'template';
 
+export type AssumptionUserDecision = 'agreed' | 'does_not_apply';
+
 export interface RunAssumption {
   id: string;
   sourceLevel: AssumptionLevel;
@@ -61,8 +63,15 @@ export interface RunAssumption {
   branchOperationId: string | null;
   displayOrder: number;
   acknowledgedAt: string | null;
+  excludedAt: string | null;
   violatedAt: string | null;
   violationNote: string | null;
+}
+
+export interface RunAssumptionDecisionInput {
+  id: string;
+  statement: string;
+  decision: AssumptionUserDecision;
 }
 
 function isHandling(value: unknown): value is AssumptionHandling {
@@ -92,7 +101,7 @@ export async function fetchRunAssumptions(projectRunId: string): Promise<RunAssu
   const { data, error } = await supabase
     .from('project_run_assumptions')
     .select(
-      'id, source_level, statement, category, protected_goals, handling, check_operation_step_id, check_output_id, branch_operation_id, display_order, acknowledged_at, violated_at, violation_note'
+      'id, source_level, statement, category, protected_goals, handling, check_operation_step_id, check_output_id, branch_operation_id, display_order, acknowledged_at, excluded_at, violated_at, violation_note'
     )
     .eq('project_run_id', projectRunId)
     .order('source_level', { ascending: true })
@@ -120,14 +129,25 @@ export async function fetchRunAssumptions(projectRunId: string): Promise<RunAssu
       branchOperationId: row.branch_operation_id,
       displayOrder: row.display_order,
       acknowledgedAt: row.acknowledged_at,
+      excludedAt: row.excluded_at ?? null,
       violatedAt: row.violated_at,
       violationNote: row.violation_note,
     };
   });
 }
 
+/** Active coverage-boundary rows that still need acknowledgement (excludes Does not apply). */
 export function unacknowledgedAssumptions(assumptions: readonly RunAssumption[]): RunAssumption[] {
-  return assumptions.filter((a) => a.acknowledgedAt === null);
+  return assumptions.filter((a) => a.excludedAt === null && a.acknowledgedAt === null);
+}
+
+export function isRunAssumptionDecided(assumption: RunAssumption): boolean {
+  return assumption.acknowledgedAt !== null || assumption.excludedAt !== null;
+}
+
+/** Planning Studio Assumptions tool is ready when every row is agreed or excluded. */
+export function areRunAssumptionsReadyForWorkflow(assumptions: readonly RunAssumption[]): boolean {
+  return assumptions.every(isRunAssumptionDecided);
 }
 
 export async function acknowledgeRunAssumptions(projectRunId: string): Promise<void> {
@@ -135,6 +155,28 @@ export async function acknowledgeRunAssumptions(projectRunId: string): Promise<v
     p_run_id: projectRunId,
   });
   if (error) throw new ProjectAssumptionError(`Could not acknowledge assumptions: ${error.message}`);
+}
+
+export async function registerRunAssumptionDecisions(
+  projectRunId: string,
+  decisions: readonly RunAssumptionDecisionInput[]
+): Promise<number> {
+  const payload = decisions.map((d) => ({
+    id: d.id,
+    statement: d.statement,
+    decision: d.decision,
+  }));
+  const { data, error } = await supabase.rpc('register_project_run_assumption_decisions', {
+    p_run_id: projectRunId,
+    p_decisions: payload,
+  });
+  if (error) {
+    throw new ProjectAssumptionError(`Could not register assumption decisions: ${error.message}`);
+  }
+  if (typeof data !== 'number') {
+    throw new ProjectAssumptionError('Assumption registration returned no count');
+  }
+  return data;
 }
 
 export interface AssumptionViolationResult {

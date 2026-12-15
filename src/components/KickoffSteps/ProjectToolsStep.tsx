@@ -9,6 +9,7 @@ import { supabase } from '@/integrations/supabase/client';
 
 export const PLANNING_TOOL_IDS = [
   'scope',
+  'assumptions',
   'schedule',
   'communication_plan',
   'risk',
@@ -34,6 +35,12 @@ export const PLANNING_TOOLS: {
     label: 'Scope',
     benefit: 'Shape the work to fit your situation',
     doneWhen: 'Scope choices are saved for this run',
+  },
+  {
+    id: 'assumptions',
+    label: 'Assumptions',
+    benefit: 'Confirm the conditions your plan depends on',
+    doneWhen: 'Each condition is agreed or marked does not apply',
   },
   {
     id: 'schedule',
@@ -95,9 +102,13 @@ export const PLANNING_TOOLS: {
 
 export type PlanningToolId = (typeof PLANNING_TOOL_IDS)[number];
 
+/** Always included in Planning Studio; not removable in kickoff or Adjust tools. */
+export const REQUIRED_PLANNING_TOOL_IDS: PlanningToolId[] = ['scope', 'assumptions'];
+
 /** Kickoff selection card artwork under /public/planning-tools. */
 export const PLANNING_TOOL_GRAPHICS: Record<PlanningToolId, string> = {
   scope: '/planning-tools/scope.svg',
+  assumptions: '/planning-tools/assumptions.svg',
   schedule: '/planning-tools/schedule.svg',
   communication_plan: '/planning-tools/communication_plan.svg',
   risk: '/planning-tools/risk.svg',
@@ -112,6 +123,7 @@ export const PLANNING_TOOL_GRAPHICS: Record<PlanningToolId, string> = {
 /** Shared display/walk-through order for Discover step 4 and Planning Studio. */
 export const PLANNING_TOOLS_DISPLAY_ORDER: PlanningToolId[] = [
   'scope',
+  'assumptions',
   'risk',
   'schedule',
   'budget',
@@ -126,13 +138,13 @@ export const PLANNING_TOOLS_DISPLAY_ORDER: PlanningToolId[] = [
 /** @deprecated Prefer PLANNING_TOOLS_DISPLAY_ORDER - same sequence. */
 const KICKOFF_TOOLS_GRID_ORDER = PLANNING_TOOLS_DISPLAY_ORDER;
 
-export const DEFAULT_PLANNING_TOOLS_SELECTION: PlanningToolId[] = ['scope', 'risk'];
+export const DEFAULT_PLANNING_TOOLS_SELECTION: PlanningToolId[] = ['scope', 'assumptions', 'risk'];
 
-/** Preset tool sets by project focus. Scope is always included. */
+/** Preset tool sets by project focus. Scope and Assumptions are always included. */
 const FOCUS_PRESETS: Record<string, PlanningToolId[]> = {
-  savings: ['scope', 'budget', 'shopping_list', 'tool_rentals', 'waste_removal', 'risk'],
-  quality: ['scope', 'quality_control', 'risk'],
-  schedule: ['scope', 'schedule', 'communication_plan', 'risk'],
+  savings: ['scope', 'assumptions', 'budget', 'shopping_list', 'tool_rentals', 'waste_removal', 'risk'],
+  quality: ['scope', 'assumptions', 'quality_control', 'risk'],
+  schedule: ['scope', 'assumptions', 'schedule', 'communication_plan', 'risk'],
 };
 
 interface ProjectToolsStepProps {
@@ -162,8 +174,8 @@ export function filterByPartnerAvailability(
 }
 
 /**
- * Product invariant: Planning Studio always includes Scope (project customizer).
- * Partner-gated tools are filtered; empty input becomes scope-only.
+ * Product invariant: Planning Studio always includes Scope and Assumptions.
+ * Partner-gated tools are filtered; empty input becomes the required pair.
  */
 export function normalizePlanningToolsSelection(
   ids: PlanningToolId[],
@@ -179,8 +191,9 @@ export function normalizePlanningToolsSelection(
     toolRentalsEnabled,
     wasteRemovalEnabled
   );
-  if (filtered.includes('scope')) return filtered;
-  return ['scope', ...filtered];
+  const requiredMissing = REQUIRED_PLANNING_TOOL_IDS.filter((id) => !filtered.includes(id));
+  if (requiredMissing.length === 0) return filtered;
+  return [...REQUIRED_PLANNING_TOOL_IDS, ...filtered.filter((id) => !REQUIRED_PLANNING_TOOL_IDS.includes(id))];
 }
 
 function sortToolsForKickoffGrid(
@@ -264,23 +277,23 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
 
   const notifySelection = (next: Set<PlanningToolId>) => {
     const validToolIds = new Set(PLANNING_TOOL_IDS as unknown as string[]);
-    const withScope = new Set(next);
-    withScope.add('scope');
+    const withRequired = new Set(next);
+    for (const id of REQUIRED_PLANNING_TOOL_IDS) withRequired.add(id);
     if (!partnerAppsEnabled) {
-      withScope.delete('expert_support');
-      withScope.delete('tool_rentals');
-      withScope.delete('waste_removal');
+      withRequired.delete('expert_support');
+      withRequired.delete('tool_rentals');
+      withRequired.delete('waste_removal');
     } else {
-      if (!expertSupportEnabled) withScope.delete('expert_support');
-      if (!toolRentalsEnabled) withScope.delete('tool_rentals');
-      if (!wasteRemovalEnabled) withScope.delete('waste_removal');
+      if (!expertSupportEnabled) withRequired.delete('expert_support');
+      if (!toolRentalsEnabled) withRequired.delete('tool_rentals');
+      if (!wasteRemovalEnabled) withRequired.delete('waste_removal');
     }
-    const cleaned = Array.from(withScope).filter(id => validToolIds.has(id as any)) as PlanningToolId[];
+    const cleaned = Array.from(withRequired).filter(id => validToolIds.has(id as any)) as PlanningToolId[];
     onSelectionChange?.(cleaned);
   };
 
   const handleToggle = (id: PlanningToolId) => {
-    if (id === 'scope') return;
+    if (REQUIRED_PLANNING_TOOL_IDS.includes(id)) return;
     setSelected(prev => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -305,7 +318,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
   };
 
   const handleDeselectAll = () => {
-    const next = new Set<PlanningToolId>(['scope']);
+    const next = new Set<PlanningToolId>(REQUIRED_PLANNING_TOOL_IDS);
     setSelected(next);
     notifySelection(next);
   };
@@ -385,23 +398,23 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
         }
       >
         {toolsToShow.map(({ id, label, benefit }) => {
-          const isScope = id === 'scope';
+          const isRequired = REQUIRED_PLANNING_TOOL_IDS.includes(id);
           const isChecked = selected.has(id);
-          const blurb = isScope ? 'Make key decisions' : benefit;
+          const blurb = id === 'scope' ? 'Make key decisions' : benefit;
           return (
             <button
               key={id}
               type="button"
-              disabled={isScope}
+              disabled={isRequired}
               aria-pressed={isChecked}
               aria-label={`${label}${isChecked ? ', selected' : ''}`}
-              onClick={isScope ? undefined : () => handleToggle(id)}
+              onClick={isRequired ? undefined : () => handleToggle(id)}
               className={cn(
                 'group flex flex-col overflow-hidden rounded-xl border bg-card text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                 isChecked
                   ? 'border-primary ring-2 ring-primary/30 shadow-sm'
                   : 'border-border hover:border-primary/40 hover:shadow-sm',
-                isScope && 'cursor-default'
+                isRequired && 'cursor-default'
               )}
             >
               <div

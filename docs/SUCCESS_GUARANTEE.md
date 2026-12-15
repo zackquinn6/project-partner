@@ -34,7 +34,9 @@ requires all of:
 - The template is **guarantee-ready** (`get_project_guarantee_readiness`): every Key
   Characteristic candidate failure mode on the template has an authored rework path, and the
   template and the foundation both carry assumptions.
-- Every assumption on the run is acknowledged.
+- Every active assumption on the run is acknowledged. Assumptions marked **Does not apply** in
+  the Planning Studio Assumptions tool (`excluded_at`) leave the coverage boundary and do not
+  need acknowledgement.
 - Quality Control gates are on: photos required on each step, and every output required.
 
 Coverage cannot be restored once it ends, so a bypass cannot be undone by opting in again.
@@ -63,6 +65,10 @@ Assumptions are authored at two levels and copied onto every run at create:
   structurally sound, no natural disaster strikes during the project, utilities stay available.
 - **Template**: apply to one project. Example for Tile: the room stays inside the mortar's cure
   temperature range.
+
+During Planning Studio, the required **Assumptions** tool lets the participant edit each run
+statement, **Agree** (sets `acknowledged_at`), or mark **Does not apply** (sets `excluded_at`).
+Excluded rows are outside the guarantee boundary for that run. Template authoring is unchanged.
 
 Each assumption is handled one of three ways:
 

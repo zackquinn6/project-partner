@@ -14,9 +14,15 @@ import { ChevronLeft, ChevronRight, Check, CheckCircle, Settings2, Trash2 } from
 import { toast } from 'sonner';
 import { useProject } from '@/contexts/ProjectContext';
 import { useRunRiskReevaluation } from '@/hooks/useRunRiskReevaluation';
-import { PLANNING_TOOLS, PLANNING_TOOLS_DISPLAY_ORDER, normalizePlanningToolsSelection } from './KickoffSteps/ProjectToolsStep';
+import {
+  PLANNING_TOOLS,
+  PLANNING_TOOLS_DISPLAY_ORDER,
+  REQUIRED_PLANNING_TOOL_IDS,
+  normalizePlanningToolsSelection,
+} from './KickoffSteps/ProjectToolsStep';
 import type { PlanningToolId } from './KickoffSteps/ProjectToolsStep';
 import { CustomizationStep } from './PlanningWizardSteps/CustomizationStep';
+import { AssumptionsStep } from './PlanningWizardSteps/AssumptionsStep';
 import { ScheduleStep } from './PlanningWizardSteps/ScheduleStep';
 import { UncertaintyStep } from './PlanningWizardSteps/UncertaintyStep';
 import { BudgetStep } from './PlanningWizardSteps/BudgetStep';
@@ -64,6 +70,8 @@ interface ProjectPlanningWizardProps {
   onOpenCommunicationPlan?: (options?: { fromPlanningWizard?: boolean; onComplete?: () => void }) => void;
   /** Opens Waste Removal placeholder at host level (e.g. UserView). */
   onOpenWasteRemoval?: (options?: { fromPlanningWizard?: boolean; onComplete?: () => void }) => void;
+  /** Opens Assumptions at host level (e.g. UserView). */
+  onOpenAssumptions?: (options?: { fromPlanningWizard?: boolean; onComplete?: () => void }) => void;
   /** Persist workflow step completion + outputs when the user finishes every wizard step */
   onWorkflowFullyComplete?: (selectedTools: PlanningToolId[]) => void | Promise<void>;
   /** `fullscreen` = same shell as project kickoff (desktop). `dialog` = modal (e.g. mobile). */
@@ -82,6 +90,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
   onOpenExpertSupport,
   onOpenCommunicationPlan,
   onOpenWasteRemoval,
+  onOpenAssumptions,
   onWorkflowFullyComplete,
   layout = 'dialog',
 }) => {
@@ -182,8 +191,8 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       return true;
     });
     const ordered = orderFiltered.filter(id => selectedSet.has(id));
-    // Scope is always required; normalizePlanningToolsSelection guarantees it is selected.
-    const steps = ordered.length > 0 ? ordered : (['scope'] as PlanningToolId[]);
+    // Scope and Assumptions are always required; normalizePlanningToolsSelection guarantees them.
+    const steps = ordered.length > 0 ? ordered : ([...REQUIRED_PLANNING_TOOL_IDS] as PlanningToolId[]);
     return steps.map(toolId => {
       const meta = PLANNING_TOOLS.find(t => t.id === toolId);
       const title = meta?.trackerLabel ?? meta?.label ?? toolId;
@@ -325,6 +334,10 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
         case 'scope':
           window.dispatchEvent(new CustomEvent('open-project-customizer', { detail }));
           return;
+        case 'assumptions':
+          if (onOpenAssumptions) onOpenAssumptions(detail);
+          else window.dispatchEvent(new CustomEvent('open-assumptions', { detail }));
+          return;
         case 'schedule':
           window.dispatchEvent(new CustomEvent('open-project-scheduler', { detail }));
           return;
@@ -362,6 +375,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       }
     },
     [
+      onOpenAssumptions,
       onOpenBudgeting,
       onOpenCommunicationPlan,
       onOpenExpertSupport,
@@ -457,22 +471,40 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     [wizardSteps]
   );
 
+  const assumptionsStepIndex = useMemo(
+    () => wizardSteps.findIndex((step) => step.toolId === 'assumptions'),
+    [wizardSteps]
+  );
+
   const isScopeComplete = useMemo(() => {
     if (scopeStepIndex < 0) return true;
     if (completedSteps.has(scopeStepIndex)) return true;
     return isScopeReadyForWorkflow(currentProjectRun);
   }, [scopeStepIndex, completedSteps, currentProjectRun]);
 
-  /** Free navigation among tools after Scope is complete; Scope is always reachable. */
+  const isAssumptionsComplete = useMemo(() => {
+    if (assumptionsStepIndex < 0) return true;
+    return completedSteps.has(assumptionsStepIndex);
+  }, [assumptionsStepIndex, completedSteps]);
+
+  /**
+   * Scope is always reachable. Assumptions after Scope. Other tools after Scope and Assumptions.
+   */
   const canVisitPlanningStep = (index: number) => {
     if (index < 0 || index >= wizardSteps.length) return false;
-    if (wizardSteps[index]?.toolId === 'scope') return true;
-    return isScopeComplete;
+    const toolId = wizardSteps[index]?.toolId;
+    if (toolId === 'scope') return true;
+    if (toolId === 'assumptions') return isScopeComplete;
+    return isScopeComplete && isAssumptionsComplete;
   };
 
   const goToPlanningStep = (index: number) => {
     if (!canVisitPlanningStep(index)) {
-      toast.message('Complete Scope before opening other planning tools');
+      if (!isScopeComplete) {
+        toast.message('Complete Scope before opening other planning tools');
+      } else {
+        toast.message('Complete Assumptions before opening other planning tools');
+      }
       return;
     }
     if (autoOpenTimerRef.current) {
@@ -508,7 +540,11 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     if (currentStep < wizardSteps.length - 1) {
       const nextIndex = currentStep + 1;
       if (!canVisitPlanningStep(nextIndex)) {
-        toast.message('Complete Scope before opening other planning tools');
+        if (!isScopeComplete) {
+          toast.message('Complete Scope before opening other planning tools');
+        } else {
+          toast.message('Complete Assumptions before opening other planning tools');
+        }
         return;
       }
       setCurrentStep(nextIndex);
@@ -539,6 +575,10 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
   const handleSkipToWorkflow = () => {
     if (!isScopeComplete) {
       toast.message('Complete Scope before opening your project workflow');
+      return;
+    }
+    if (!isAssumptionsComplete) {
+      toast.message('Complete Assumptions before opening your project workflow');
       return;
     }
     if (!onGoToWorkflow) return;
@@ -658,7 +698,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
 
   const handlePlanningToolToggle = useCallback(
     (toolId: PlanningToolId, checked: boolean) => {
-      if (!currentProjectRun || toolId === 'scope') return;
+      if (!currentProjectRun || REQUIRED_PLANNING_TOOL_IDS.includes(toolId)) return;
       if (!partnerAppsEnabled && (toolId === 'expert_support' || toolId === 'tool_rentals' || toolId === 'waste_removal')) return;
       if (toolId === 'expert_support' && !expertSupportEnabled) return;
       if (toolId === 'tool_rentals' && !toolRentalsEnabled) return;
@@ -671,7 +711,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       );
       if (checked) currentSet.add(toolId);
       else currentSet.delete(toolId);
-      currentSet.add('scope');
+      for (const id of REQUIRED_PLANNING_TOOL_IDS) currentSet.add(id);
       if (!partnerAppsEnabled) {
         currentSet.delete('expert_support');
         currentSet.delete('tool_rentals');
@@ -747,6 +787,13 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     switch (currentToolId) {
       case 'scope':
         return <CustomizationStep {...stepProps} />;
+      case 'assumptions':
+        return (
+          <AssumptionsStep
+            {...stepProps}
+            onOpenAssumptions={onOpenAssumptions}
+          />
+        );
       case 'schedule':
         return (
           <ScheduleStep
@@ -872,6 +919,10 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
               toast.message('Complete Scope before starting your project');
               return;
             }
+            if (!isAssumptionsComplete) {
+              toast.message('Complete Assumptions before starting your project');
+              return;
+            }
             if (onWorkflowFullyComplete) {
               await onWorkflowFullyComplete(effectiveSelectedTools);
             }
@@ -891,7 +942,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     }
 
     const stepDone = isStepCompleted(currentStep);
-    const onScopeStep = currentToolId === 'scope';
+    const onRequiredGateStep = currentToolId === 'scope' || currentToolId === 'assumptions';
 
     const primary = stepDone ? (
       <button
@@ -913,8 +964,8 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       </Button>
     );
 
-    // Scope (step 1): Continue only, full width.
-    if (onScopeStep || !exitButton) {
+    // Scope and Assumptions: Continue only, full width (Exit after both required tools).
+    if (onRequiredGateStep || !exitButton) {
       return <div className="h-14 w-full shrink-0">{primary}</div>;
     }
 
@@ -941,7 +992,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       <DropdownMenuContent align={align} className="w-56">
         <DropdownMenuLabel>Planning tools for this run</DropdownMenuLabel>
         {planningToolsForWizard.map(({ id, label }) => {
-          const isScope = id === 'scope';
+          const isRequired = REQUIRED_PLANNING_TOOL_IDS.includes(id);
           const effectiveSelected = localSelectedTools ?? selectedToolsFromContext;
           const checked = effectiveSelected.includes(id);
           return (
@@ -950,7 +1001,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
               checked={checked}
               onSelect={(event) => event.preventDefault()}
               onCheckedChange={(value) => handlePlanningToolToggle(id, value === true)}
-              disabled={isScope}
+              disabled={isRequired}
             >
               {label}
             </DropdownMenuCheckboxItem>

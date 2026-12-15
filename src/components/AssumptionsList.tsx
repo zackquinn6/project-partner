@@ -112,7 +112,9 @@ export function AssumptionsList({
             <div key={assumption.id} className="rounded-md border bg-background/50 p-2.5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <p className="text-sm flex-1 min-w-[12rem]">{assumption.statement}</p>
-                {canReport && assumption.violatedAt === null ? (
+                {canReport &&
+                assumption.violatedAt === null &&
+                assumption.excludedAt === null ? (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -136,6 +138,11 @@ export function AssumptionsList({
                 >
                   {ASSUMPTION_HANDLING_LABELS[assumption.handling]}
                 </Badge>
+                {assumption.excludedAt ? (
+                  <Badge variant="secondary" className="text-[10px]">
+                    Does not apply
+                  </Badge>
+                ) : null}
                 {assumption.violatedAt ? (
                   <Badge variant="destructive" className="text-[10px]">
                     Violated

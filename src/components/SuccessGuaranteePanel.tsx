@@ -276,8 +276,8 @@ export function SuccessGuaranteePanel({
           ) : null}
         </div>
         <p className="text-xs text-muted-foreground">
-          The guarantee covers what the plan handles. A violated assumption marked "Not covered by
-          the plan" ends coverage.
+          Conditions marked does not apply in Planning Studio are outside coverage. A violated
+          assumption marked "Not covered by the plan" ends coverage.
         </p>
         <AssumptionsList
           assumptions={assumptions}

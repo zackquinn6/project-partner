@@ -3654,6 +3654,7 @@ export type Database = {
           check_output_id: string | null
           created_at: string
           display_order: number
+          excluded_at: string | null
           handling: string
           id: string
           project_run_id: string
@@ -3674,6 +3675,7 @@ export type Database = {
           check_output_id?: string | null
           created_at?: string
           display_order: number
+          excluded_at?: string | null
           handling: string
           id?: string
           project_run_id: string
@@ -3693,6 +3695,7 @@ export type Database = {
           check_output_id?: string | null
           created_at?: string
           display_order?: number
+          excluded_at?: string | null
           handling?: string
           id?: string
           project_run_id?: string
@@ -6761,6 +6764,10 @@ export type Database = {
       }
       acknowledge_project_run_assumptions: {
         Args: { p_run_id: string }
+        Returns: number
+      }
+      register_project_run_assumption_decisions: {
+        Args: { p_decisions: Json; p_run_id: string }
         Returns: number
       }
       apply_decision_details_to_phases_json: {

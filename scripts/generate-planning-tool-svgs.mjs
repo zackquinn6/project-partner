@@ -55,6 +55,26 @@ const arts = {
     <path d="M318 368 h44 M318 380 h32" stroke="${C.slateSoft}" stroke-width="4" stroke-linecap="square"/>
   `),
 
+  assumptions: wrap(`
+    ${hardShadow(`
+      <rect x="130" y="110" width="220" height="280" rx="10" fill="${C.slate}"/>
+    `)}
+    <rect x="130" y="110" width="220" height="280" rx="10" fill="${C.cream}" stroke="${C.slate}" stroke-width="5"/>
+    <rect x="130" y="110" width="220" height="48" rx="10" fill="${C.orange}"/>
+    <rect x="130" y="142" width="220" height="16" fill="${C.orange}"/>
+    <path d="M170 134 h100" stroke="${C.cream}" stroke-width="6" stroke-linecap="square"/>
+    <rect x="158" y="190" width="28" height="28" rx="4" fill="${C.orange}"/>
+    <path d="M164 204 l6 6 12-14" fill="none" stroke="${C.cream}" stroke-width="4" stroke-linecap="square" stroke-linejoin="miter"/>
+    <path d="M204 204 h110" stroke="${C.slateSoft}" stroke-width="5" stroke-linecap="square"/>
+    <rect x="158" y="246" width="28" height="28" rx="4" fill="none" stroke="${C.slate}" stroke-width="4"/>
+    <path d="M204 260 h90" stroke="${C.slateSoft}" stroke-width="5" stroke-linecap="square"/>
+    <rect x="158" y="302" width="28" height="28" rx="4" fill="${C.orange}"/>
+    <path d="M164 316 l6 6 12-14" fill="none" stroke="${C.cream}" stroke-width="4" stroke-linecap="square" stroke-linejoin="miter"/>
+    <path d="M204 316 h110" stroke="${C.slateSoft}" stroke-width="5" stroke-linecap="square"/>
+    <circle cx="360" cy="360" r="52" fill="${C.cream}" stroke="${C.orange}" stroke-width="6"/>
+    <path d="M336 360 l14 14 28-30" fill="none" stroke="${C.slate}" stroke-width="6" stroke-linecap="square" stroke-linejoin="miter"/>
+  `),
+
   risk: wrap(`
     ${hardShadow(`<circle cx="256" cy="256" r="150" fill="${C.slate}"/>`)}
     <circle cx="256" cy="256" r="118" fill="none" stroke="${C.cream}" stroke-width="3" opacity="0.35"/>

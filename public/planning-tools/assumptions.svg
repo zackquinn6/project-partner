@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-hidden="true">
+  <rect width="512" height="512" fill="#F2EBE1"/>
+  
+    <g opacity="0.14" transform="translate(5 5)" fill="#3A4150">
+      <rect x="130" y="110" width="220" height="280" rx="10" fill="#3A4150"/>
+    </g>
+  <g>
+      <rect x="130" y="110" width="220" height="280" rx="10" fill="#3A4150"/>
+    </g>
+    <rect x="130" y="110" width="220" height="280" rx="10" fill="#FFF8F0" stroke="#3A4150" stroke-width="5"/>
+    <rect x="130" y="110" width="220" height="48" rx="10" fill="#E4572E"/>
+    <rect x="130" y="142" width="220" height="16" fill="#E4572E"/>
+    <path d="M170 134 h100" stroke="#FFF8F0" stroke-width="6" stroke-linecap="square"/>
+    <rect x="158" y="190" width="28" height="28" rx="4" fill="#E4572E"/>
+    <path d="M164 204 l6 6 12-14" fill="none" stroke="#FFF8F0" stroke-width="4" stroke-linecap="square" stroke-linejoin="miter"/>
+    <path d="M204 204 h110" stroke="#5A6272" stroke-width="5" stroke-linecap="square"/>
+    <rect x="158" y="246" width="28" height="28" rx="4" fill="none" stroke="#3A4150" stroke-width="4"/>
+    <path d="M204 260 h90" stroke="#5A6272" stroke-width="5" stroke-linecap="square"/>
+    <rect x="158" y="302" width="28" height="28" rx="4" fill="#E4572E"/>
+    <path d="M164 316 l6 6 12-14" fill="none" stroke="#FFF8F0" stroke-width="4" stroke-linecap="square" stroke-linejoin="miter"/>
+    <path d="M204 316 h110" stroke="#5A6272" stroke-width="5" stroke-linecap="square"/>
+    <circle cx="360" cy="360" r="52" fill="#FFF8F0" stroke="#E4572E" stroke-width="6"/>
+    <path d="M336 360 l14 14 28-30" fill="none" stroke="#3A4150" stroke-width="6" stroke-linecap="square" stroke-linejoin="miter"/>
+  
+</svg>
