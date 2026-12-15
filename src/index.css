@@ -218,6 +218,43 @@
     letter-spacing: -0.01em;
   }
 
+  /* Global modern thin scrollbars (theme-aware, no classic arrow buttons).
+     `.scrollbar-hide` in components overrides this for intentional hide. */
+  *,
+  *::before,
+  *::after {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--muted-foreground) / 0.4) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--muted-foreground) / 0.35);
+    border-radius: 9999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--muted-foreground) / 0.55);
+  }
+
+  *::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
   /* Floating animation for hero elements */
   @keyframes float {
     0%, 100% { transform: translateY(0px); }
@@ -531,7 +568,7 @@
     @apply rounded-lg px-4 py-3 shadow-soft focus:shadow-card transition-smooth;
   }
 
-  /* Hide scrollbars but keep functionality */
+  /* Hide scrollbars but keep functionality (overrides global thin bars) */
   .scrollbar-hide {
     -ms-overflow-style: none;
     scrollbar-width: none;
@@ -539,57 +576,6 @@
   
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
-  }
-
-  /*
-   * Modern thin scrollbars (theme-aware, no classic arrow buttons).
-   * Use on overflow containers. `.kickoff-shell` also styles nested scrollers.
-   */
-  .scrollbar-modern,
-  .kickoff-shell,
-  .kickoff-shell * {
-    scrollbar-width: thin;
-    scrollbar-color: hsl(var(--muted-foreground) / 0.4) transparent;
-  }
-
-  .scrollbar-modern::-webkit-scrollbar,
-  .kickoff-shell::-webkit-scrollbar,
-  .kickoff-shell *::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  .scrollbar-modern::-webkit-scrollbar-track,
-  .kickoff-shell::-webkit-scrollbar-track,
-  .kickoff-shell *::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .scrollbar-modern::-webkit-scrollbar-thumb,
-  .kickoff-shell::-webkit-scrollbar-thumb,
-  .kickoff-shell *::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--muted-foreground) / 0.35);
-    border-radius: 9999px;
-  }
-
-  .scrollbar-modern::-webkit-scrollbar-thumb:hover,
-  .kickoff-shell::-webkit-scrollbar-thumb:hover,
-  .kickoff-shell *::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(var(--muted-foreground) / 0.55);
-  }
-
-  .scrollbar-modern::-webkit-scrollbar-button,
-  .kickoff-shell::-webkit-scrollbar-button,
-  .kickoff-shell *::-webkit-scrollbar-button {
-    display: none;
-    width: 0;
-    height: 0;
-  }
-
-  .scrollbar-modern::-webkit-scrollbar-corner,
-  .kickoff-shell::-webkit-scrollbar-corner,
-  .kickoff-shell *::-webkit-scrollbar-corner {
-    background: transparent;
   }
 }
 
@@ -684,40 +670,8 @@
     overscroll-behavior-y: contain;
     scroll-behavior: auto;
     touch-action: pan-y;
-    /* Force scroll capability */
     max-height: 100%;
     position: relative;
-    /* Cross-browser touchpad/wheel support */
-    scrollbar-width: thin;
-    scrollbar-color: hsl(var(--muted-foreground) / 0.4) transparent;
-  }
-
-  .enhanced-scroll::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  .enhanced-scroll::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  .enhanced-scroll::-webkit-scrollbar-thumb {
-    background-color: hsl(var(--muted-foreground) / 0.35);
-    border-radius: 9999px;
-  }
-
-  .enhanced-scroll::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(var(--muted-foreground) / 0.55);
-  }
-
-  .enhanced-scroll::-webkit-scrollbar-button {
-    display: none;
-    width: 0;
-    height: 0;
-  }
-
-  .enhanced-scroll::-webkit-scrollbar-corner {
-    background: transparent;
   }
 
   /* Tutorial highlight effect */
