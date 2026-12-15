@@ -106,7 +106,7 @@ export async function fetchRunAssumptions(projectRunId: string): Promise<RunAssu
     .eq('project_run_id', projectRunId)
     .order('source_level', { ascending: true })
     .order('display_order', { ascending: true });
-  if (error) throw new ProjectAssumptionError(`Could not load assumptions: ${error.message}`);
+  if (error) throw new ProjectAssumptionError(`Could not load context: ${error.message}`);
   return (data ?? []).map((row) => {
     if (!isLevel(row.source_level)) {
       throw new ProjectAssumptionError(`Unknown assumption level ${row.source_level}`);
@@ -145,7 +145,7 @@ export function isRunAssumptionDecided(assumption: RunAssumption): boolean {
   return assumption.acknowledgedAt !== null || assumption.excludedAt !== null;
 }
 
-/** Planning Studio Assumptions tool is ready when every row is agreed or excluded. */
+/** Planning Studio Context tool is ready when every row is agreed or excluded. */
 export function areRunAssumptionsReadyForWorkflow(assumptions: readonly RunAssumption[]): boolean {
   return assumptions.every(isRunAssumptionDecided);
 }
@@ -154,7 +154,7 @@ export async function acknowledgeRunAssumptions(projectRunId: string): Promise<v
   const { error } = await supabase.rpc('acknowledge_project_run_assumptions', {
     p_run_id: projectRunId,
   });
-  if (error) throw new ProjectAssumptionError(`Could not acknowledge assumptions: ${error.message}`);
+  if (error) throw new ProjectAssumptionError(`Could not acknowledge context: ${error.message}`);
 }
 
 export async function registerRunAssumptionDecisions(
@@ -171,7 +171,7 @@ export async function registerRunAssumptionDecisions(
     p_decisions: payload,
   });
   if (error) {
-    throw new ProjectAssumptionError(`Could not register assumption decisions: ${error.message}`);
+    throw new ProjectAssumptionError(`Could not register context decisions: ${error.message}`);
   }
   if (typeof data !== 'number') {
     throw new ProjectAssumptionError('Assumption registration returned no count');

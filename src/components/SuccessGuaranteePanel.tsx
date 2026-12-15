@@ -136,7 +136,7 @@ export function SuccessGuaranteePanel({
   };
 
   const handleAcknowledge = () =>
-    run('Could not acknowledge assumptions', async () => {
+    run('Could not acknowledge context', async () => {
       await acknowledgeRunAssumptions(projectRun.id);
       await refresh();
     });
@@ -257,9 +257,9 @@ export function SuccessGuaranteePanel({
               {readiness.kcCandidateFailureModeCount === 0 ? (
                 <li>No failure modes are authored where your attention decides the outcome</li>
               ) : null}
-              {readiness.templateAssumptionCount === 0 ? <li>Project assumptions are not authored</li> : null}
+              {readiness.templateAssumptionCount === 0 ? <li>Project context is not authored</li> : null}
               {readiness.foundationAssumptionCount === 0 ? (
-                <li>Assumptions for all projects are not authored</li>
+                <li>Context for all projects is not authored</li>
               ) : null}
             </ul>
           </AlertDescription>
@@ -268,7 +268,7 @@ export function SuccessGuaranteePanel({
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label className="text-sm font-medium">Assumptions</Label>
+          <Label className="text-sm font-medium">Context</Label>
           {pending.length > 0 ? (
             <Button size="sm" variant="outline" disabled={busy} onClick={handleAcknowledge}>
               Acknowledge {pending.length}
@@ -293,7 +293,7 @@ export function SuccessGuaranteePanel({
             Join the success guarantee
           </Button>
           {pending.length > 0 ? (
-            <p className="text-xs text-muted-foreground">Acknowledge the assumptions first.</p>
+            <p className="text-xs text-muted-foreground">Acknowledge the context first.</p>
           ) : null}
         </div>
       ) : null}

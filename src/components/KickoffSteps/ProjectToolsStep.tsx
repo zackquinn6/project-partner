@@ -43,7 +43,7 @@ export const PLANNING_TOOLS: {
   },
   {
     id: 'assumptions',
-    label: 'Assumptions',
+    label: 'Context',
     benefit: 'Decide which plan conditions still apply to this run',
     doneWhen: 'Every condition is agreed or marked does not apply',
   },
@@ -145,7 +145,7 @@ const KICKOFF_TOOLS_GRID_ORDER = PLANNING_TOOLS_DISPLAY_ORDER;
 
 export const DEFAULT_PLANNING_TOOLS_SELECTION: PlanningToolId[] = ['scope', 'assumptions', 'risk'];
 
-/** Preset tool sets by project focus. Scope and Assumptions are always included. */
+/** Preset tool sets by project focus. Scope and Context are always included. */
 const FOCUS_PRESETS: Record<string, PlanningToolId[]> = {
   savings: ['scope', 'assumptions', 'budget', 'shopping_list', 'tool_rentals', 'waste_removal', 'risk'],
   quality: ['scope', 'assumptions', 'quality_control', 'risk'],
@@ -184,7 +184,7 @@ export function filterByPartnerAvailability(
 }
 
 /**
- * Product invariant: Planning Studio always includes Scope and Assumptions.
+ * Product invariant: Planning Studio always includes Scope and Context.
  * Partner-gated tools are filtered; empty input becomes the required pair.
  */
 export function normalizePlanningToolsSelection(

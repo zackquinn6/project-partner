@@ -100,7 +100,7 @@ export function AssumptionsList({
   };
 
   if (assumptions.length === 0) {
-    return <p className="text-xs text-muted-foreground">No assumptions on this run.</p>;
+    return <p className="text-xs text-muted-foreground">No conditions on this run.</p>;
   }
 
   return (

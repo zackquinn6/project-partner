@@ -503,7 +503,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       if (!isScopeComplete) {
         toast.message('Complete Scope before opening other planning tools');
       } else {
-        toast.message('Complete Assumptions before opening other planning tools');
+        toast.message('Complete Context before opening other planning tools');
       }
       return;
     }
@@ -543,7 +543,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
         if (!isScopeComplete) {
           toast.message('Complete Scope before opening other planning tools');
         } else {
-          toast.message('Complete Assumptions before opening other planning tools');
+          toast.message('Complete Context before opening other planning tools');
         }
         return;
       }
@@ -578,7 +578,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       return;
     }
     if (!isAssumptionsComplete) {
-      toast.message('Complete Assumptions before opening your project workflow');
+      toast.message('Complete Context before opening your project workflow');
       return;
     }
     if (!onGoToWorkflow) return;
@@ -920,7 +920,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
               return;
             }
             if (!isAssumptionsComplete) {
-              toast.message('Complete Assumptions before starting your project');
+              toast.message('Complete Context before starting your project');
               return;
             }
             if (onWorkflowFullyComplete) {

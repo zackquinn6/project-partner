@@ -40,7 +40,7 @@ export function AssumptionsAcknowledgementDialog({
     <Dialog open={open} onOpenChange={(next) => !next && !saving && onCancel()}>
       <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Plan assumptions</DialogTitle>
+          <DialogTitle>Plan context</DialogTitle>
           <DialogDescription>
             Your plan is built on these conditions. Items marked "Not covered by the plan" are not
             handled if they turn out false, and they bound the success guarantee.

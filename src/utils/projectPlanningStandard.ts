@@ -290,7 +290,7 @@ export const PUBLISHING_CHECKLIST: PublishingChecklistItem[] = [
   },
   {
     id: 'assumptions',
-    label: 'Assumptions',
+    label: 'Context',
     description:
       'Every condition the plan depends on is listed as a project assumption: checked by a step output, branched to an operation that handles it, or accepted as outside the plan.',
     aiStepRefs: [12],
@@ -382,7 +382,7 @@ export const CROSS_CUTTING_RULES: CrossCuttingRule[] = [
   },
   {
     id: 'assumptions',
-    title: 'Assumptions (coverage boundary)',
+    title: 'Context (coverage boundary)',
     rule:
       'List every condition the plan depends on in project_assumptions. Cross-project conditions (structure sound, no natural disaster, utilities available) live once on the Standard Project Foundation; project conditions live on the owning template. Handle each one as checked (a step output verifies it and a branch operation handles a failure), branched (a branch operation already in the template handles it), or accepted (the plan has no response; violation ends success guarantee coverage). Accepted is the honest gap list: convert accepted assumptions into branched ones as the plan grows, rather than deleting them.',
   },

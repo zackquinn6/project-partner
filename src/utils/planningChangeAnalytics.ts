@@ -244,7 +244,7 @@ export function exportPlanningChangeAnalyticsCsv(
 export function planningToolDisplayLabel(tool: string): string {
   const labels: Record<PlanningToolId, string> = {
     scope: 'Scope',
-    assumptions: 'Assumptions',
+    assumptions: 'Context',
     schedule: 'Schedule',
     communication_plan: 'Communication',
     risk: 'Risk',

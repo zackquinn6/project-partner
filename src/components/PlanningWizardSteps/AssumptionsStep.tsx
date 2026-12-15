@@ -33,7 +33,7 @@ export const AssumptionsStep: React.FC<AssumptionsStepProps> = ({
         <CardHeader className={PLANNING_WIZARD_STEP_HEADER_CLASSNAME}>
           <CardTitle className={PLANNING_WIZARD_STEP_TITLE_CLASSNAME}>
             <ListChecks className="h-5 w-5" aria-hidden />
-            Assumptions
+            Context
           </CardTitle>
         </CardHeader>
         <CardContent className={PLANNING_WIZARD_STEP_CONTENT_CLASSNAME}>

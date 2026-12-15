@@ -77,7 +77,7 @@ export function AssumptionsWindow({
       for (const row of rows) next[row.id] = draftFromAssumption(row);
       setDrafts(next);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not load assumptions.');
+      toast.error(e instanceof Error ? e.message : 'Could not load context.');
     } finally {
       setLoading(false);
     }
@@ -145,7 +145,7 @@ export function AssumptionsWindow({
       }
       onOpenChange(false);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not save assumption decisions.');
+      toast.error(e instanceof Error ? e.message : 'Could not save context decisions.');
     } finally {
       setSaving(false);
     }
@@ -196,7 +196,7 @@ export function AssumptionsWindow({
               <div className="flex min-w-0 items-center gap-2">
                 <ListChecks className="h-5 w-5 shrink-0 text-primary" aria-hidden />
                 <DialogTitle className={cn(PLANNING_TOOL_WINDOW_TITLE_CLASSNAME, 'truncate')}>
-                  Assumptions
+                  Context
                 </DialogTitle>
               </div>
               <DialogDescription className={PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME}>
@@ -224,10 +224,10 @@ export function AssumptionsWindow({
             {loading ? (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Loading assumptions…
+                Loading context…
               </div>
             ) : assumptions.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No assumptions on this run.</p>
+              <p className="text-sm text-muted-foreground">No conditions on this run.</p>
             ) : (
               <div className="space-y-4">
                 {groups.map((group) => (

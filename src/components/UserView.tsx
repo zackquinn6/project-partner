@@ -2143,12 +2143,12 @@ export default function UserView({
     try {
       const runAssumptions = await fetchRunAssumptions(currentProjectRun.id);
       if (!areRunAssumptionsReadyForWorkflow(runAssumptions)) {
-        toast.message('Complete Assumptions in Planning Studio before starting your project');
+        toast.message('Complete Context in Planning Studio before starting your project');
         setProjectPlanningWizardOpen(true);
         return;
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Could not load plan assumptions.');
+      toast.error(e instanceof Error ? e.message : 'Could not load plan context.');
       return;
     }
     const completed = await handlePlanningWizardFullyComplete(tools);
