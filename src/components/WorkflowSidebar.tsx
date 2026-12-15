@@ -491,7 +491,7 @@ export function WorkflowSidebar({
                     <Progress value={progress} className="h-2" />
                   </div>
 
-                  {/* Goal Finish + Estimated Finish (values open Project Scheduler) */}
+                  {/* Original scheduled finish + latest estimate (open Project Scheduler) */}
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-1.5 text-muted-foreground">

@@ -278,33 +278,20 @@ export function finishDateFromScheduleEvents(
   return finishDateFromScheduleEventsBlob(projectRun?.schedule_events);
 }
 
-function finishDateFromKickoffTimeline(
-  projectRun: ProjectRun | null | undefined,
-): Date | null {
-  const raw = projectRun?.initial_timeline?.trim();
-  if (!raw) return null;
-  const dateOnly = raw.length >= 10 ? raw.slice(0, 10) : raw;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOnly)) return null;
-  const d = new Date(`${dateOnly}T12:00:00`);
-  return Number.isNaN(d.getTime()) ? null : d;
-}
-
 /**
- * Goal Finish for workflow chrome:
- * - first Project Scheduler revision finish when locked
- * - otherwise kickoff Goals timeline
+ * Goal Finish for workflow chrome: original scheduled finish from the first
+ * Project Scheduler revision (`firstScheduleFinishAt`). Not the kickoff Goals
+ * timeline. Est. Finish uses the latest schedule / remaining-work estimate.
  */
 export function goalFinishDateFromProjectRun(
   projectRun: ProjectRun | null | undefined,
 ): Date | null {
-  if (projectRun?.firstScheduleFinishAt) {
-    const d =
-      projectRun.firstScheduleFinishAt instanceof Date
-        ? projectRun.firstScheduleFinishAt
-        : new Date(projectRun.firstScheduleFinishAt);
-    if (!Number.isNaN(d.getTime())) return d;
-  }
-  return finishDateFromKickoffTimeline(projectRun);
+  if (!projectRun?.firstScheduleFinishAt) return null;
+  const d =
+    projectRun.firstScheduleFinishAt instanceof Date
+      ? projectRun.firstScheduleFinishAt
+      : new Date(projectRun.firstScheduleFinishAt);
+  return Number.isNaN(d.getTime()) ? null : d;
 }
 
 /** Compact calendar label for Goal Finish (no relative phrasing). */
