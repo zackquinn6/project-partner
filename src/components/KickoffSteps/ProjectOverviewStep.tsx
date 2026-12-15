@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -1059,21 +1059,20 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
   return (
     <div>
       <Card>
-        <CardHeader className="shrink-0 p-2 sm:p-3">
-          <CardTitle className="font-display text-xl font-semibold leading-tight">
-            Project Match
-          </CardTitle>
-        </CardHeader>
         <CardContent className="space-y-3 p-2 sm:p-3">
           <section className="space-y-3" aria-label="Project fit recommendation">
             <div
               className={cn(
                 'grid gap-3',
                 hasMatchPhotos &&
-                  'md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] md:grid-rows-[auto_1fr] md:items-stretch'
+                  'md:grid-cols-[minmax(0,1fr)_minmax(20rem,26rem)] md:grid-rows-[auto_1fr] md:items-stretch'
               )}
             >
               <div className="min-w-0 space-y-2 md:col-start-1 md:row-start-1">
+                <CardTitle className="font-display text-xl font-semibold leading-tight">
+                  Project Match
+                </CardTitle>
+
                 {matchProjectName ? (
                   <p className="font-display text-base font-semibold leading-tight text-foreground sm:text-lg">
                     {matchProjectName}
