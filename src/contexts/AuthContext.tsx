@@ -353,10 +353,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { error: { message } };
     }
 
-    // Sized so Toolio's /auth?oauth=1 card fits with padding (no scroll) on desktop.
+    // Sized for Toolio's Google-like /auth?oauth=1 card (~450px) with margin.
     // Clamped to the screen so tablets / short displays still open usable.
-    const width = Math.min(600, Math.max(320, window.screen.availWidth - 48));
-    const height = Math.min(800, Math.max(480, window.screen.availHeight - 72));
+    const width = Math.min(480, Math.max(320, window.screen.availWidth - 48));
+    const height = Math.min(720, Math.max(480, window.screen.availHeight - 72));
     const left = Math.round(window.screenX + Math.max(0, (window.outerWidth - width) / 2));
     const top = Math.round(window.screenY + Math.max(0, (window.outerHeight - height) / 2));
     // Named window without noopener so the popup can postMessage back via window.opener.
