@@ -23,7 +23,7 @@ export function ProjectPartnerBrandMark({
   return (
     <div className={cn('flex shrink-0 items-center gap-2.5 leading-none', className)}>
       <ProjectPartnerLogo className={logoClassName} variant={variant} />
-      <span className="font-display hidden flex-col whitespace-nowrap text-[17px] font-semibold leading-[1.15] tracking-[-0.01em] text-foreground sm:flex md:text-[20px]">
+      <span className="hidden flex-col whitespace-nowrap font-sans text-[12px] font-semibold leading-[1.1] tracking-[-0.01em] text-foreground/90 sm:flex md:text-[13px]">
         <span>{PROJECT_PARTNER_SLOGAN_LINES[0]}</span>
         <span>{PROJECT_PARTNER_SLOGAN_LINES[1]}</span>
       </span>
