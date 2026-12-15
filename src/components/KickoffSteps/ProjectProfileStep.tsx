@@ -1034,17 +1034,10 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                     key={option.value}
                     htmlFor={`kickoff-quality-${option.value}`}
                     className={cn(
-                      'flex cursor-pointer items-center justify-center gap-2 rounded-md border px-2 py-2 transition-colors',
-                      option.value === 'good' && 'text-xs font-normal',
-                      option.value === 'great' && 'text-sm font-medium',
-                      option.value === 'professional' && 'text-sm font-semibold tracking-tight',
+                      'flex cursor-pointer items-center justify-center gap-2 rounded-md border px-2 py-2 text-sm font-medium transition-colors',
                       selected
                         ? 'border-primary bg-primary/10 text-primary'
-                        : option.value === 'good'
-                          ? 'border-border/70 bg-background text-muted-foreground/80 hover:bg-muted/40'
-                          : option.value === 'great'
-                            ? 'border-border bg-background text-muted-foreground hover:bg-muted/40'
-                            : 'border-foreground/25 bg-background text-foreground/75 hover:bg-muted/40'
+                        : 'border-border bg-background text-muted-foreground hover:bg-muted/40'
                     )}
                   >
                     <RadioGroupItem
@@ -1067,28 +1060,11 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                     <li
                       key={option.value}
                       className={cn(
-                        'leading-snug',
-                        option.value === 'good' &&
-                          (selected
-                            ? 'text-[11px] text-muted-foreground'
-                            : 'text-[11px] text-muted-foreground/65'),
-                        option.value === 'great' &&
-                          (selected
-                            ? 'text-xs font-medium text-foreground'
-                            : 'text-xs text-muted-foreground'),
-                        option.value === 'professional' &&
-                          (selected
-                            ? 'text-sm font-semibold text-foreground'
-                            : 'text-sm text-foreground/70')
+                        'text-xs leading-snug',
+                        selected ? 'text-foreground' : 'text-muted-foreground'
                       )}
                     >
-                      <span
-                        className={cn(
-                          option.value === 'good' && 'font-medium',
-                          option.value === 'great' && 'font-semibold',
-                          option.value === 'professional' && 'font-bold'
-                        )}
-                      >
+                      <span className="font-medium">
                         {option.label}:{' '}
                       </span>
                       {summary}
