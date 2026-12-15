@@ -637,7 +637,7 @@ async function writeAppliedRiskItemsBatched(
 
   type RowUpdate = { id: string; payload: Record<string, unknown> };
   const updates: RowUpdate[] = [];
-  const qualityInserts: Record<string, unknown>[] = [];
+  const qualityInserts: Database['public']['Tables']['project_run_risks']['Insert'][] = [];
 
   for (const item of applied) {
     const legacyLevel = legacyLevelFromActionPriority(item.actionPriority);

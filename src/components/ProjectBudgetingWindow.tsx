@@ -334,11 +334,12 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
 
   const persistShoppingTier = async (tier: BudgetMaterialTier) => {
     if (!currentProjectRun) return;
-    const prev = currentProjectRun.shopping_checklist_data || {};
+    const prev = currentProjectRun.shopping_checklist_data || { orderedItems: [] };
     await updateProjectRun({
       ...currentProjectRun,
       shopping_checklist_data: {
         ...prev,
+        orderedItems: prev.orderedItems ?? [],
         qualityTierPreference: tier,
       },
     });

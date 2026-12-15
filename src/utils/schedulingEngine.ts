@@ -612,7 +612,7 @@ export class SchedulingEngine {
           : 0;
       const improved =
         meetsGoal(previewFinish, goal, riskDays, previewConflicts) ||
-        previewConflicts < baseConflicts ||
+        preview.scheduledTasks.filter((st) => st.status === 'conflict').length < baseConflicts ||
         (Number.isFinite(baselineFinishMs) && previewFinish.getTime() < baselineFinishMs - MS_PER_HOUR);
 
       if (!improved) return;

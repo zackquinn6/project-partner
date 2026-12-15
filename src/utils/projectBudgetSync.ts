@@ -501,7 +501,9 @@ export async function buildHydrateContextFromRun(
   }
 
   return {
-    initialSizing: run.initial_sizing,
+    initialSizing: typeof run.initial_sizing === 'string' || typeof run.initial_sizing === 'number'
+      ? run.initial_sizing
+      : null,
     typicalProjectSize,
     spaceSizingTotal: spaceSizingTotal > 0 ? spaceSizingTotal : null,
     materialRiskLevel,
