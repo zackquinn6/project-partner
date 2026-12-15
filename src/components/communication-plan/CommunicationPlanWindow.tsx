@@ -75,7 +75,6 @@ type PlanRow = {
   id: string;
   project_run_id: string;
   enabled: boolean;
-  sms_early_access_opt_in: boolean;
 };
 
 type StakeholderRow = {
@@ -288,7 +287,7 @@ export function CommunicationPlanWindow({
 
       let { data: planRow, error: pErr } = await supabase
         .from('project_communication_plans')
-        .select('id, project_run_id, enabled, sms_early_access_opt_in')
+        .select('id, project_run_id, enabled')
         .eq('project_run_id', runId)
         .maybeSingle();
 
@@ -309,9 +308,8 @@ export function CommunicationPlanWindow({
             .insert({
               project_run_id: runId,
               enabled: true,
-              sms_early_access_opt_in: false,
             })
-            .select('id, project_run_id, enabled, sms_early_access_opt_in')
+            .select('id, project_run_id, enabled')
             .single();
           if (insertErr) throw insertErr;
           planRow = inserted;
