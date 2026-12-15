@@ -1,7 +1,12 @@
 export type PlanningMode = 'quick' | 'standard' | 'detailed';
 export type ScheduleTempo = 'extended' | 'steady' | 'fast_track';
 export type TaskStatus = 'confirmed' | 'tentative' | 'conflict';
-export type RemediationType = 'add_helper' | 'allow_night_work' | 'extend_date';
+export type RemediationType =
+  | 'add_helper'
+  | 'allow_night_work'
+  | 'extend_date'
+  | 'increase_hours'
+  | 'add_evenings_weekends';
 
 export interface Task {
   id: string;
@@ -80,6 +85,8 @@ export interface SchedulingInputs {
   scheduleOptimizationMethod?: string;
   planningMode?: string;
   quietHours?: { start: string; end: string };
+  /** Risk schedule-impact days that must still fit under the goal after planned finish. */
+  riskContingencyDays?: number;
 }
 
 export interface ScheduledTask {
@@ -103,6 +110,19 @@ export interface SchedulingResult {
   slackTimes: Record<string, number>; // taskId -> slack hours
 }
 
+/** Constraint delta applied when the user accepts a remediation. */
+export interface RemediationPayload {
+  extraHoursPerWeek?: number;
+  workingHours?: { start: string; end: string };
+  weekendsOnly?: boolean;
+  weekdaysAfterFivePm?: boolean;
+  allowNightWork?: boolean;
+  /** Days to push the goal date forward (extend_date). */
+  extendGoalDays?: number;
+  /** ISO date (YYYY-MM-DD) for a concrete new goal when extending. */
+  newGoalDate?: string;
+}
+
 export interface RemediationSuggestion {
   type: RemediationType;
   description: string;
@@ -110,8 +130,11 @@ export interface RemediationSuggestion {
     timeSaved: number; // hours
     costEstimate?: number;
     feasibilityScore: number; // 0-1
+    /** Planned finish after applying this option (ISO). */
+    projectedFinishDate?: string;
   };
   preview?: SchedulingResult; // What-if result
+  payload?: RemediationPayload;
 }
 
 export interface CureDryWindow {

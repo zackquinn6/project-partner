@@ -23,7 +23,9 @@ function dayMatchesPattern(date: Date, member: SchedulerTeamMemberAvailability):
   const dow = date.getDay(); // 0 Sun .. 6 Sat
   const isWeekend = dow === 0 || dow === 6;
   if (member.weekendsOnly) return isWeekend;
-  // Weekday evening / full-time patterns: weekdays only
+  // Evenings & weekends: every calendar day
+  if (member.weekdaysAfterFivePm) return true;
+  // Full-time / weekday pattern: weekdays only
   return !isWeekend;
 }
 
@@ -69,9 +71,15 @@ export function buildWorkerTimeSlots(
         });
       }
     } else if (!hasSpecific && dayMatchesPattern(cursor, member)) {
+      const isWeekend = cursor.getDay() === 0 || cursor.getDay() === 6;
+      // Evenings+weekends: weekday evenings from workingHours; weekends use daytime block
+      const dayHours =
+        member.weekdaysAfterFivePm && isWeekend
+          ? { start: '09:00', end: '17:00' }
+          : hours;
       slots.push({
-        start: parseHm(hours.start, cursor),
-        end: parseHm(hours.end, cursor),
+        start: parseHm(dayHours.start, cursor),
+        end: parseHm(dayHours.end, cursor),
         workerId: member.id,
         isAvailable: true,
       });

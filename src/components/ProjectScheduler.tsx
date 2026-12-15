@@ -22,14 +22,26 @@ import { ProjectRun } from '@/interfaces/ProjectRun';
 import { useProject } from '@/contexts/ProjectContext';
 import { useToast } from '@/hooks/use-toast';
 import { useResponsive } from '@/hooks/useResponsive';
-import { schedulingEngine } from '@/utils/schedulingEngine';
+import {
+  getScheduledFinishDate,
+  scheduleMeetsGoal,
+  schedulingEngine,
+} from '@/utils/schedulingEngine';
 import {
   applySchedulingPrerequisiteDependencies,
   filterPrerequisitesForDeclinedIfNecessary,
   parsePrerequisites,
   type SchedulingTask,
 } from '@/utils/schedulingPrerequisiteDeps';
-import { SchedulingInputs, SchedulingResult, Task, Worker, PlanningMode, ScheduleTempo, RemediationSuggestion } from '@/interfaces/Scheduling';
+import {
+  SchedulingInputs,
+  SchedulingResult,
+  Task,
+  PlanningMode,
+  ScheduleTempo,
+  RemediationSuggestion,
+} from '@/interfaces/Scheduling';
+import { ScheduleGoalRemediationPanel } from '@/components/Scheduler/ScheduleGoalRemediationPanel';
 import { supabase } from '@/integrations/supabase/client';
 import { PhaseAssignment } from '@/components/PhaseAssignment';
 import { ProjectTeamAvailability } from '@/components/ProjectTeamAvailability';
@@ -306,6 +318,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
   const [lunchDuration, setLunchDuration] = useState<number>(30); // 30 minutes default
   const [scheduledCompletionDate, setScheduledCompletionDate] = useState<Date | null>(null);
   const [noWorkOnHolidays, setNoWorkOnHolidays] = useState(false);
+  const [allowNightWork, setAllowNightWork] = useState(false);
+  const [lastRiskContingencyDays, setLastRiskContingencyDays] = useState(0);
   
   // Local state for last scheduled date to ensure badge updates
   const [lastScheduledDate, setLastScheduledDate] = useState<string | null>(null);
@@ -1104,10 +1118,33 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     };
   };
 
+  const memberHasAvailabilitySelection = (tm: TeamMember): boolean =>
+    Object.keys(tm.availability || {}).length > 0 ||
+    tm.weekendsOnly ||
+    tm.weekdaysAfterFivePm ||
+    (Array.isArray(tm.blackoutDates) && tm.blackoutDates.length > 0);
+
+  const addHoursToTimeString = (time: string, extraHours: number): string => {
+    const [hRaw, mRaw] = time.split(':').map(Number);
+    const h = Number.isFinite(hRaw) ? hRaw : 17;
+    const m = Number.isFinite(mRaw) ? mRaw : 0;
+    const total = Math.min(22 * 60, Math.max(0, h * 60 + m + Math.round(extraHours * 60)));
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  };
+
   // Generate schedule with advanced algorithm
-  const computeAdvancedSchedule = async () => {
-    // Validate target date is set
-    if (!targetDate || targetDate.trim() === '') {
+  const computeAdvancedSchedule = async (overrides?: {
+    teamMembers?: TeamMember[];
+    targetDate?: string;
+    dropDeadDate?: string;
+    allowNightWork?: boolean;
+  }) => {
+    const effectiveTarget = overrides?.targetDate ?? targetDate;
+    const effectiveDropDead = overrides?.dropDeadDate ?? dropDeadDate;
+    const effectiveMembers = overrides?.teamMembers ?? teamMembers;
+    const effectiveAllowNight = overrides?.allowNightWork ?? allowNightWork;
+
+    if (!effectiveTarget || effectiveTarget.trim() === '') {
       toast({
         title: "Target date required",
         description: "Please set a target completion date before generating a schedule.",
@@ -1116,8 +1153,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
       return;
     }
 
-    // Validate team members exist
-    if (teamMembers.length === 0) {
+    if (effectiveMembers.length === 0) {
       toast({
         title: "Team member required",
         description: "Please add at least one team member before generating a schedule.",
@@ -1126,13 +1162,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
       return;
     }
 
-    // Validate team member availability is set
-    const hasAvailability = teamMembers.some(tm => {
-      // Check if availability object has dates OR if quick presets have been applied
-      const hasAvailabilityDates = tm.availability && Object.keys(tm.availability).length > 0;
-      const hasWorkingHoursSet = tm.workingHours && tm.workingHours.start && tm.workingHours.end;
-      return hasAvailabilityDates || hasWorkingHoursSet;
-    });
+    const hasAvailability = effectiveMembers.some(memberHasAvailabilitySelection);
 
     if (!hasAvailability) {
       toast({
@@ -1143,7 +1173,6 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
       return;
     }
 
-    // Validate there are tasks to schedule
     if (schedulingTasks.length === 0) {
       toast({
         title: "No tasks to schedule",
@@ -1153,8 +1182,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
       return;
     }
 
-    // Validate drop-dead date
-    if (!dropDeadDate || dropDeadDate.trim() === '') {
+    if (!effectiveDropDead || effectiveDropDead.trim() === '') {
       toast({
         title: "Drop-dead date required",
         description: "Please set a drop-dead (latest acceptable) date.",
@@ -1163,7 +1191,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
       return;
     }
 
-    if (dropDeadDate < targetDate) {
+    if (effectiveDropDead < effectiveTarget) {
       toast({
         title: "Latest date too early",
         description: "Latest acceptable date must be on or after the target completion date.",
@@ -1174,35 +1202,32 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
 
     setIsComputing(true);
     try {
-      // Calculate risk-adjusted completion date
-      const baseTargetDate = new Date(targetDate);
-      const riskAnalysis = calculateRiskAdjustedDate(baseTargetDate, riskTolerance);
+      const goalDate = new Date(`${effectiveTarget}T12:00:00`);
+      const riskAnalysis = calculateRiskAdjustedDate(goalDate, riskTolerance);
       setRiskAdjustedDate(riskAnalysis.adjustedDate);
-      
-      // Check if risk-adjusted date exceeds drop-dead date
-      const dropDeadDateObj = new Date(dropDeadDate);
-      const isScheduleFeasible = riskAnalysis.adjustedDate <= dropDeadDateObj;
-      
-      if (!isScheduleFeasible) {
-        const daysOver = Math.ceil((riskAnalysis.adjustedDate.getTime() - dropDeadDateObj.getTime()) / (1000 * 60 * 60 * 24));
+      setLastRiskContingencyDays(riskAnalysis.totalDelay);
+
+      const dropDeadDateObj = new Date(`${effectiveDropDead}T12:00:00`);
+      if (riskAnalysis.adjustedDate > dropDeadDateObj) {
+        const daysOver = Math.ceil(
+          (riskAnalysis.adjustedDate.getTime() - dropDeadDateObj.getTime()) / (1000 * 60 * 60 * 24)
+        );
         toast({
           title: "Schedule Risk Warning",
-          description: `Risk-adjusted completion date (${format(riskAnalysis.adjustedDate, 'MMM dd, yyyy')}) exceeds your latest acceptable date by ${daysOver} days. Consider: adding more working hours, extending your deadline, or mitigating high-impact risks.`,
+          description: `Risk contingency (${riskAnalysis.totalDelay}d) pushes past your latest acceptable date by ${daysOver} days. Constraint options below can recover the goal when possible.`,
           variant: "destructive",
           duration: 10000
         });
       }
-      
-      // Prepare scheduling inputs with risk-adjusted date
+
       const rangeStart = new Date();
       rangeStart.setHours(0, 0, 0, 0);
-      const rangeEnd = new Date(dropDeadDate);
-      rangeEnd.setHours(23, 59, 59, 999);
+      const rangeEnd = new Date(`${effectiveDropDead}T23:59:59`);
 
       const holidayBlackouts = noWorkOnHolidays
         ? usHolidaysInRange(rangeStart, rangeEnd).map((h) => h.date)
         : [];
-      const memberBlackouts = collectMemberBlackoutDates(teamMembers);
+      const memberBlackouts = collectMemberBlackoutDates(effectiveMembers);
       const allBlackoutYmd = [...new Set([...holidayBlackouts, ...memberBlackouts])].sort();
       const blackoutDates = allBlackoutYmd.map((ymd) => {
         const [y, m, d] = ymd.split('-').map(Number);
@@ -1210,37 +1235,37 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
       });
 
       const schedulingInputs: SchedulingInputs = {
-        targetCompletionDate: riskAnalysis.adjustedDate, // Use risk-adjusted date instead of original
-        dropDeadDate: new Date(dropDeadDate),
+        targetCompletionDate: goalDate,
+        dropDeadDate: dropDeadDateObj,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         tasks: schedulingTasks,
-        workers: teamMembers.map((tm) =>
+        workers: effectiveMembers.map((tm) =>
           toEngineWorker(tm, rangeStart, rangeEnd, holidayBlackouts)
         ),
         siteConstraints: {
           allowedWorkHours: {
             weekdays: {
-              start: quietHours.end, // Work starts after quiet hours end
-              end: quietHours.start   // Work ends when quiet hours start
+              start: quietHours.end,
+              end: quietHours.start
             },
             weekends: {
               start: quietHours.end,
               end: quietHours.start
             }
           },
-          weekendsOnly: teamMembers.every((tm) => tm.weekendsOnly),
-          allowNightWork: false,
+          weekendsOnly: effectiveMembers.every((tm) => tm.weekendsOnly),
+          allowNightWork: effectiveAllowNight,
           noiseCurfew: quietHours.start,
-          lunchDuration: lunchDuration // Pass lunch duration to algorithm
+          lunchDuration: lunchDuration
         },
         blackoutDates,
         scheduleTempo,
-        preferHelpers: teamMembers.some(tm => tm.type === 'helper'),
+        preferHelpers: effectiveMembers.some(tm => tm.type === 'helper'),
         mode: planningMode,
-        scheduleOptimizationMethod: scheduleOptimizationMethod
+        scheduleOptimizationMethod: scheduleOptimizationMethod,
+        riskContingencyDays: riskAnalysis.totalDelay,
       };
 
-      // Compute schedule
       const result = schedulingEngine.computeSchedule(schedulingInputs);
       setSchedulingResult(result);
       setSchedulerAccordionCollapseSignal((n) => n + 1);
@@ -1253,12 +1278,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
         });
       });
 
-      if (result.scheduledTasks.length > 0) {
-        const lastTask = result.scheduledTasks.reduce((latest, task) => 
-          task.targetCompletionDate > latest.targetCompletionDate ? task : latest
-        );
-        setScheduledCompletionDate(lastTask.targetCompletionDate);
-      }
+      const finish = getScheduledFinishDate(result);
+      setScheduledCompletionDate(finish);
 
       const persisted = await persistScheduleToProject(result);
       if (!persisted) {
@@ -1326,11 +1347,116 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     }
   };
 
-  // Apply remediation suggestion
+  // Apply constraint remediation, then regenerate against the goal
   const applyRemediation = async (remediation: RemediationSuggestion) => {
-    if (remediation.preview) {
-      setSchedulingResult(remediation.preview);
+    const payload = remediation.payload ?? {};
+    let nextMembers = teamMembers.map((m) => ({
+      ...m,
+      workingHours: { ...m.workingHours },
+      availability: { ...m.availability },
+      blackoutDates: [...(m.blackoutDates ?? [])],
+    }));
+    let nextTarget = targetDate;
+    let nextDropDead = dropDeadDate;
+    let nextAllowNight = allowNightWork;
+
+    if (
+      remediation.type === 'increase_hours' ||
+      (payload.extraHoursPerWeek && payload.weekdaysAfterFivePm)
+    ) {
+      if (payload.weekendsOnly === false || payload.weekdaysAfterFivePm) {
+        nextAllowNight = payload.allowNightWork ?? true;
+        nextMembers = nextMembers.map((member) => ({
+          ...member,
+          weekendsOnly: payload.weekendsOnly ?? false,
+          weekdaysAfterFivePm: payload.weekdaysAfterFivePm ?? true,
+          workingHours: payload.workingHours ?? member.workingHours,
+        }));
+      }
+      const extra = payload.extraHoursPerWeek ?? 0;
+      if (extra > 0) {
+        nextMembers = nextMembers.map((member) => {
+          const daysPerWeek = member.weekendsOnly ? 2 : member.weekdaysAfterFivePm ? 7 : 5;
+          const extraPerDay = extra / Math.max(1, daysPerWeek);
+          const nextEnd = addHoursToTimeString(member.workingHours?.end ?? '17:00', extraPerDay);
+          const nextAvailability: TeamMember['availability'] = {};
+          for (const [dateKey, slots] of Object.entries(member.availability || {})) {
+            nextAvailability[dateKey] = slots.map((slot) => ({
+              ...slot,
+              end: addHoursToTimeString(slot.end || member.workingHours?.end || '17:00', extraPerDay),
+            }));
           }
+          return {
+            ...member,
+            workingHours: {
+              start: member.workingHours?.start ?? '09:00',
+              end: nextEnd,
+            },
+            maxTotalHours: (member.maxTotalHours || 40) + extra,
+            availability: Object.keys(nextAvailability).length > 0 ? nextAvailability : member.availability,
+          };
+        });
+      }
+    } else if (remediation.type === 'add_evenings_weekends') {
+      nextAllowNight = true;
+      nextMembers = nextMembers.map((member) => ({
+        ...member,
+        weekendsOnly: false,
+        weekdaysAfterFivePm: true,
+        workingHours: payload.workingHours ?? { start: '17:00', end: '21:00' },
+      }));
+    } else if (remediation.type === 'allow_night_work') {
+      nextAllowNight = true;
+      const extraPerDay = 3;
+      nextMembers = nextMembers.map((member) => ({
+        ...member,
+        weekdaysAfterFivePm: true,
+        workingHours: {
+          start: member.workingHours?.start ?? '09:00',
+          end: addHoursToTimeString(member.workingHours?.end ?? '17:00', extraPerDay),
+        },
+      }));
+    } else if (remediation.type === 'add_helper') {
+      const primary = nextMembers[0];
+      if (primary) {
+        nextMembers = [
+          ...nextMembers,
+          {
+            ...primary,
+            id: `${Date.now()}`,
+            name: `${primary.name || 'You'} (helper)`,
+            type: 'helper',
+            dbId: undefined,
+          },
+        ];
+      }
+    } else if (remediation.type === 'extend_date') {
+      if (payload.newGoalDate) {
+        nextTarget = payload.newGoalDate;
+        if (!nextDropDead || nextDropDead < nextTarget) {
+          nextDropDead = nextTarget;
+        }
+      }
+    }
+
+    setTeamMembers(nextMembers);
+    setAllowNightWork(nextAllowNight);
+    if (nextTarget !== targetDate) {
+      setTargetDate(nextTarget);
+    }
+    if (nextDropDead !== dropDeadDate) {
+      setDropDeadDate(nextDropDead);
+      if (nextDropDead) {
+        void persistLatestAcceptableDate(nextDropDead);
+      }
+    }
+
+    await computeAdvancedSchedule({
+      teamMembers: nextMembers,
+      targetDate: nextTarget,
+      dropDeadDate: nextDropDead,
+      allowNightWork: nextAllowNight,
+    });
   };
 
   // Open calendar for team member
@@ -1886,30 +2012,69 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
                 id="project-scheduler-schedule-output-anchor"
                 className="space-y-4 scroll-mt-4"
               >
-                <Alert>
-                  <CheckCircle className="h-4 w-4" />
-                  <AlertDescription className="space-y-3">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <span>Schedule generated with {schedulingResult.scheduledTasks.length} tasks</span>
-                      <Button 
-                        onClick={() => setShowScheduleView(true)} 
-                        className="h-8 text-xs"
-                        size="sm"
-                      >
-                        <CalendarIcon className="w-3.5 h-3.5 mr-1.5" />
-                        View Schedule
-                      </Button>
-                    </div>
-                    {scheduledCompletionDate && (
-                      <div className="flex items-center gap-2 pt-2 border-t">
-                        <Badge variant="secondary" className="text-xs">
-                          <Target className="w-3 h-3 mr-1" />
-                          Scheduled Completion Date: {format(scheduledCompletionDate, 'MMM dd, yyyy')}
-                        </Badge>
-                      </div>
-                    )}
-                  </AlertDescription>
-                </Alert>
+                {(() => {
+                  const goalDate = targetDate ? new Date(`${targetDate}T12:00:00`) : null;
+                  const latestDate = dropDeadDate ? new Date(`${dropDeadDate}T12:00:00`) : null;
+                  const plannedFinish = getScheduledFinishDate(schedulingResult);
+                  const meetsGoal =
+                    goalDate != null &&
+                    scheduleMeetsGoal(schedulingResult, goalDate, lastRiskContingencyDays);
+
+                  return (
+                    <>
+                      <Alert className={meetsGoal ? undefined : 'border-border'}>
+                        <CheckCircle className="h-4 w-4" />
+                        <AlertDescription className="space-y-3">
+                          <div className="flex items-center justify-between flex-wrap gap-2">
+                            <span>
+                              Schedule generated with {schedulingResult.scheduledTasks.length} tasks
+                              {meetsGoal ? ' - on track for the goal date' : ''}
+                            </span>
+                            <Button
+                              onClick={() => setShowScheduleView(true)}
+                              className="h-8 text-xs"
+                              size="sm"
+                            >
+                              <CalendarIcon className="w-3.5 h-3.5 mr-1.5" />
+                              View Schedule
+                            </Button>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 border-t pt-2">
+                            {plannedFinish ? (
+                              <Badge variant="secondary" className="text-xs">
+                                <Target className="mr-1 h-3 w-3" />
+                                Planned finish: {format(plannedFinish, 'MMM dd, yyyy')}
+                              </Badge>
+                            ) : null}
+                            {goalDate ? (
+                              <Badge variant="outline" className="text-xs">
+                                Goal: {format(goalDate, 'MMM dd, yyyy')}
+                              </Badge>
+                            ) : null}
+                            {latestDate ? (
+                              <Badge variant="outline" className="text-xs">
+                                Latest: {format(latestDate, 'MMM dd, yyyy')}
+                              </Badge>
+                            ) : null}
+                          </div>
+                        </AlertDescription>
+                      </Alert>
+
+                      {!meetsGoal && goalDate ? (
+                        <ScheduleGoalRemediationPanel
+                          goalDate={goalDate}
+                          latestDate={latestDate}
+                          plannedFinish={plannedFinish}
+                          riskContingencyDays={lastRiskContingencyDays}
+                          remediations={schedulingResult.remediations}
+                          warnings={schedulingResult.warnings}
+                          isApplying={isComputing}
+                          onApply={applyRemediation}
+                        />
+                      ) : null}
+                    </>
+                  );
+                })()}
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <Button
