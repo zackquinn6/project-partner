@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -38,9 +38,7 @@ import {
   Copy,
   Download,
   Mail,
-  Sparkles,
   Clock,
-  Bell,
   ChevronDown,
   ChevronRight,
 } from 'lucide-react';
@@ -50,6 +48,7 @@ import { useProject } from '@/contexts/ProjectContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { reportUserFacingError } from '@/utils/errorReporting';
 import { appendSinglePlanningChangeEvent } from '@/utils/planningChangeTracking';
+import { parseCustomizationDecisions } from '@/utils/customizationDecisions';
 import { useSteppedAutoAdvance } from '@/hooks/useSteppedAutoAdvance';
 import {
   TEMPLATE_KEYS,
@@ -68,7 +67,6 @@ import {
   PLANNING_TOOL_PRIMARY_CTA_CLASSNAME,
   PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME,
   PLANNING_TOOL_WINDOW_HEADER_CLASSNAME,
-  PLANNING_TOOL_WINDOW_SECONDARY_STRIP_CLASSNAME,
   PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME,
   PLANNING_TOOL_WINDOW_TITLE_CLASSNAME,
 } from '@/components/PlanningWizardSteps/planningToolWindowChrome';
@@ -120,12 +118,14 @@ type LogRow = {
 };
 
 type CommunicationPlanSectionKey =
-  | 'overview'
   | 'people'
   | 'compose'
   | 'schedule'
   | 'triggers'
   | 'sent';
+
+const PLAN_DISABLED_HINT =
+  'Add Communication Plan in project planning to use this section.';
 
 const CONCERN_OPTIONS: { id: string; label: string }[] = [
   { id: 'budget', label: 'Budget' },
@@ -184,7 +184,7 @@ export interface CommunicationPlanWindowProps {
 export function CommunicationPlanWindow({
   open,
   onOpenChange,
-  fromPlanningWizard = false,
+  fromPlanningWizard: _fromPlanningWizard = false,
 }: CommunicationPlanWindowProps) {
   const { user } = useAuth();
   const { currentProjectRun } = useProject();
@@ -215,7 +215,7 @@ export function CommunicationPlanWindow({
   const [log, setLog] = useState<LogRow[]>([]);
   const [openRisks, setOpenRisks] = useState<{ risk_title: string; status: string | null }[]>([]);
 
-  const [openSection, setOpenSection] = useState<CommunicationPlanSectionKey>('overview');
+  const [openSection, setOpenSection] = useState<CommunicationPlanSectionKey>('people');
   const tabBodyPad = PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME;
 
   const [composeTemplate, setComposeTemplate] = useState<TemplateKey>('weekly_summary');
@@ -280,13 +280,61 @@ export function CommunicationPlanWindow({
     try {
       await refreshOpenRisks();
 
-      const { data: planRow, error: pErr } = await supabase
+      const decisions = parseCustomizationDecisions(currentProjectRun?.customization_decisions);
+      const selectedTools = decisions.selected_planning_tools;
+      const inProjectPlanning =
+        Array.isArray(selectedTools) &&
+        selectedTools.some((tool) => tool === 'communication_plan');
+
+      let { data: planRow, error: pErr } = await supabase
         .from('project_communication_plans')
         .select('id, project_run_id, enabled, sms_early_access_opt_in')
         .eq('project_run_id', runId)
         .maybeSingle();
 
       if (pErr) throw pErr;
+
+      if (inProjectPlanning) {
+        if (!planRow) {
+          if (!user?.id) {
+            setPlan(null);
+            setStakeholders([]);
+            setScheduleItems([]);
+            setTriggers([]);
+            setLog([]);
+            return;
+          }
+          const { data: inserted, error: insertErr } = await supabase
+            .from('project_communication_plans')
+            .insert({
+              project_run_id: runId,
+              enabled: true,
+              sms_early_access_opt_in: false,
+            })
+            .select('id, project_run_id, enabled, sms_early_access_opt_in')
+            .single();
+          if (insertErr) throw insertErr;
+          planRow = inserted;
+          await ensureTriggerRows(inserted.id);
+          await logCommunicationChange('Communication plan enabled.', {
+            action: 'enable',
+            enabled: true,
+            auto: true,
+          });
+        } else if (!planRow.enabled) {
+          const { error: enableErr } = await supabase
+            .from('project_communication_plans')
+            .update({ enabled: true })
+            .eq('id', planRow.id);
+          if (enableErr) throw enableErr;
+          planRow = { ...planRow, enabled: true };
+          await logCommunicationChange('Communication plan enabled.', {
+            action: 'enable',
+            enabled: true,
+            auto: true,
+          });
+        }
+      }
 
       if (!planRow) {
         setPlan(null);
@@ -343,7 +391,14 @@ export function CommunicationPlanWindow({
     } finally {
       setLoading(false);
     }
-  }, [runId, refreshOpenRisks, ensureTriggerRows]);
+  }, [
+    runId,
+    refreshOpenRisks,
+    ensureTriggerRows,
+    currentProjectRun?.customization_decisions,
+    user?.id,
+    logCommunicationChange,
+  ]);
 
   useEffect(() => {
     if (open) void loadAll();
@@ -355,56 +410,6 @@ export function CommunicationPlanWindow({
     setComposeSubject(subject);
     setComposeBody(body);
   }, [composeTemplate, draftCtx]);
-
-  const handleEnable = async (enabled: boolean) => {
-    if (!runId || !user) return;
-    try {
-      if (!plan) {
-        if (!enabled) return;
-        const { data: inserted, error } = await supabase
-          .from('project_communication_plans')
-          .insert({
-            project_run_id: runId,
-            enabled: true,
-            sms_early_access_opt_in: false,
-          })
-          .select('id, project_run_id, enabled, sms_early_access_opt_in')
-          .single();
-        if (error) throw error;
-        setPlan(inserted as PlanRow);
-        await ensureTriggerRows(inserted.id);
-              } else {
-        const { error } = await supabase
-          .from('project_communication_plans')
-          .update({ enabled })
-          .eq('id', plan.id);
-        if (error) throw error;
-        setPlan({ ...plan, enabled });
-              }
-      await logCommunicationChange(
-        enabled ? 'Communication plan enabled.' : 'Communication plan disabled.',
-        { action: 'enable', enabled },
-      );
-      await loadAll();
-    } catch (e) {
-      console.error(e);
-      toast.error('Could not update setting.');
-    }
-  };
-
-  const handleSmsOptIn = async (v: boolean) => {
-    if (!plan) return;
-    const { error } = await supabase
-      .from('project_communication_plans')
-      .update({ sms_early_access_opt_in: v })
-      .eq('id', plan.id);
-    if (error) {
-      toast.error('Could not save preference.');
-      return;
-    }
-    setPlan({ ...plan, sms_early_access_opt_in: v });
-    await logCommunicationChange('SMS preference updated.', { action: 'sms_opt_in', value: v });
-      };
 
   const openNewStakeholder = () => {
     setEditingStakeholder(null);
@@ -685,8 +690,8 @@ export function CommunicationPlanWindow({
   );
 
   const stakeholderName = (id: string | null) => {
-    if (!id) return '—';
-    return stakeholders.find((s) => s.id === id)?.display_name ?? '—';
+    if (!id) return '-';
+    return stakeholders.find((s) => s.id === id)?.display_name ?? '-';
   };
 
   const focusSection = (section: CommunicationPlanSectionKey) => () => setOpenSection(section);
@@ -702,7 +707,6 @@ export function CommunicationPlanWindow({
     activeStep: openSection,
     setActiveStep: setOpenSectionStable,
     steps: [
-      { key: 'overview', isComplete: Boolean(plan?.enabled), next: 'people' },
       { key: 'people', isComplete: stakeholders.length > 0, next: 'compose' },
       // Compose stays open for drafting; send/download handlers move forward explicitly.
       { key: 'schedule', isComplete: scheduleItems.length > 0, next: 'triggers' },
@@ -766,7 +770,7 @@ export function CommunicationPlanWindow({
                 Communication Plan
               </DialogTitle>
               <p className={PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME}>
-                Keep the right people in the loop - without replacing your group chat.
+                Keep the right people in the loop.
               </p>
             </div>
             <PlanningToolWindowHeaderActions
@@ -790,178 +794,6 @@ export function CommunicationPlanWindow({
                     'space-y-4 pt-3 md:pt-4'
                   )}
                 >
-                  <div
-                    className={cn(
-                      PLANNING_TOOL_WINDOW_SECONDARY_STRIP_CLASSNAME,
-                      'rounded-xl border border-border/70 bg-muted/30 p-3'
-                    )}
-                  >
-                    <div className="flex flex-wrap gap-2">
-                      {([
-                        ['overview', 'Overview'],
-                        ['people', 'People'],
-                        ['compose', 'Compose & send'],
-                        ['schedule', 'Schedule'],
-                        ['triggers', 'Triggers'],
-                        ['sent', 'Sent & copied'],
-                      ] as const).map(([key, label]) => (
-                        <Button
-                          key={key}
-                          type="button"
-                          size="sm"
-                          variant={
-                            openSection === key
-                              ? 'default'
-                              : fromPlanningWizard
-                                ? 'ghost'
-                                : 'outline'
-                          }
-                          className={cn(
-                            'h-8 text-xs',
-                            fromPlanningWizard &&
-                              openSection !== key &&
-                              'text-muted-foreground hover:text-foreground'
-                          )}
-                          onClick={() => setOpenSection(key)}
-                        >
-                          {label}
-                        </Button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <Card className="border-border/70 shadow-sm">
-                    <Collapsible
-                      open={openSection === 'overview'}
-                      onOpenChange={(next) => setOpenSection(next ? 'overview' : openSection === 'overview' ? 'people' : openSection)}
-                    >
-                      <CardContent className="space-y-4 p-4">
-                        <CollapsibleTrigger asChild>
-                          <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                1
-                              </div>
-                              <div>
-                                <h3 className="text-sm font-semibold">Overview</h3>
-                                <p className="text-xs text-muted-foreground">Turn it on and review the setup.</p>
-                              </div>
-                            </div>
-                            {openSection === 'overview' ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-                          </button>
-                        </CollapsibleTrigger>
-                        <CollapsibleContent>
-                          <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('overview')}>
-                            <Card className="border-border/70 bg-background">
-                              <CardHeader>
-                                <CardTitle className="text-base">Use for this project</CardTitle>
-                                <CardDescription>
-                                  Optional add-on — when off, nothing changes elsewhere in Project Partner.
-                                </CardDescription>
-                              </CardHeader>
-                              <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="space-y-1">
-                                  <p className="font-medium">{plan?.enabled ? 'Enabled' : 'Disabled'}</p>
-                                  <p className="text-sm text-muted-foreground">
-                                    Stakeholders, schedules, and drafts stay in one place.
-                                  </p>
-                                </div>
-                                <Switch
-                                  checked={!!plan?.enabled}
-                                  onCheckedChange={(v) => void handleEnable(v)}
-                                  aria-label="Enable communication plan for this project"
-                                />
-                              </CardContent>
-                            </Card>
-
-                            {plan?.enabled ? (
-                              <>
-                                <Card className="border-border/70 bg-background">
-                                  <CardHeader>
-                                    <CardTitle className="flex items-center gap-2 text-base">
-                                      <Bell className="h-4 w-4" />
-                                      Text messaging
-                                      <Badge variant="secondary">Coming soon</Badge>
-                                    </CardTitle>
-                                    <CardDescription>
-                                      SMS from the app is not available yet. Email and copy-to-clipboard work today.
-                                    </CardDescription>
-                                  </CardHeader>
-                                  <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                    <p className="text-sm text-muted-foreground">
-                                      Want early access when texting launches?
-                                    </p>
-                                    <div className="flex items-center gap-2">
-                                      <Switch
-                                        checked={plan.sms_early_access_opt_in}
-                                        onCheckedChange={(v) => void handleSmsOptIn(v)}
-                                        aria-label="Opt in for SMS early access"
-                                      />
-                                      <span className="text-sm">Early access list</span>
-                                    </div>
-                                  </CardContent>
-                                </Card>
-
-                                <Card className="border-border/70 bg-background">
-                                  <CardHeader>
-                                    <CardTitle className="flex items-center gap-2 text-base">
-                                      <Sparkles className="h-4 w-4" />
-                                      Recommended setup
-                                    </CardTitle>
-                                    <CardDescription>
-                                      Uses your project&apos;s steps, schedule, budget, and risks — no guessing names.
-                                    </CardDescription>
-                                  </CardHeader>
-                                  <CardContent className="flex flex-wrap gap-2">
-                                    <Button variant="outline" size="sm" onClick={() => setOpenSection('people')}>
-                                      Add people
-                                    </Button>
-                                    <Button variant="outline" size="sm" onClick={() => void autoGenerateSchedule()}>
-                                      Build schedule from frequencies
-                                    </Button>
-                                    <Button variant="outline" size="sm" onClick={() => setOpenSection('compose')}>
-                                      Open composer
-                                    </Button>
-                                  </CardContent>
-                                </Card>
-
-                                {dueItems.length > 0 ? (
-                                  <Card className="border-warning-soft/40 bg-warning-soft/10">
-                                    <CardHeader>
-                                      <CardTitle className="text-base text-warning-soft">
-                                        Updates due
-                                      </CardTitle>
-                                      <CardDescription>
-                                        {dueItems.length} scheduled reminder{dueItems.length === 1 ? '' : 's'} — send an update when you can.
-                                      </CardDescription>
-                                    </CardHeader>
-                                    <CardContent className="space-y-2 text-sm">
-                                      {dueItems.map((item) => (
-                                        <div key={item.id} className="flex flex-col gap-0.5 rounded-lg border border-warning-soft/40 bg-background/70 p-3 sm:flex-row sm:items-center sm:justify-between">
-                                          <span className="font-medium">{stakeholderName(item.stakeholder_id)}</span>
-                                          <span className="text-muted-foreground">
-                                            {item.next_due_at ? new Date(item.next_due_at).toLocaleString() : ''}
-                                          </span>
-                                        </div>
-                                      ))}
-                                      <Button
-                                        size="sm"
-                                        className={cn('mt-2', PLANNING_TOOL_PRIMARY_CTA_CLASSNAME)}
-                                        onClick={() => setOpenSection('compose')}
-                                      >
-                                        Draft an update
-                                      </Button>
-                                    </CardContent>
-                                  </Card>
-                                ) : null}
-                              </>
-                            ) : null}
-                          </div>
-                        </CollapsibleContent>
-                      </CardContent>
-                    </Collapsible>
-                  </Card>
-
                   <Card className="border-border/70 shadow-sm">
                     <Collapsible
                       open={openSection === 'people'}
@@ -972,7 +804,7 @@ export function CommunicationPlanWindow({
                           <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
                             <div className="flex items-center gap-3">
                               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                2
+                                1
                               </div>
                               <div>
                                 <h3 className="text-sm font-semibold">People</h3>
@@ -985,7 +817,7 @@ export function CommunicationPlanWindow({
                         <CollapsibleContent>
                           <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('people')}>
                             {!plan?.enabled ? (
-                              <p className="text-sm text-muted-foreground">Turn on Communication Plan in Overview first.</p>
+                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
                             ) : (
                               <>
                                 <div className="flex justify-end">
@@ -1099,7 +931,7 @@ export function CommunicationPlanWindow({
                           <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
                             <div className="flex items-center gap-3">
                               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                3
+                                2
                               </div>
                               <div>
                                 <h3 className="text-sm font-semibold">Compose & send</h3>
@@ -1112,9 +944,7 @@ export function CommunicationPlanWindow({
                         <CollapsibleContent>
                           <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('compose')}>
                             {!plan?.enabled ? (
-                              <p className="text-sm text-muted-foreground">
-                                Enable Communication Plan in Overview to compose and log sends.
-                              </p>
+                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
                             ) : (
                               <>
                                 <div className="grid gap-4 lg:grid-cols-2">
@@ -1140,7 +970,7 @@ export function CommunicationPlanWindow({
                                         <SelectValue placeholder="Choose recipient" />
                                       </SelectTrigger>
                                       <SelectContent>
-                                        <SelectItem value="_none">—</SelectItem>
+                                        <SelectItem value="_none">-</SelectItem>
                                         {stakeholders.map((s) => (
                                           <SelectItem key={s.id} value={s.id}>
                                             {s.display_name}
@@ -1159,7 +989,7 @@ export function CommunicationPlanWindow({
                                   <Label>Message</Label>
                                   <Textarea className="min-h-[220px] font-sans text-sm" value={composeBody} onChange={(e) => setComposeBody(e.target.value)} />
                                   <p className="text-xs text-muted-foreground">
-                                    Filled from your tasks, schedule, budget, and risks — edit before sending.
+                                    Filled from your tasks, schedule, budget, and risks - edit before sending.
                                   </p>
                                 </div>
                                 <div className="grid gap-2 sm:grid-cols-3">
@@ -1211,7 +1041,7 @@ export function CommunicationPlanWindow({
                           <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
                             <div className="flex items-center gap-3">
                               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                4
+                                3
                               </div>
                               <div>
                                 <h3 className="text-sm font-semibold">Schedule</h3>
@@ -1224,7 +1054,7 @@ export function CommunicationPlanWindow({
                         <CollapsibleContent>
                           <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('schedule')}>
                             {!plan?.enabled ? (
-                              <p className="text-sm text-muted-foreground">Enable the plan in Overview first.</p>
+                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
                             ) : (
                               <>
                                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1256,8 +1086,8 @@ export function CommunicationPlanWindow({
                                               {TEMPLATE_LABELS[item.template_key as TemplateKey] ?? item.template_key}
                                             </div>
                                             <div className="text-xs text-muted-foreground">Cadence: {item.cadence}</div>
-                                            <div className="text-xs">Next due: {item.next_due_at ? new Date(item.next_due_at).toLocaleString() : '—'}</div>
-                                            <div className="text-xs text-muted-foreground">Last sent: {item.last_sent_at ? new Date(item.last_sent_at).toLocaleString() : '—'}</div>
+                                            <div className="text-xs">Next due: {item.next_due_at ? new Date(item.next_due_at).toLocaleString() : '-'}</div>
+                                            <div className="text-xs text-muted-foreground">Last sent: {item.last_sent_at ? new Date(item.last_sent_at).toLocaleString() : '-'}</div>
                                           </CardContent>
                                         </Card>
                                       ))}
@@ -1280,11 +1110,11 @@ export function CommunicationPlanWindow({
                                               <TableCell className="text-sm">{TEMPLATE_LABELS[item.template_key as TemplateKey] ?? item.template_key}</TableCell>
                                               <TableCell className="text-sm capitalize">{item.cadence}</TableCell>
                                               <TableCell className="text-sm">
-                                                {item.next_due_at ? new Date(item.next_due_at).toLocaleString() : '—'}
+                                                {item.next_due_at ? new Date(item.next_due_at).toLocaleString() : '-'}
                                                 {item.next_due_at && new Date(item.next_due_at) <= now ? <Badge className="ml-2" variant="destructive">Due</Badge> : null}
                                               </TableCell>
                                               <TableCell className="text-sm text-muted-foreground">
-                                                {item.last_sent_at ? new Date(item.last_sent_at).toLocaleString() : '—'}
+                                                {item.last_sent_at ? new Date(item.last_sent_at).toLocaleString() : '-'}
                                               </TableCell>
                                             </TableRow>
                                           ))}
@@ -1311,7 +1141,7 @@ export function CommunicationPlanWindow({
                           <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
                             <div className="flex items-center gap-3">
                               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                5
+                                4
                               </div>
                               <div>
                                 <h3 className="text-sm font-semibold">Triggers</h3>
@@ -1324,7 +1154,7 @@ export function CommunicationPlanWindow({
                         <CollapsibleContent>
                           <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('triggers')}>
                             {!plan?.enabled ? (
-                              <p className="text-sm text-muted-foreground">Enable the plan in Overview first.</p>
+                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
                             ) : (
                               <>
                                 <p className="text-sm text-muted-foreground">
@@ -1365,14 +1195,14 @@ export function CommunicationPlanWindow({
                   <Card className="border-border/70 shadow-sm">
                     <Collapsible
                       open={openSection === 'sent'}
-                      onOpenChange={(next) => setOpenSection(next ? 'sent' : openSection === 'sent' ? 'overview' : openSection)}
+                      onOpenChange={(next) => setOpenSection(next ? 'sent' : openSection === 'sent' ? 'people' : openSection)}
                     >
                       <CardContent className="space-y-4 p-4">
                         <CollapsibleTrigger asChild>
                           <button type="button" className="flex w-full items-center justify-between gap-3 text-left">
                             <div className="flex items-center gap-3">
                               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                                6
+                                5
                               </div>
                               <div>
                                 <h3 className="text-sm font-semibold">Sent & copied</h3>
@@ -1385,7 +1215,7 @@ export function CommunicationPlanWindow({
                         <CollapsibleContent>
                           <div className="space-y-4 pt-1" onPointerDownCapture={focusSection('sent')}>
                             {!plan?.enabled ? (
-                              <p className="text-sm text-muted-foreground">Enable the plan to start logging.</p>
+                              <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
                             ) : log.length === 0 ? (
                               <p className="text-sm text-muted-foreground">
                                 Sent emails and off-app copies you log from Compose appear here.
@@ -1531,9 +1361,9 @@ export function CommunicationPlanWindow({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="email">Email (from the app)</SelectItem>
-                    <SelectItem value="off_app">Off-app — I’ll copy into my own app</SelectItem>
+                    <SelectItem value="off_app">Off-app - I’ll copy into my own app</SelectItem>
                     <SelectItem value="sms" disabled>
-                      Text message — Coming soon
+                      Text message - Coming soon
                     </SelectItem>
                   </SelectContent>
                 </Select>
