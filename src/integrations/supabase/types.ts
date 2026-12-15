@@ -278,6 +278,61 @@ export type Database = {
         }
         Relationships: []
       }
+      communication_disruption_windows: {
+        Row: {
+          created_at: string
+          disruption_type: string
+          id: string
+          linked_risk_id: string | null
+          notes: string | null
+          notified_at: string | null
+          plan_id: string
+          schedule_event_id: string | null
+          window_end: string
+          window_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          disruption_type: string
+          id?: string
+          linked_risk_id?: string | null
+          notes?: string | null
+          notified_at?: string | null
+          plan_id: string
+          schedule_event_id?: string | null
+          window_end: string
+          window_start: string
+        }
+        Update: {
+          created_at?: string
+          disruption_type?: string
+          id?: string
+          linked_risk_id?: string | null
+          notes?: string | null
+          notified_at?: string | null
+          plan_id?: string
+          schedule_event_id?: string | null
+          window_end?: string
+          window_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "communication_disruption_windows_linked_risk_id_fkey"
+            columns: ["linked_risk_id"]
+            isOneToOne: false
+            referencedRelation: "project_run_risks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "communication_disruption_windows_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "project_communication_plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       communication_outbound_log: {
         Row: {
           body_text: string
@@ -336,6 +391,59 @@ export type Database = {
           },
           {
             foreignKeyName: "communication_outbound_log_stakeholder_id_fkey"
+            columns: ["stakeholder_id"]
+            isOneToOne: false
+            referencedRelation: "communication_stakeholders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      communication_risk_shares: {
+        Row: {
+          created_at: string
+          id: string
+          plan_id: string
+          risk_id: string
+          share_level: string
+          shared_at: string | null
+          stakeholder_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          plan_id: string
+          risk_id: string
+          share_level?: string
+          shared_at?: string | null
+          stakeholder_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          plan_id?: string
+          risk_id?: string
+          share_level?: string
+          shared_at?: string | null
+          stakeholder_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "communication_risk_shares_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "project_communication_plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "communication_risk_shares_risk_id_fkey"
+            columns: ["risk_id"]
+            isOneToOne: false
+            referencedRelation: "project_run_risks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "communication_risk_shares_stakeholder_id_fkey"
             columns: ["stakeholder_id"]
             isOneToOne: false
             referencedRelation: "communication_stakeholders"
@@ -439,114 +547,6 @@ export type Database = {
             columns: ["plan_id"]
             isOneToOne: false
             referencedRelation: "project_communication_plans"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      communication_disruption_windows: {
-        Row: {
-          created_at: string
-          disruption_type: string
-          id: string
-          linked_risk_id: string | null
-          notes: string | null
-          notified_at: string | null
-          plan_id: string
-          schedule_event_id: string | null
-          window_end: string
-          window_start: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          disruption_type: string
-          id?: string
-          linked_risk_id?: string | null
-          notes?: string | null
-          notified_at?: string | null
-          plan_id: string
-          schedule_event_id?: string | null
-          window_end: string
-          window_start: string
-        }
-        Update: {
-          created_at?: string
-          disruption_type?: string
-          id?: string
-          linked_risk_id?: string | null
-          notes?: string | null
-          notified_at?: string | null
-          plan_id?: string
-          schedule_event_id?: string | null
-          window_end?: string
-          window_start?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "communication_disruption_windows_linked_risk_id_fkey"
-            columns: ["linked_risk_id"]
-            isOneToOne: false
-            referencedRelation: "project_run_risks"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "communication_disruption_windows_plan_id_fkey"
-            columns: ["plan_id"]
-            isOneToOne: false
-            referencedRelation: "project_communication_plans"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      communication_risk_shares: {
-        Row: {
-          created_at: string
-          id: string
-          plan_id: string
-          risk_id: string
-          share_level: string
-          shared_at: string | null
-          stakeholder_id: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          id?: string
-          plan_id: string
-          risk_id: string
-          share_level?: string
-          shared_at?: string | null
-          stakeholder_id: string
-        }
-        Update: {
-          created_at?: string
-          id?: string
-          plan_id?: string
-          risk_id?: string
-          share_level?: string
-          shared_at?: string | null
-          stakeholder_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "communication_risk_shares_plan_id_fkey"
-            columns: ["plan_id"]
-            isOneToOne: false
-            referencedRelation: "project_communication_plans"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "communication_risk_shares_risk_id_fkey"
-            columns: ["risk_id"]
-            isOneToOne: false
-            referencedRelation: "project_run_risks"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "communication_risk_shares_stakeholder_id_fkey"
-            columns: ["stakeholder_id"]
-            isOneToOne: false
-            referencedRelation: "communication_stakeholders"
             referencedColumns: ["id"]
           },
         ]
@@ -2989,36 +2989,6 @@ export type Database = {
           },
         ]
       }
-      project_categories: {
-        Row: {
-          created_at: string
-          name: string
-          public_key: string
-          updated_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          name: string
-          public_key: string
-          updated_at?: string
-        }
-        Update: {
-          created_at?: string
-          name?: string
-          public_key?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "project_categories_public_key_fkey"
-            columns: ["public_key"]
-            isOneToOne: true
-            referencedRelation: "vocab_keys"
-            referencedColumns: ["public_key"]
-          },
-        ]
-      }
       project_budget_lines: {
         Row: {
           base_quantity: number
@@ -3094,6 +3064,36 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "projects"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      project_categories: {
+        Row: {
+          created_at: string
+          name: string
+          public_key: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          name: string
+          public_key: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          name?: string
+          public_key?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_categories_public_key_fkey"
+            columns: ["public_key"]
+            isOneToOne: true
+            referencedRelation: "vocab_keys"
+            referencedColumns: ["public_key"]
           },
         ]
       }
