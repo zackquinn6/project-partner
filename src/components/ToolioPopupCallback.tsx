@@ -19,42 +19,115 @@ function tryClosePopup() {
   }
 }
 
+function hasLiveOpener(): boolean {
+  try {
+    return Boolean(window.opener && !window.opener.closed);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Runs inside the Toolio OAuth popup after Supabase redirects back to Project Partner.
- * Exchanges the code (detectSessionInUrl), tells the opener, then closes.
- * Never navigates this window into the main app.
+ * Exchanges the PKCE code, tells the opener, then closes.
+ * If this was a full-page fallback (no popup), enters the main app instead of closing.
  */
 export function ToolioPopupCallback() {
   const [error, setError] = useState<string | null>(null);
   const [needsManualClose, setNeedsManualClose] = useState(false);
   const finished = useRef(false);
+  // Capture before we rewrite window.name - distinguishes window.open popup from full-page return.
+  const openedAsNamedPopup = useRef(window.name === TOOLIO_OAUTH_WINDOW_NAME);
 
   useEffect(() => {
-    // Keep the popup identity even if the redirect dropped ?toolio_popup=1.
     if (window.name !== TOOLIO_OAUTH_WINDOW_NAME) {
       window.name = TOOLIO_OAUTH_WINDOW_NAME;
     }
+
+    const enterAppInThisWindow = () => {
+      window.name = '';
+      window.location.replace('/');
+    };
 
     const finish = (message: ToolioOauthMessage) => {
       if (finished.current) return;
       finished.current = true;
       notifyToolioOAuthOpener(message);
+
+      // Full-page OAuth (popup blocked): no opener to hand off to - continue here.
+      if (!openedAsNamedPopup.current && !hasLiveOpener()) {
+        if (message.status === 'error') {
+          setError(message.error);
+          return;
+        }
+        enterAppInThisWindow();
+        return;
+      }
+
       // Brief delay so storage / BroadcastChannel can reach the opener before this context tears down.
       window.setTimeout(() => {
         tryClosePopup();
         window.setTimeout(() => {
-          if (!window.closed) setNeedsManualClose(true);
+          if (!window.closed) {
+            // COOP may have nullified opener; session is still on this origin - use this window.
+            if (message.status === 'done' && !hasLiveOpener()) {
+              enterAppInThisWindow();
+              return;
+            }
+            setNeedsManualClose(true);
+          }
         }, 250);
       }, 75);
     };
 
-    const returned = new URLSearchParams(`${window.location.search.slice(1)}&${window.location.hash.slice(1)}`);
-    const oauthError = returned.get('error_description') ?? returned.get('error');
-    if (oauthError) {
-      setError(oauthError);
-      finish({ type: TOOLIO_OAUTH_MESSAGE, status: 'error', error: oauthError });
-      return;
-    }
+    let cancelled = false;
+
+    const run = async () => {
+      const returned = new URLSearchParams(
+        `${window.location.search.slice(1)}&${window.location.hash.slice(1)}`
+      );
+      const oauthError = returned.get('error_description') ?? returned.get('error');
+      if (oauthError) {
+        if (!cancelled) {
+          setError(oauthError);
+          finish({ type: TOOLIO_OAUTH_MESSAGE, status: 'error', error: oauthError });
+        }
+        return;
+      }
+
+      const code = returned.get('code');
+      if (code) {
+        const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+        if (cancelled) return;
+        if (exchangeError) {
+          // detectSessionInUrl may have already exchanged; fall through to getSession.
+          console.error('Toolio OAuth code exchange:', exchangeError.message);
+        } else if (data.session) {
+          finish({ type: TOOLIO_OAUTH_MESSAGE, status: 'done' });
+          return;
+        }
+      }
+
+      const { data: { session } } = await supabase.auth.getSession();
+      if (cancelled) return;
+      if (session) {
+        finish({ type: TOOLIO_OAUTH_MESSAGE, status: 'done' });
+        return;
+      }
+
+      // Wait briefly for detectSessionInUrl / auth broadcast if exchange raced initialization.
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 1500));
+      if (cancelled) return;
+      const { data: { session: delayed } } = await supabase.auth.getSession();
+      if (delayed) {
+        finish({ type: TOOLIO_OAUTH_MESSAGE, status: 'done' });
+        return;
+      }
+
+      const message = 'Toolio sign-in did not complete. Try again.';
+      setError(message);
+      finish({ type: TOOLIO_OAUTH_MESSAGE, status: 'error', error: message });
+    };
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session) {
@@ -62,13 +135,12 @@ export function ToolioPopupCallback() {
       }
     });
 
-    void supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) {
-        finish({ type: TOOLIO_OAUTH_MESSAGE, status: 'done' });
-      }
-    });
+    void run();
 
-    return () => subscription.unsubscribe();
+    return () => {
+      cancelled = true;
+      subscription.unsubscribe();
+    };
   }, []);
 
   return (
@@ -76,7 +148,7 @@ export function ToolioPopupCallback() {
       {error ? (
         <>
           <p className="text-sm text-destructive">{error}</p>
-          {needsManualClose ? (
+          {needsManualClose || !openedAsNamedPopup.current ? (
             <Button type="button" variant="outline" onClick={() => tryClosePopup()}>
               Close window
             </Button>

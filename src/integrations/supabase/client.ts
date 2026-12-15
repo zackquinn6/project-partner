@@ -89,6 +89,8 @@ export const supabase = createClient<Database>(resolvedUrl, resolvedKey, {
     // Avoid noisy Failed-to-fetch refresh loops inside the Lovable editor iframe.
     autoRefreshToken: !inLovablePreviewFrame,
     detectSessionInUrl: true,
+    // Required for OAuth (?code=) exchange; default "implicit" ignores the auth code on return.
+    flowType: 'pkce',
   },
   global: {
     headers: {

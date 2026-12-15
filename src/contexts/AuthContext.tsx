@@ -368,10 +368,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       `popup=yes,width=${width},height=${height},left=${left},top=${top}`
     );
     if (!popup) {
-      sessionStorage.removeItem(TOOLIO_SIGN_IN_PENDING_KEY);
-      const message = 'Allow popups for this site to continue with Toolio.';
-      await logAuthenticationEvent('toolio_oauth', false, 'toolio_oauth', { error: message });
-      return { error: { message } };
+      // Popup blocked: continue in this tab with the same authorize URL (PKCE verifier already stored).
+      window.location.assign(data.url);
+      return new Promise(() => {
+        // Page is navigating away; never settle.
+      });
     }
 
     return await new Promise<{ error: { message: string } | null }>((resolve) => {
@@ -390,7 +391,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         }
         if (payload.status === 'done') {
-          settle({ error: null });
+          // Wait for the opener session so Auth redirect does not hang on a done signal alone.
+          void supabase.auth.getSession().then(({ data: { session } }) => {
+            if (session) {
+              settle({ error: null });
+              return;
+            }
+            window.setTimeout(() => {
+              void supabase.auth.getSession().then(({ data: { session: delayed } }) => {
+                if (delayed) {
+                  settle({ error: null });
+                  return;
+                }
+                sessionStorage.removeItem(TOOLIO_SIGN_IN_PENDING_KEY);
+                settle({ error: { message: 'Toolio sign-in did not complete. Try again.' } });
+              });
+            }, 800);
+          });
         }
       };
 
