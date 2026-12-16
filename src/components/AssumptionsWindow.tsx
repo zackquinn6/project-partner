@@ -273,21 +273,18 @@ export function AssumptionsWindow({
                         <TableHeader>
                           <TableRow>
                             <TableHead className="h-9 px-3">Condition</TableHead>
-                            <TableHead className="h-9 w-[1%] whitespace-nowrap px-3 text-right">
-                              <div className="flex items-center justify-end gap-2">
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 px-2 text-xs"
-                                  disabled={saving}
-                                  onClick={handleConfirmAll}
-                                >
-                                  Confirm All
-                                </Button>
-                                <span>Decision</span>
-                              </div>
+                            <TableHead className="h-9 w-[1%] whitespace-nowrap px-1.5 text-center">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="default"
+                                disabled={saving}
+                                onClick={handleConfirmAll}
+                              >
+                                Confirm All
+                              </Button>
                             </TableHead>
+                            <TableHead className="h-9 w-[1%] px-3" aria-hidden />
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -299,39 +296,39 @@ export function AssumptionsWindow({
                                 <TableCell className="px-3 py-2 align-middle text-sm leading-snug">
                                   {draft.statement}
                                 </TableCell>
-                                <TableCell className="px-3 py-2 align-middle">
-                                  <div className="flex flex-nowrap items-center justify-end gap-1.5">
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant={
-                                        draft.decision === 'agreed' ? 'default' : 'outline'
-                                      }
-                                      disabled={saving || draft.statement.trim() === ''}
-                                      onClick={() =>
-                                        updateDraft(assumption.id, { decision: 'agreed' })
-                                      }
-                                    >
-                                      Agree
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      size="sm"
-                                      variant={
-                                        draft.decision === 'does_not_apply'
-                                          ? 'secondary'
-                                          : 'outline'
-                                      }
-                                      disabled={saving || draft.statement.trim() === ''}
-                                      onClick={() =>
-                                        updateDraft(assumption.id, {
-                                          decision: 'does_not_apply',
-                                        })
-                                      }
-                                    >
-                                      Can't confirm
-                                    </Button>
-                                  </div>
+                                <TableCell className="px-1.5 py-2 align-middle text-center">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={
+                                      draft.decision === 'agreed' ? 'default' : 'outline'
+                                    }
+                                    disabled={saving || draft.statement.trim() === ''}
+                                    onClick={() =>
+                                      updateDraft(assumption.id, { decision: 'agreed' })
+                                    }
+                                  >
+                                    Agree
+                                  </Button>
+                                </TableCell>
+                                <TableCell className="px-3 py-2 align-middle text-right">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={
+                                      draft.decision === 'does_not_apply'
+                                        ? 'secondary'
+                                        : 'outline'
+                                    }
+                                    disabled={saving || draft.statement.trim() === ''}
+                                    onClick={() =>
+                                      updateDraft(assumption.id, {
+                                        decision: 'does_not_apply',
+                                      })
+                                    }
+                                  >
+                                    Can't confirm
+                                  </Button>
                                 </TableCell>
                               </TableRow>
                             );
