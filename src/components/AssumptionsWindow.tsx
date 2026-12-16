@@ -344,20 +344,23 @@ export function AssumptionsWindow({
 
                 {generalAssumptions.length > 0 ? (
                   <Accordion type="single" collapsible className="w-full">
-                    <AccordionItem value="general-assumptions" className="rounded-lg border px-3">
-                      <AccordionTrigger className="py-3 text-sm font-semibold hover:no-underline">
-                        General assumptions ({generalAssumptions.length})
+                    <AccordionItem
+                      value="general-assumptions"
+                      className="rounded-md border border-border/50 px-3"
+                    >
+                      <AccordionTrigger className="py-2 text-xs font-normal text-muted-foreground hover:no-underline hover:text-muted-foreground">
+                        General assumptions
                       </AccordionTrigger>
-                      <AccordionContent className="pb-3 pt-0">
-                        <p className="mb-2 text-xs text-muted-foreground">
+                      <AccordionContent className="pb-2 pt-0">
+                        <p className="mb-2 text-xs text-muted-foreground/80">
                           App and guarantee baselines that do not change for this project. No
                           decision is needed here.
                         </p>
-                        <ul className="space-y-1.5">
+                        <ul className="space-y-1">
                           {generalAssumptions.map((assumption) => (
                             <li
                               key={assumption.id}
-                              className="border-t border-border/60 py-1.5 text-sm leading-snug text-muted-foreground first:border-t-0 first:pt-0"
+                              className="border-t border-border/40 py-1 text-xs leading-snug text-muted-foreground first:border-t-0 first:pt-0"
                             >
                               {assumption.statement}
                             </li>
