@@ -204,6 +204,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
   // Get template project to access scaling unit and item type
   const templateProject = currentProjectRun?.projectId
     ? projects.find(p => p.id === currentProjectRun.projectId)
+    : null;
 
   const customWorkExamples = useMemo(() => {
     const fromRun = currentProjectRun?.customWorkExamples;
@@ -212,7 +213,6 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
     }
     return parseProjectCustomWorkExamples(templateProject?.customWorkExamples);
   }, [currentProjectRun?.customWorkExamples, templateProject?.customWorkExamples]);
-    : null;
   const scalingUnit = templateProject?.scalingUnit || currentProjectRun?.scalingUnit || 'per item';
 
   const projectRunForDecisions = useMemo(() => {

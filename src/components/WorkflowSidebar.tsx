@@ -474,7 +474,7 @@ export function WorkflowSidebar({
   );
 
   /** Skip operation accordion when an operation has only one step - show the step at that level. */
-  const renderOperationNav = (operation: string, opSteps: any[], operationKey: string) => {
+  const renderOperationNav = (operation: string, opSteps: unknown, operationKey: string) => {
     if (!Array.isArray(opSteps) || opSteps.length === 0) {
       return null;
     }
