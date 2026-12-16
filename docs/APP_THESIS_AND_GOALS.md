@@ -5,6 +5,10 @@
 
 *Note: There is no Project Partner “App Value” document in this repo. Positioning below is grounded in existing product marketing (structured process, risk visibility, execution system) plus the problem thesis in this guide. Toolio’s `App Value.md` is a separate rental-commerce product and is not the source of truth here.*
 
+### Voice / brand
+
+Customer-facing Project Partner copy follows the **Toolio brand guide** (sole brand SoT): sibling repo [`tooliorentals/docs/CUSTOMER_COMMS_GUIDE.md`](../../tooliorentals/docs/CUSTOMER_COMMS_GUIDE.md) (Admin → Customer Comms → **Brand guide** on Toolio). Personality is Modern, Calm, Professional, Empowering. This thesis owns goals and positioning only - it does not redefine brand personality, banned stock phrases, or punctuation rules. For shared tool/project authoring and presentation fields Toolio mirrors, also follow the master AI guide [`AI_PROJECT_DEVELOPMENT_REFERENCE.md`](../AI_PROJECT_DEVELOPMENT_REFERENCE.md).
+
 ---
 
 ## One-line thesis

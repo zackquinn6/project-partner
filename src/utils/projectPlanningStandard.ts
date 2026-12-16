@@ -16,7 +16,7 @@ export { TOOLIO_PROJECT_STRUCTURE_STANDARD };
 export type { ToolioProjectStructureStandard };
 
 /** Bump when shared product rules change; both surfaces must show the same value. */
-export const PLANNING_STANDARD_VERSION = '1.6.0';
+export const PLANNING_STANDARD_VERSION = '1.7.0';
 
 export const PLANNING_TOPIC_IDS = [
   'product-guidelines',
@@ -28,6 +28,7 @@ export const PLANNING_TOPIC_IDS = [
   'risks-vs-pfmea',
   'alternates',
   'no-em-dashes',
+  'shared-diy-audience',
   'actions-vs-db',
   'step-instruction-sections',
   'owned-vs-adopted-phases',
@@ -339,6 +340,12 @@ export const CROSS_CUTTING_RULES: CrossCuttingRule[] = [
     title: 'No em-dashes in catalog prose',
     rule:
       'Do not use em-dashes in authored catalog / user-facing prose (descriptions, challenges, step instructions, risk copy). Use standard dashes or hyphens.',
+  },
+  {
+    id: 'shared-diy-audience',
+    title: 'Shared DIY audience and presentation',
+    rule:
+      'Customer-facing presentation and shared catalog prose follow the Toolio brand guide (Modern, Calm, Professional, Empowering) and the master AI guide shared naming / presentation rules. Respect capable DIYers: never simply, easy, just, anyone can, or beginner-flattery. No rental-commerce framing on PP presentation fields. Do not soften brand bans on stock phrases, hype, em-dashes, exclamation marks, or emojis.',
   },
   {
     id: 'actions-vs-db',

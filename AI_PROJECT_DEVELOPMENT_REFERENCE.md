@@ -1,21 +1,92 @@
 # AI Project Development Reference (DB-first)
 
-**Use when:** admin asks to complete **Step 1-10** of project development for a named template (`project_id`), says **follow ai dev guide** / **ref ai dev guide** (or similar), asks to **build out** the content for a named project or for **standard phases / Standard Foundation**, or asks to research/add/update **home maintenance** `maintenance_templates` (§G).
+**Role:** This is the **master AI guide for tools, materials, and projects** across Project Partner and Toolio. Project Partner owns the shared vocabulary and presentation; Toolio’s specialty catalog guide defers here for naming, vocab, and presentation, and keeps rental/pricing/guided-commerce rules in its own file.
+
+**Use when:** admin asks to complete **Step 1-10** of project development for a named template (`project_id`), says **follow ai dev guide** / **ref ai dev guide** (or similar), asks to **build out** the content for a named project or for **standard phases / Standard Foundation**, asks to research/add/update **home maintenance** `maintenance_templates` (§G), or asks about **shared tool / material / project naming or presentation** that Toolio also consumes.
 
 **"Ref ai dev guide and build out project X" / "Build out content for project X ref ai dev guide" is a complete instruction.** It means: run §H end to end for that template - owned phases only (unless the user explicitly named Standard Foundation / standard phases - see H.1), full completeness audit, every required component, draft per-step SQL then ship one bundle under `supabase/migrations/` (§H.5), **commit and push**, and **name the migration path(s) in the final report**. Do not ask which steps, which phases, or which deliverable format; §H already answers all three.
 
 **Sources of truth:**
 - **Shared product rules** (structure limits, publishing checklist, instruction levels, cross-cutting product meaning): `src/utils/projectPlanningStandard.ts` - generated block below. Human Planning Guide in admin Project Management reads the same module.
-- **Authoring / SQL SoT** for Steps 1–10: §A / §B field catalogs below (no duplicate checklist elsewhere for SQL). Verify every write against `src/integrations/supabase/types.ts` and `src/interfaces/Project.ts`. For maintenance catalog work, use **§G** instead of Steps 1–10.
+- **Authoring / SQL SoT** for Steps 1-10: §A / §B field catalogs below (no duplicate checklist elsewhere for SQL). Verify every write against `src/integrations/supabase/types.ts` and `src/interfaces/Project.ts`. For maintenance catalog work, use **§G** instead of Steps 1-10.
+- **Brand SoT (Toolio):** sibling [`tooliorentals/docs/CUSTOMER_COMMS_GUIDE.md`](../tooliorentals/docs/CUSTOMER_COMMS_GUIDE.md). Personality and customer-comms bans apply to presentation and other user-facing shared prose. Planning-instruction tone still comes from `projectPlanningStandard.ts` (supportive, sequential) and must not soften brand bans (`simply` / `easy` / em-dashes / hype).
+- **Toolio specialty guide:** sibling [`tooliorentals/docs/AI_PROJECT_GUIDE.md`](../tooliorentals/docs/AI_PROJECT_GUIDE.md) for SKUs, pricing, guided ordering, shop vs guided, photos, and rental-only copy deltas. Do not copy those rules into this master.
+- **Integration contract:** [`docs/PROJECT_PARTNER_INTEGRATION.md`](docs/PROJECT_PARTNER_INTEGRATION.md) for sync API, keys, and two-sided removal. Do not fork the contract into this guide.
+
+---
+
+## Master scope vs Toolio specialty
+
+| Topic | SoT | Notes |
+| --- | --- | --- |
+| Shared tool / material / project **definition and names** | This master ([Shared naming](#shared-naming-product-class), [Shared vocab and presentation](#shared-vocab-and-presentation)) | Toolio must not invent a parallel class name |
+| Project **presentation** (`name`, `description`, cover) | This master + brand guide | Toolio mirrors PP; do not set linked Toolio `name` / `slug` in Toolio migrations |
+| Brand personality and customer-comms voice | Toolio `CUSTOMER_COMMS_GUIDE.md` | Master and specialty reference it; they do not redefine it |
+| PP planning structure, Steps 1-13, §G, QC, risks/PFMEA | This master + `projectPlanningStandard.ts` | Toolio specialty does not own these |
+| Rental SKUs, pricing, guided IA, photos, ops quotes | Toolio `AI_PROJECT_GUIDE.md` | Master does not restate them |
+
+**Contradiction rule:** brand wins on personality and banned phrases; master wins on shared names, vocab, presentation, and cross-app non-negotiables; Toolio specialty wins on rental/catalog schema and guided commerce.
+
+---
+
+## Shared naming (product class)
+
+Canonical rules for **shared vocabulary names** (PP `tools` / `materials` / project families, and the Toolio inventory **core** / project name that links by name key). Everyday retail product class only - not a kit label, pack count, brand, or marketing line.
+
+1. **Product class only** - shortest name a DIYer searches for (`Ladder`, `Drywall Taping Knife`). No instructions or catalog copy in the name.
+2. **One name key per class** - match with `public.vocab_name_key(name)` (same normalization Toolio uses as `inventory_item_name_comparison_key`). Before insert, check for synonyms (`Wire Brush` / `Wire Bristle Brush`) and extend the existing term; do not mint a parallel class.
+3. **Everyday retail term** - singular (`Bolt Cutter`, not `Bolt Cutters`) except nouns that are only plural (`Pliers`, `Knee Pads`). No trade slang, OEM names, or internal shorthand in the shared name.
+4. **No pack counts or “set” kit rows** in the shared class name - quantity and packs belong on Toolio variants / section lines. Exception: one indivisible SKU that is truly a set (`Drill Bit Set`).
+5. **No brands or models** in the shared name - brands live on Toolio relevant models. Prefer generic terms (`uncoupling membrane`, not `DITRA`).
+6. **Descriptors are not the class** - power source, readout, and material are variants on the class (`Power Drill` + Cordless), not separate cores (`Cordless Drill Driver`), unless the everyday search term is a different class (`Wet Tile Saw`, `Digital Tape Measure`).
+7. **Title case** - capitalize each word except minor mid-title words: `a`, `an`, `and`, `as`, `at`, `by`, `for`, `in`, `of`, `on`, `or`, `that`, `the`, `to`, `with`. Write `and`, not `&`, unless two halves are one concept (ampersand pairs). Keep acronyms upper case (`PVC`, `HEPA`).
+
+**Toolio-only naming deltas** (middot fulfillment titles, SKU shape, `spoken_name`, rental `section_items.name` rules) stay in the Toolio specialty guide. Do not duplicate them here.
+
+---
+
+## Shared vocab and presentation
+
+Tools, materials, project families (root `projects`), and `project_categories` are shared with Toolio ([`docs/PROJECT_PARTNER_INTEGRATION.md`](docs/PROJECT_PARTNER_INTEGRATION.md)):
+
+- Match by `public.vocab_name_key(name)`, not exact `name`; a unique index enforces one row per name key.
+- Never set or change `public_key`; a trigger assigns it from the name on insert and rejects changes.
+- Renames are fine and reach Toolio on its next sync.
+- Never `DELETE` a shared item (a trigger blocks it). Removal is a request (`vocab_request_removal`) that Toolio must also approve.
+- Linked **project presentation** (`name`, `description`, cover) is Project Partner’s source of truth. Toolio mirrors it. Author presentation here; find Toolio projects by `pp_vocab_key`, never by slug.
+
+**Presentation authoring** (fields Toolio mirrors):
+
+- Follow the Toolio brand guide for personality and bans; stay outcome-first and specific.
+- Respect capable DIYers - never `simply`, `easy`, `just`, `anyone can`, or beginner-flattery.
+- No rental transaction framing (`Rent ladders`, kit/package commerce language). PP does not sell kits; describe the work and result.
+- No em-dashes, exclamation marks, or emojis in customer-facing prose.
+- `projects.description` and challenge copy: see Step 10 (length and neutral tone still apply).
+
+---
+
+## Where learnings go
+
+| Change type | Edit | Do not |
+| --- | --- | --- |
+| Affects how **both** apps author a tool, material, or project family | This master (+ revision history) | Paste the same table into Toolio specialty |
+| Rental/catalog/guided commerce only | Toolio `AI_PROJECT_GUIDE.md` (+ its revision history) | Move pricing/guided IA into this master |
+| Brand personality or customer-comms bans | Toolio `CUSTOMER_COMMS_GUIDE.md` | Fork personality into thesis or specialty |
+| PP planning structure / QC / instruction levels | `projectPlanningStandard.ts` then `npm run sync:planning-standard` | Hand-edit the generated marker block |
+
+When the master changes a shared rule, leave a one-line “see master” note in the Toolio specialty guide if agents still look there for naming/vocab. Prefer one paragraph + path to the SoT over duplicated rule tables.
 
 ---
 
 ## Non-negotiables
 
+Cross-app (Project Partner and Toolio specialty must not contradict these):
+
 - No silent defaults, fallback logic, or COALESCE-with-fake-defaults; NULL → handle explicitly or fail.
-- No hardcoded strings for state; no hardcoded business logic—use DB fields and relationships.
-- Fix root causes; if the app needs a workaround to run, let it fail—do not force it.
-- **No em-dashes** (—) in authored catalog / user-facing prose (`description`, `project_challenges`, step instructions, risk copy, etc.). Standard dashes/hyphens (-) are okay.
+- No hardcoded strings for state; no hardcoded business logic - use DB fields and relationships.
+- Fix root causes; if the app needs a workaround to run, let it fail - do not force it.
+- **No em-dashes** in authored catalog / user-facing prose (`description`, `project_challenges`, step instructions, risk copy, etc.). Standard dashes/hyphens (-) are okay.
+- Shared names and presentation follow [Shared naming](#shared-naming-product-class) and [Shared vocab and presentation](#shared-vocab-and-presentation); brand bans in Toolio `CUSTOMER_COMMS_GUIDE.md` are not softened here.
 
 ---
 
@@ -74,14 +145,11 @@ Project-level components audited once: `project_risks` (Step 4, including compon
 
 Adding rows to the shared `public.tools` and `public.materials` catalogs is **normal build-out work, not an exception**. Do not skip a tool or material because it is missing from the library, and do not inline a step-only item that other projects would reasonably reuse.
 
-- Match by `name`; insert when absent with every NOT NULL / constrained column filled (`tools.category` ∈ `PPE` / `Hand Tool` / `Power Tool` / `Other`; `materials.category` ∈ `Components` / `Consumables` / `PPE`).
-- Write generic library copy (`description`, `unit`, `unit_size`, `alternates`) that reads correctly for any project, then keep project-specific quantities and coverage in the step JSON.
+- Choose the **shared product-class name** first ([Shared naming](#shared-naming-product-class)); prefer an existing Toolio/PP name key over inventing a parallel class.
+- Match by `vocab_name_key` / `name`; insert when absent with every NOT NULL / constrained column filled (`tools.category` ∈ `PPE` / `Hand Tool` / `Power Tool` / `Other`; `materials.category` ∈ `Components` / `Consumables` / `PPE`).
+- Write generic library copy (`description`, `unit`, `unit_size`, `alternates`) that reads correctly for any project and follows [Shared vocab and presentation](#shared-vocab-and-presentation) plus the Toolio brand guide. Keep project-specific quantities and coverage in the step JSON.
 - Resolve library ids after bootstrap or **RAISE**. No orphan JSON with invented ids.
-- **Shared with Toolio.** Tools, materials, project families (root `projects`), and `project_categories` are shared items with Toolio (`docs/PROJECT_PARTNER_INTEGRATION.md`):
-  - Match by `public.vocab_name_key(name)`, not exact `name`; a unique index enforces one row per name key.
-  - Never set or change `public_key`; a trigger assigns it from the name on insert and rejects changes.
-  - Renames are fine and reach Toolio on its next sync.
-  - Never `DELETE` a shared item (a trigger blocks it). Removal is a request (`vocab_request_removal`) that Toolio must also approve.
+- **Shared with Toolio** - full rules in [Shared vocab and presentation](#shared-vocab-and-presentation) and `docs/PROJECT_PARTNER_INTEGRATION.md` (match by name key, never set `public_key`, never `DELETE`, two-sided removal).
 
 ### H.5 Deliverable
 
@@ -99,7 +167,7 @@ Adding rows to the shared `public.tools` and `public.materials` catalogs is **no
 <!-- PLANNING_STANDARD:BEGIN -->
 ## Shared product planning standard (generated)
 
-**Version:** `1.6.0` - **Source of truth:** `src/utils/projectPlanningStandard.ts`
+**Version:** `1.7.0` - **Source of truth:** `src/utils/projectPlanningStandard.ts`
 
 Do not hand-edit this block. Change the TypeScript module, then run `npm run sync:planning-standard`. Authoring/SQL field catalogs remain in §A / §B below.
 
@@ -267,7 +335,7 @@ Phases & operations = project management. Steps = instructions. Actions = micro 
 | `error-correction` | **Error Correction** - Guidance for common errors and how to correct them (Error-Recovery instruction sections). | 2 |
 | `safety` | **Safety** - Safety guidance upfront and at relevant steps; reasons explained. | 2 |
 | `quality-goals` | **Quality goals** - Good / Great / Professional outcome and process content, plus min_quality_goal on steps that differ by level. | 11 |
-| `assumptions` | **Assumptions** - Every condition the plan depends on is listed as a project assumption: checked by a step output, branched to an operation that handles it, or accepted as outside the plan. | 12 |
+| `assumptions` | **Context** - Every condition the plan depends on is listed as a project assumption: checked by a step output, branched to an operation that handles it, or accepted as outside the plan. | 12 |
 | `rework-paths` | **Rework paths** - Every failure mode a user can cause has a pre-built rework operation (new steps plus loop-backs to existing steps) linked to it, with its own outputs, time, and PFMEA. | 13 |
 
 ### Cross-cutting product rules
@@ -277,6 +345,7 @@ Phases & operations = project management. Steps = instructions. Actions = micro 
 - **Risks vs PFMEA** (`risks-vs-pfmea`): Project risks (Step 4) cover safety, schedule, and budget. Quality failure modes belong in PFMEA (Step 9), not the risk register. Risk titles name a concrete cause or failure mode a user can mitigate (e.g. "Expired thinset or mortar past use-by date", "Shelf-expired adhesives or finishes"), not a vague category ("Low-quality materials") or an outcome of many risks ("Underestimating project time").
 - **Tools and materials alternates** (`alternates`): Where a step requires tools or materials, define primary items and alternate options when users may substitute brand, type, or pack size.
 - **No em-dashes in catalog prose** (`no-em-dashes`): Do not use em-dashes in authored catalog / user-facing prose (descriptions, challenges, step instructions, risk copy). Use standard dashes or hyphens.
+- **Shared DIY audience and presentation** (`shared-diy-audience`): Customer-facing presentation and shared catalog prose follow the Toolio brand guide (Modern, Calm, Professional, Empowering) and the master AI guide shared naming / presentation rules. Respect capable DIYers: never simply, easy, just, anyone can, or beginner-flattery. No rental-commerce framing on PP presentation fields. Do not soften brand bans on stock phrases, hype, em-dashes, exclamation marks, or emojis.
 - **Actions vs database tables** (`actions-vs-db`): Hierarchy is Phase → Operation → Step → Action. Actions are instructional micro-units inside step_instructions content; they are not a separate database table. DB tables stop at operation_steps + step_instructions.
 - **Step instruction sections** (`step-instruction-sections`): Background/Need-to-Know is valuable domain context (why it matters, timing, complexity, how the app helps) - not a restatement of what the step is. Instructions are numbered sequential actions only; do not number explanatory status or completion notes as their own steps - put that in Background or fold it into an adjacent action. Error-Recovery uses full-sentence context so the user can diagnose quickly (e.g. "If your list is missing something, finish your plan").
 - **Owned vs standard and adopted phases** (`owned-vs-adopted-phases`): A project only owns the phases authored on it. Standard foundation phases and phases linked or adopted from another template are read-only inside this project: their phases, operations, steps, instructions, and enrichments are edited in the source template instead. Project content work covers owned phases only; gaps found in a standard or adopted phase get reported to the owner of that template, not patched locally.
@@ -284,7 +353,7 @@ Phases & operations = project management. Steps = instructions. Actions = micro 
 - **Quality goals (Good / Great / Professional)** (`quality-goals`): Good, Great, and Professional are both outcome and process. Author three project_quality_levels rows per owning template, including kickoff_summary for the kickoff Goals one-liner. Gate extra process with operation_steps.min_quality_goal and phase_operations.min_quality_goal when a whole operation is quality-gated (null = all levels; great = Great+Professional; professional = Professional only). Do not overload if-necessary for quality gating. Adopted phases keep quality-impact content on the source project; runs snapshot contributing rows into project_run_quality_levels at create. Mid-run goal changes reshape incomplete forward steps and ops only; completed steps stay complete; Quality Control uses the current goal as the expected level.
 - **Content axes (instruction, quality, customization)** (`content-axes`): Axes are orthogonal. A beginner can run a Professional quality path (harder process with more scaffolding). Write all three instruction levels on quality-gated steps too.
 - **Professional naming (quality vs skill)** (`professional-naming`): Do not confuse quality goal Professional (finish / process ladder) with catalog or step skill_level Professional (who the work is sized for). Use clear labels: Quality goal vs Skill level.
-- **Assumptions (coverage boundary)** (`assumptions`): List every condition the plan depends on in project_assumptions. Cross-project conditions (structure sound, no natural disaster, utilities available) live once on the Standard Project Foundation; project conditions live on the owning template. Handle each one as checked (a step output verifies it and a branch operation handles a failure), branched (a branch operation already in the template handles it), or accepted (the plan has no response; violation ends success guarantee coverage). Accepted is the honest gap list: convert accepted assumptions into branched ones as the plan grows, rather than deleting them.
+- **Context (coverage boundary)** (`assumptions`): List every condition the plan depends on in project_assumptions. Cross-project conditions (structure sound, no natural disaster, utilities available) live once on the Standard Project Foundation; project conditions live on the owning template. Handle each one as checked (a step output verifies it and a branch operation handles a failure), branched (a branch operation already in the template handles it), or accepted (the plan has no response; violation ends success guarantee coverage). Accepted is the honest gap list: convert accepted assumptions into branched ones as the plan grows, rather than deleting them.
 - **Rework paths are planned operations** (`rework-paths`): Rework is never free text. Author it as a phase_operations row with flow_type rework in the phase where the failure is found, containing new steps (for example, remove failed tile) and loop-back steps that re-run existing steps by reference (operation_steps.repeats_operation_step_id) so their content, controls, and durations are reused. New rework steps meet the same step requirements as any step. Link each rework operation to the failure modes and outputs it recovers (rework_operation_triggers); failure modes on the rework steps link back to their own rework operation. A template is guarantee-ready only when every failure mode with a human-variable, non-mistake-proofed cause has a rework path.
 <!-- PLANNING_STANDARD:END -->
 
@@ -711,11 +780,11 @@ Related tables, all part of a complete PFMEA:
 
 ### Step 10 — `projects.description` + `projects.project_challenges` + `projects.project_challenge_items`
 
-Touches those `projects` columns (plus cache rebuild only if somehow structure changed; normally not). No em-dashes in any authored string (see Non-negotiables).
+Touches those `projects` columns (plus cache rebuild only if somehow structure changed; normally not). Follow [Shared vocab and presentation](#shared-vocab-and-presentation) and the Toolio brand guide for audience, bans, and punctuation. No em-dashes in any authored string (see Non-negotiables). Toolio mirrors `name` / `description` / cover from this presentation SoT.
 
 | Field | Authoring rule |
 | ----- | -------------- |
-| `description` | ≤200 chars. Structured product blurb: what the work is and what it achieves |
+| `description` | ≤200 chars. Structured product blurb: what the work is and what it achieves. Outcome-first; no rental-commerce framing |
 | `project_challenges` | ≤200 chars. Short summary of the hardest parts for accordion / admin. Neutral tone: do **not** sell or scare; focus on difficulty (physical demand, precision, prep, mess, hard-to-recover failure modes), not a full risk register (Step 4 / Risk Radar) |
 | `project_challenge_items` | jsonb array or null. **Match decision tool:** ordered bullets shown on Project Match. Each item: `id` (stable slug), `title` (short bullet), `detail` (learn-more body), `display_order` (number). Same neutral tone as `project_challenges`. Omit the array (null) when the template has no Match bullets yet - do not invent filler |
 
@@ -901,6 +970,7 @@ Living changelog for **guide and planning-standard rule changes only**. Append a
 
 | Date | Change | Why |
 | ---- | ------ | --- |
+| 2026-12-16 | Master role: shared naming, vocab/presentation, brand reference (Toolio Customer Comms Guide), where-learnings-go protocol; Toolio specialty guide defers here. §H.4 / Step 10 require master naming + brand. Planning standard `shared-diy-audience` | One SoT for tools/projects across PP and Toolio; brand stays on Toolio; specialty keeps rental-only rules |
 | 2026-11-11 | §H.4: tools, materials, project families, and categories are shared items with Toolio (match by `vocab_name_key`, never set `public_key`, never `DELETE`; removal is a two-sided request). Step 5/6 entries carry `library_id` | Project Partner and Toolio link: shared keys, delete guard, and the step entry shape from the phase 3 load |
 | 2026-09-24 | Revision history + `.cursor/rules/ai-project-dev-guide.mdc` continuous improvement: update the guide only when durable rules/fields change; do not append history for ordinary catalog content or project build-out migrations | Using the guide to create content was incorrectly treated as a guide update |
 | 2026-09-24 | Planning standard v1.5.0: quality-control-placement rule + Quality Control Methods catalog; Step 1/3 authoring: nest in-process QC in value-add ops; distinct QC ops/phases only for scheduled hold/soak/flood/pressure gates; `outputs.qualityChecks` must name the method on QC steps | Admin guidance: tile Prep/Install checks stay in-process; shower flood test is a rare distinct control |

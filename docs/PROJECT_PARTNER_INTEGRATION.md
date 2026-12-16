@@ -2,6 +2,8 @@
 
 This is the canonical contract. Toolio's `docs/PROJECT_PARTNER_INTEGRATION.md` covers only the Toolio side and points here.
 
+**AI authoring:** shared naming, presentation, and cross-app non-negotiables for tools/projects live in the master guide [`AI_PROJECT_DEVELOPMENT_REFERENCE.md`](../AI_PROJECT_DEVELOPMENT_REFERENCE.md). Toolio rental/catalog specialty rules live in sibling `tooliorentals/docs/AI_PROJECT_GUIDE.md`. Brand voice SoT is Toolio `tooliorentals/docs/CUSTOMER_COMMS_GUIDE.md`.
+
 ## Ownership
 
 - **Project Partner** owns the general vocabulary, the upper level for everything: project categories, projects (one entry per revision family), tools, and materials.
