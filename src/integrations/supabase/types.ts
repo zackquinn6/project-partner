@@ -4614,6 +4614,7 @@ export type Database = {
           current_phase_id: string | null
           current_step_id: string | null
           custom_project_name: string | null
+          custom_work_examples: Json | null
           customization_decisions: Json | null
           description: string | null
           effort_level: string | null
@@ -4651,7 +4652,6 @@ export type Database = {
           progress_reporting_style: string | null
           project_challenge_items: Json | null
           project_challenges: string | null
-          custom_work_examples: Json | null
           project_id: string | null
           project_leader: string | null
           project_photos: Json | null
@@ -4683,8 +4683,8 @@ export type Database = {
           current_phase_id?: string | null
           current_step_id?: string | null
           custom_project_name?: string | null
-          customization_decisions?: Json | null
           custom_work_examples?: Json | null
+          customization_decisions?: Json | null
           description?: string | null
           effort_level?: string | null
           end_date?: string | null
@@ -4751,8 +4751,8 @@ export type Database = {
           current_phase_id?: string | null
           current_step_id?: string | null
           custom_project_name?: string | null
-          customization_decisions?: Json | null
           custom_work_examples?: Json | null
+          customization_decisions?: Json | null
           description?: string | null
           effort_level?: string | null
           end_date?: string | null
@@ -4830,6 +4830,7 @@ export type Database = {
           category: string[] | null
           cover_image: string | null
           created_at: string
+          custom_work_examples: Json | null
           description: string | null
           effort_level: string | null
           estimated_cost: string | null
@@ -4850,7 +4851,6 @@ export type Database = {
           phases: Json | null
           project_challenge_items: Json | null
           project_challenges: string | null
-          custom_work_examples: Json | null
           project_type: string | null
           public_key: string | null
           publish_status: string | null
@@ -6772,10 +6772,6 @@ export type Database = {
         Args: { p_run_id: string }
         Returns: number
       }
-      register_project_run_assumption_decisions: {
-        Args: { p_decisions: Json; p_run_id: string }
-        Returns: number
-      }
       apply_decision_details_to_phases_json: {
         Args: { p_decision_tree_config: Json; p_phases: Json }
         Returns: Json
@@ -7185,6 +7181,10 @@ export type Database = {
       redeem_coupon_increment: {
         Args: { p_coupon_id: string }
         Returns: boolean
+      }
+      register_project_run_assumption_decisions: {
+        Args: { p_decisions: Json; p_run_id: string }
+        Returns: number
       }
       remap_id_array_via_map: {
         Args: { p_arr: Json; p_id_map: Json }
