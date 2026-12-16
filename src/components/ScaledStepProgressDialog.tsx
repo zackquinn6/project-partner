@@ -6,7 +6,6 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { CheckCircle2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
-const db: any = supabase;
 import { toast } from 'sonner';
 
 interface ProjectRunSpace {
@@ -16,11 +15,6 @@ interface ProjectRunSpace {
   scale_value: number | null;
   scale_unit: string | null;
   is_from_home: boolean;
-}
-
-interface StepProgress {
-  space_id: string;
-  progress_percentage: number;
 }
 
 interface ScaledStepProgressDialogProps {
@@ -44,55 +38,59 @@ export const ScaledStepProgressDialog: React.FC<ScaledStepProgressDialogProps> =
 }) => {
   const [spaces, setSpaces] = useState<ProjectRunSpace[]>([]);
   const [progressData, setProgressData] = useState<Map<string, number>>(new Map());
-  const [completedAmounts, setCompletedAmounts] = useState<Map<string, number>>(new Map()); // Track completed amounts per space
+  const [completedAmounts, setCompletedAmounts] = useState<Map<string, number>>(new Map());
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open && projectRunId) {
-      loadSpacesAndProgress();
+      void loadSpacesAndProgress();
     }
   }, [open, projectRunId, stepId]);
 
   const loadSpacesAndProgress = async () => {
     setLoading(true);
     try {
-      // Load project spaces
-      const { data: spacesData, error: spacesError } = await db
+      const { data: spacesData, error: spacesError } = await supabase
         .from('project_run_spaces')
-        .select('*')
+        .select('id, space_name, space_type, scale_value, scale_unit, is_from_home')
         .eq('project_run_id', projectRunId)
+        .order('priority', { ascending: true, nullsLast: true })
         .order('space_name');
 
       if (spacesError) throw spacesError;
 
-      // Load existing progress for this step
-      const { data: progressData, error: progressError } = await db
+      const { data: existingProgress, error: progressError } = await supabase
         .from('scaled_step_progress')
-        .select('*')
+        .select('space_id, progress_percentage')
         .eq('project_run_id', projectRunId)
         .eq('step_id', stepId);
 
       if (progressError) throw progressError;
 
-      setSpaces(spacesData || []);
+      const loadedSpaces: ProjectRunSpace[] = (spacesData ?? []).map((space) => ({
+        id: space.id,
+        space_name: space.space_name,
+        space_type: space.space_type ?? 'custom',
+        scale_value: space.scale_value,
+        scale_unit: space.scale_unit,
+        is_from_home: space.is_from_home ?? false,
+      }));
+      setSpaces(loadedSpaces);
 
-      // Initialize progress map and completed amounts
       const progressMap = new Map<string, number>();
       const amountsMap = new Map<string, number>();
-      (spacesData || []).forEach(space => {
-        const existingProgress = progressData?.find(p => p.space_id === space.id);
-        const percentage = existingProgress?.progress_percentage || 0;
+      for (const space of loadedSpaces) {
+        const existing = existingProgress?.find((p) => p.space_id === space.id);
+        const percentage = existing?.progress_percentage ?? 0;
         progressMap.set(space.id, percentage);
-        
-        // Calculate completed amount from percentage and space scale_value
-        if (space.scale_value && percentage > 0) {
-          const completedAmount = (space.scale_value * percentage) / 100;
-          amountsMap.set(space.id, completedAmount);
+
+        if (space.scale_value != null && percentage > 0) {
+          amountsMap.set(space.id, (space.scale_value * percentage) / 100);
         } else {
           amountsMap.set(space.id, 0);
         }
-      });
+      }
       setProgressData(progressMap);
       setCompletedAmounts(amountsMap);
     } catch (error) {
@@ -119,13 +117,12 @@ export const ScaledStepProgressDialog: React.FC<ScaledStepProgressDialogProps> =
 
   const handleAmountChange = (spaceId: string, amount: number) => {
     const space = spaces.find(s => s.id === spaceId);
-    if (!space || !space.scale_value) {
+    if (!space || space.scale_value == null) {
       return;
     }
-    
-    // Calculate percentage based on completed amount vs total scale_value
+
     const percentage = Math.min(100, Math.max(0, (amount / space.scale_value) * 100));
-    
+
     setCompletedAmounts(prev => new Map(prev).set(spaceId, amount));
     setProgressData(prev => new Map(prev).set(spaceId, percentage));
   };
@@ -133,15 +130,15 @@ export const ScaledStepProgressDialog: React.FC<ScaledStepProgressDialogProps> =
   const handleReportProgress = async () => {
     setSaving(true);
     try {
-      // Upsert progress for each space
       const progressRecords = Array.from(progressData.entries()).map(([spaceId, percentage]) => ({
         project_run_id: projectRunId,
         step_id: stepId,
         space_id: spaceId,
-        progress_percentage: percentage
+        progress_percentage: Math.round(percentage),
+        updated_at: new Date().toISOString(),
       }));
 
-      const { error } = await db
+      const { error } = await supabase
         .from('scaled_step_progress')
         .upsert(progressRecords, {
           onConflict: 'project_run_id,step_id,space_id'
@@ -149,11 +146,9 @@ export const ScaledStepProgressDialog: React.FC<ScaledStepProgressDialogProps> =
 
       if (error) throw error;
 
-      // Check if all spaces are 100% complete
       const allComplete = Array.from(progressData.values()).every(p => p === 100);
 
-            if (allComplete) {
-        // Mark step as complete
+      if (allComplete) {
         onProgressComplete();
         onOpenChange(false);
       } else {
@@ -167,7 +162,7 @@ export const ScaledStepProgressDialog: React.FC<ScaledStepProgressDialogProps> =
     }
   };
 
-  const allSpacesComplete = spaces.length > 0 && 
+  const allSpacesComplete = spaces.length > 0 &&
     spaces.every(space => progressData.get(space.id) === 100);
 
   if (loading) {
@@ -245,7 +240,7 @@ export const ScaledStepProgressDialog: React.FC<ScaledStepProgressDialogProps> =
                   const currentProgress = progressData.get(space.id) || 0;
                   const completedAmount = completedAmounts.get(space.id) || 0;
                   const totalAmount = space.scale_value || 0;
-                  
+
                   return (
                     <TableRow key={space.id}>
                       <TableCell className="font-medium">
