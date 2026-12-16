@@ -81,7 +81,7 @@ export function AssumptionsWindow({
   const [drafts, setDrafts] = useState<Record<string, DraftRow>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [confirmAllNoticeOpen, setConfirmAllNoticeOpen] = useState(false);
+  const [confirmAllWarningOpen, setConfirmAllWarningOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!currentProjectRun?.id) return;
@@ -132,6 +132,10 @@ export function AssumptionsWindow({
 
   const handleConfirmAll = () => {
     if (saving || reviewableAssumptions.length === 0) return;
+    setConfirmAllWarningOpen(true);
+  };
+
+  const applyConfirmAll = () => {
     setDrafts((prev) => {
       const next = { ...prev };
       for (const assumption of reviewableAssumptions) {
@@ -141,7 +145,7 @@ export function AssumptionsWindow({
       }
       return next;
     });
-    setConfirmAllNoticeOpen(true);
+    setConfirmAllWarningOpen(false);
   };
 
   const handleSaveAndClose = async () => {
@@ -383,21 +387,28 @@ export function AssumptionsWindow({
       </DialogPortal>
     </Dialog>
 
-    <Dialog open={confirmAllNoticeOpen} onOpenChange={setConfirmAllNoticeOpen}>
+    <Dialog open={confirmAllWarningOpen} onOpenChange={setConfirmAllWarningOpen}>
       <DialogContent
         className="z-[100] max-w-md"
         overlayClassName="z-[100]"
       >
         <DialogHeader>
-          <DialogTitle className="sr-only">Confirm All</DialogTitle>
-          <DialogDescription className="text-sm text-foreground">
+          <DialogTitle>Confirm all?</DialogTitle>
+          <DialogDescription>
             Confirm All marks every condition as agreed. Review each line individually when you
             can.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button type="button" onClick={() => setConfirmAllNoticeOpen(false)}>
-            Got it
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setConfirmAllWarningOpen(false)}
+          >
+            Cancel
+          </Button>
+          <Button type="button" onClick={applyConfirmAll}>
+            Continue anyways
           </Button>
         </DialogFooter>
       </DialogContent>
