@@ -200,7 +200,7 @@ export function AssumptionsWindow({
                 </DialogTitle>
               </div>
               <DialogDescription className={PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME}>
-                Does not apply removes that condition from the success guarantee for this run.
+                Match the plan to your environment
               </DialogDescription>
             </div>
             <PlanningToolWindowHeaderActions
