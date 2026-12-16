@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Dialog, DialogPortal, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogPortal,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import {
@@ -73,6 +81,7 @@ export function AssumptionsWindow({
   const [drafts, setDrafts] = useState<Record<string, DraftRow>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmAllNoticeOpen, setConfirmAllNoticeOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!currentProjectRun?.id) return;
@@ -123,7 +132,6 @@ export function AssumptionsWindow({
 
   const handleConfirmAll = () => {
     if (saving || reviewableAssumptions.length === 0) return;
-    toast.warning('Confirm All marks every condition as agreed. Review each line individually when you can.');
     setDrafts((prev) => {
       const next = { ...prev };
       for (const assumption of reviewableAssumptions) {
@@ -133,6 +141,7 @@ export function AssumptionsWindow({
       }
       return next;
     });
+    setConfirmAllNoticeOpen(true);
   };
 
   const handleSaveAndClose = async () => {
@@ -192,6 +201,7 @@ export function AssumptionsWindow({
   if (!currentProjectRun) return null;
 
   return (
+    <>
     <Dialog
       open={open}
       onOpenChange={(next) => {
@@ -372,5 +382,26 @@ export function AssumptionsWindow({
         </div>
       </DialogPortal>
     </Dialog>
+
+    <Dialog open={confirmAllNoticeOpen} onOpenChange={setConfirmAllNoticeOpen}>
+      <DialogContent
+        className="z-[100] max-w-md"
+        overlayClassName="z-[100]"
+      >
+        <DialogHeader>
+          <DialogTitle className="sr-only">Confirm All</DialogTitle>
+          <DialogDescription className="text-sm text-foreground">
+            Confirm All marks every condition as agreed. Review each line individually when you
+            can.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" onClick={() => setConfirmAllNoticeOpen(false)}>
+            Got it
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
