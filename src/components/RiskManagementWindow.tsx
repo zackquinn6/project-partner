@@ -121,6 +121,7 @@ import {
 } from '@/utils/registerRiskScoring';
 import {
   currentRiskLevelBadgeClass,
+  registerRiskLevelOrHigh,
   riskFocusSeveritySelectItemClass,
   riskFocusSeveritySelectTriggerClass,
 } from '@/utils/riskSeverityStyles';
@@ -394,14 +395,7 @@ function riskFocusSeverityCounts(risks: Risk[]) {
 }
 
 function riskFocusLevelValue(risk: Risk): 'low' | 'medium' | 'high' {
-  return registerRiskLevelOrMedium(risk.severity);
-}
-
-/** Assessed register level: invalid or missing values become medium. */
-function registerRiskLevelOrMedium(value: unknown): 'low' | 'medium' | 'high' {
-  const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  if (raw === 'low' || raw === 'medium' || raw === 'high') return raw;
-  return 'medium';
+  return registerRiskLevelOrHigh(risk.severity);
 }
 
 /** Inherent starting level before mitigation (uses likelihood when available). */
@@ -543,8 +537,8 @@ interface RiskFormData {
 
 const EMPTY_RISK_FORM: RiskFormData = {
   risk: '',
-  likelihood: 'medium',
-  severity: 'medium',
+  likelihood: 'high',
+  severity: 'high',
   schedule_impact_days: 0,
   budget_impact_dollars: 0,
   mitigation: '',
@@ -2226,8 +2220,8 @@ export function RiskManagementWindow({
           risk: risk.risk_title || '',
           risk_title: risk.risk_title,
           risk_description: risk.risk_description,
-          likelihood: registerRiskLevelOrMedium(risk.likelihood),
-          severity: registerRiskLevelOrMedium(risk.severity),
+          likelihood: registerRiskLevelOrHigh(risk.likelihood),
+          severity: registerRiskLevelOrHigh(risk.severity),
           schedule_impact_days: risk.schedule_impact_high_days || risk.schedule_impact_low_days || null,
           schedule_impact_low_days: risk.schedule_impact_low_days,
           schedule_impact_high_days: risk.schedule_impact_high_days,
@@ -2273,8 +2267,8 @@ export function RiskManagementWindow({
           risk: risk.risk_title || '',
           risk_title: risk.risk_title,
           risk_description: risk.risk_description,
-          likelihood: registerRiskLevelOrMedium(risk.likelihood),
-          severity: registerRiskLevelOrMedium(risk.severity),
+          likelihood: registerRiskLevelOrHigh(risk.likelihood),
+          severity: registerRiskLevelOrHigh(risk.severity),
           schedule_impact_days: risk.schedule_impact_high_days || risk.schedule_impact_low_days || null,
           schedule_impact_low_days: risk.schedule_impact_low_days,
           schedule_impact_high_days: risk.schedule_impact_high_days,
@@ -2334,8 +2328,8 @@ export function RiskManagementWindow({
       return;
     }
 
-    const likelihood = registerRiskLevelOrMedium(formData.likelihood);
-    const severity = registerRiskLevelOrMedium(formData.severity);
+    const likelihood = registerRiskLevelOrHigh(formData.likelihood);
+    const severity = registerRiskLevelOrHigh(formData.severity);
 
     try {
       if (mode === 'template' && projectId) {
@@ -2369,6 +2363,7 @@ export function RiskManagementWindow({
               benefit: formData.notes.trim() || null,
               likelihood,
               severity,
+              impact: severity,
               schedule_impact_low_days: formData.schedule_impact_days || null,
               schedule_impact_high_days: formData.schedule_impact_days || null,
               budget_impact_low: formData.budget_impact_dollars ? Math.round(formData.budget_impact_dollars) : null,
@@ -2409,6 +2404,7 @@ export function RiskManagementWindow({
               benefit: formData.notes.trim() || null,
               likelihood,
               severity,
+              impact: severity,
               schedule_impact_low_days: formData.schedule_impact_days || null,
               schedule_impact_high_days: formData.schedule_impact_days || null,
               budget_impact_low: formData.budget_impact_dollars ? Math.round(formData.budget_impact_dollars) : null,
@@ -2437,6 +2433,7 @@ export function RiskManagementWindow({
               benefit: formData.notes.trim() || null,
               likelihood,
               severity,
+              impact: severity,
               schedule_impact_low_days: formData.schedule_impact_days || null,
               schedule_impact_high_days: formData.schedule_impact_days || null,
               budget_impact_low: formData.budget_impact_dollars ? Math.round(formData.budget_impact_dollars) : null,
@@ -2477,6 +2474,7 @@ export function RiskManagementWindow({
               benefit: formData.notes.trim() || null,
               likelihood,
               severity,
+              impact: severity,
               schedule_impact_low_days: formData.schedule_impact_days || null,
               schedule_impact_high_days: formData.schedule_impact_days || null,
               budget_impact_low: formData.budget_impact_dollars ? Math.round(formData.budget_impact_dollars) : null,
@@ -2523,8 +2521,8 @@ export function RiskManagementWindow({
       '';
     setFormData({
       risk: risk.risk || risk.risk_title || '',
-      likelihood: registerRiskLevelOrMedium(risk.likelihood),
-      severity: registerRiskLevelOrMedium(risk.severity),
+      likelihood: registerRiskLevelOrHigh(risk.likelihood),
+      severity: registerRiskLevelOrHigh(risk.severity),
       schedule_impact_days: risk.schedule_impact_days || risk.schedule_impact_high_days || risk.schedule_impact_low_days || 0,
       budget_impact_dollars: risk.budget_impact_dollars || risk.budget_impact_high || risk.budget_impact_low || 0,
       mitigation: risk.mitigation || risk.mitigation_strategy || '',

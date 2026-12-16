@@ -66,30 +66,37 @@ function optionalDbTextForRiskCopy(value: unknown): string | null {
   throw new Error('Risk row text field has unsupported type for copy');
 }
 
-/** Every run risk must carry a register level; missing/invalid values become medium. */
-function riskLevelTextOrMedium(value: unknown): 'low' | 'medium' | 'high' {
+/** Every run risk must carry a register level; missing/invalid values become high. */
+function riskLevelTextOrHigh(value: unknown): 'low' | 'medium' | 'high' {
   const raw = optionalDbTextForRiskCopy(value);
-  if (raw == null) return 'medium';
+  if (raw == null) return 'high';
   const s = raw.toLowerCase();
   if (s === 'low' || s === 'medium' || s === 'high') return s;
-  return 'medium';
+  return 'high';
 }
 
-/** Repair rows that still lack likelihood/severity after sync or scoring. */
+/** Repair rows that still lack likelihood/severity/impact after sync or scoring. */
 async function fillMissingRunRiskLevels(projectRunId: string): Promise<void> {
   const { error: severityError } = await supabase
     .from('project_run_risks')
-    .update({ severity: 'medium' })
+    .update({ severity: 'high' })
     .eq('project_run_id', projectRunId)
     .is('severity', null);
   if (severityError) throw severityError;
 
   const { error: likelihoodError } = await supabase
     .from('project_run_risks')
-    .update({ likelihood: 'medium' })
+    .update({ likelihood: 'high' })
     .eq('project_run_id', projectRunId)
     .is('likelihood', null);
   if (likelihoodError) throw likelihoodError;
+
+  const { error: impactError } = await supabase
+    .from('project_run_risks')
+    .update({ impact: 'high' })
+    .eq('project_run_id', projectRunId)
+    .is('impact', null);
+  if (impactError) throw impactError;
 }
 
 function numberOrNullForRunRisk(value: unknown, field: string): number | null {
@@ -361,8 +368,8 @@ async function syncFoundationAndTemplateRisksToProjectRun(
       from_standard_foundation: fromStandardFoundation,
       risk_title: risk.risk_title.trim(),
       risk_description: optionalDbTextForRiskCopy(risk.risk_description),
-      likelihood: riskLevelTextOrMedium(risk.likelihood),
-      severity: riskLevelTextOrMedium(risk.severity),
+      likelihood: riskLevelTextOrHigh(risk.likelihood),
+      severity: riskLevelTextOrHigh(risk.severity),
       schedule_impact_low_days: numberOrNullForRunRisk(risk.schedule_impact_low_days, 'schedule_impact_low_days'),
       schedule_impact_high_days: numberOrNullForRunRisk(
         risk.schedule_impact_high_days,
@@ -375,7 +382,7 @@ async function syncFoundationAndTemplateRisksToProjectRun(
       mitigation_effort_level: optionalDbTextForRiskCopy(risk.mitigation_effort_level),
       mitigation_cost: numberOrNullForRunRisk(risk.mitigation_cost, 'mitigation_cost'),
       recommendation: optionalDbTextForRiskCopy(risk.recommendation),
-      impact: optionalDbTextForRiskCopy(risk.impact),
+      impact: riskLevelTextOrHigh(risk.impact ?? risk.severity),
       benefit: optionalDbTextForRiskCopy(risk.benefit),
       display_order: idx,
     };

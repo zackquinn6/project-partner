@@ -1361,11 +1361,11 @@ export async function importGeneratedProject(
           const likelihood: 'low' | 'medium' | 'high' =
             likelihoodRaw === 'low' || likelihoodRaw === 'medium' || likelihoodRaw === 'high'
               ? likelihoodRaw
-              : 'medium';
+              : 'high';
           const severity: 'low' | 'medium' | 'high' =
             severityRaw === 'low' || severityRaw === 'medium' || severityRaw === 'high'
               ? severityRaw
-              : 'medium';
+              : 'high';
           return {
             project_id: projectId,
             risk_title: risk.risk,

@@ -48,6 +48,7 @@ import { ProjectContractors } from '@/components/ProjectContractors';
 import { useAuth } from '@/contexts/AuthContext';
 import { reportUserFacingError } from '@/utils/errorReporting';
 import { useAiFeatureSettings } from '@/hooks/useAiFeatureSettings';
+import { registerRiskLevelOrHigh } from '@/utils/riskSeverityStyles';
 import { ScheduleCalendarView } from '@/components/ScheduleCalendarView';
 import { RiskManagementWindow } from '@/components/RiskManagementWindow';
 import { ScheduleSensitivity } from './Scheduler/ScheduleSensitivity';
@@ -1048,7 +1049,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     const includedRisks: any[] = [];
     
     projectRisks.forEach(risk => {
-      const likelihood = risk.likelihood as 'low' | 'medium' | 'high';
+      const likelihood = registerRiskLevelOrHigh(risk.likelihood);
       const scheduleImpact = risk.schedule_impact_days || 0;
       
       // Skip risks with no schedule impact

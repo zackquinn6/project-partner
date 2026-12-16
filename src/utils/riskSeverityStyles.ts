@@ -8,6 +8,16 @@
 
 export type RiskSeverityLevel = 'low' | 'medium' | 'high';
 
+/**
+ * Missing or invalid register impact (severity) / likelihood defaults to high.
+ * Matches the shared scoring posture: unset levels read as worst case until authored.
+ */
+export function registerRiskLevelOrHigh(value: unknown): RiskSeverityLevel {
+  const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (raw === 'low' || raw === 'medium' || raw === 'high') return raw;
+  return 'high';
+}
+
 export function currentRiskLevelBadgeClass(level: RiskSeverityLevel): string {
   switch (level) {
     case 'high':

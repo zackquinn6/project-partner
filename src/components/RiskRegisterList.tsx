@@ -17,6 +17,7 @@ import { Edit, Trash2, Plus, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   currentRiskLevelBadgeClass,
+  registerRiskLevelOrHigh,
   riskFocusSeveritySelectItemClass,
   riskFocusSeveritySelectTriggerClass,
   type RiskSeverityLevel,
@@ -175,16 +176,14 @@ function ImpactIfItDoesContent({ risk }: { risk: RiskRegisterListRisk }) {
 }
 
 function riskFocusLevelValue(risk: RiskRegisterListRisk): 'low' | 'medium' | 'high' {
-  const s = risk.severity?.toLowerCase();
-  if (s === 'high' || s === 'low' || s === 'medium') return s;
-  return 'medium';
+  return registerRiskLevelOrHigh(risk.severity);
 }
 
 /** Current severity for display: stored severity, else inherent likelihood. */
 function currentSeverityLevel(risk: RiskRegisterListRisk): 'low' | 'medium' | 'high' {
   const s = risk.severity?.toLowerCase();
   if (s === 'high' || s === 'medium' || s === 'low') return s;
-  return risk.likelihood;
+  return registerRiskLevelOrHigh(risk.likelihood);
 }
 
 function EasyModeLikelihoodSeverity({
