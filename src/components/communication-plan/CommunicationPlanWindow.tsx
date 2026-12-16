@@ -102,6 +102,8 @@ import {
 } from './communicationPlanTypes';
 import { PlanningToolWindowHeaderActions } from '@/components/PlanningWizardSteps/PlanningToolWindowHeaderActions';
 import { PlanningToolContextBanner } from '@/components/PlanningWizardSteps/PlanningToolContextBanner';
+import { PlanningToolKeyTakeawayBanner } from '@/components/PlanningWizardSteps/PlanningToolKeyTakeawayBanner';
+import { getPlanningToolById } from '@/components/KickoffSteps/ProjectToolsStep';
 import {
   PLANNING_TOOL_PRIMARY_CTA_CLASSNAME,
   PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME,
@@ -1677,7 +1679,7 @@ export function CommunicationPlanWindow({
                 Communication Plan
               </DialogTitle>
               <p className={PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME}>
-                Keep the right people in the loop.
+                {getPlanningToolById('communication_plan').purpose}
               </p>
             </div>
             <PlanningToolWindowHeaderActions
@@ -1685,6 +1687,12 @@ export function CommunicationPlanWindow({
               onSaveAndClose={() => onOpenChange(false)}
             />
           </DialogHeader>
+
+          <div className="px-4 pt-3 md:px-6">
+            <PlanningToolKeyTakeawayBanner
+              takeaway={getPlanningToolById('communication_plan').keyTakeaway}
+            />
+          </div>
 
           <PlanningToolContextBanner projectRun={currentProjectRun} />
 

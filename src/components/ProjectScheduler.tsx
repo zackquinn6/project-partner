@@ -60,6 +60,8 @@ import { collectMemberBlackoutDates, toEngineWorker } from '@/utils/buildWorkerA
 import { usHolidaysInRange } from '@/utils/usHolidays';
 import { PlanningToolWindowHeaderActions } from '@/components/PlanningWizardSteps/PlanningToolWindowHeaderActions';
 import { PlanningToolContextBanner } from '@/components/PlanningWizardSteps/PlanningToolContextBanner';
+import { PlanningToolKeyTakeawayBanner } from '@/components/PlanningWizardSteps/PlanningToolKeyTakeawayBanner';
+import { getPlanningToolById } from '@/components/KickoffSteps/ProjectToolsStep';
 import { isExecutionLearningEnabled } from '@/utils/executionLearningScope';
 import {
   blendStepDuration,
@@ -1965,7 +1967,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
                 Schedule
               </DialogTitle>
               <p className={PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME}>
-                Schedules give the best opportunity to execute the project as intended
+                {getPlanningToolById('schedule').purpose}
               </p>
             </div>
           </div>
@@ -2013,10 +2015,17 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
             />
           </div>
         </DialogHeader>
+
+        <div className="px-4 pt-3 md:px-6">
+          <PlanningToolKeyTakeawayBanner
+            takeaway={getPlanningToolById('schedule').keyTakeaway}
+            className="mb-2"
+          />
+        </div>
         
-        {/* Last scheduled — only when a schedule exists (avoid negative "Unscheduled" on first open) */}
+        {/* Last scheduled - only when a schedule exists (avoid negative "Unscheduled" on first open) */}
         {lastScheduledDate ? (
-          <div className="px-4 pb-1 pt-3 md:px-6">
+          <div className="px-4 pb-1 pt-1 md:px-6">
             <div className="flex items-center gap-2">
               <Badge variant="default" className="text-xs">
                 {`Last scheduled: ${format(new Date(lastScheduledDate), 'MMM dd, yyyy')}`}

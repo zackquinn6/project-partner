@@ -24,6 +24,8 @@ import { format } from "date-fns";
 import { reportUserFacingError } from "@/utils/errorReporting";
 import { PLANNING_TOOL_PRIMARY_CTA_CLASSNAME } from "@/components/PlanningWizardSteps/planningToolWindowChrome";
 import { PlanningToolContextBanner } from "@/components/PlanningWizardSteps/PlanningToolContextBanner";
+import { PlanningToolKeyTakeawayBanner } from "@/components/PlanningWizardSteps/PlanningToolKeyTakeawayBanner";
+import { getPlanningToolById } from "@/components/KickoffSteps/ProjectToolsStep";
 import {
   isToolRequirementOwned,
   loadUserOwnedTools,
@@ -626,10 +628,26 @@ export function OrderingWindow({
       open={open}
       onOpenChange={onOpenChange}
       title={shoppingTitle}
+      description={getPlanningToolById('shopping_list').purpose}
+      titleIcon={<ShoppingCart className="h-5 w-5" aria-hidden />}
       size={isMobile ? "content-full" : "large"}
       planningToolHeader
+      planningToolOnSave={
+        onOrderingComplete
+          ? () => {
+              onOrderingComplete();
+            }
+          : undefined
+      }
+      planningToolSaveDisabled={
+        onOrderingComplete
+          ? shoppedTools.size + shoppedMaterials.size < uniqueTools.length + uniqueMaterials.length
+          : undefined
+      }
+      planningToolSaveLabel={onOrderingComplete ? 'Complete Shopping' : undefined}
     >
-      <div className="flex flex-col h-full space-y-2">
+      <div className="flex h-full flex-col space-y-3">
+        <PlanningToolKeyTakeawayBanner takeaway={getPlanningToolById('shopping_list').keyTakeaway} />
         <PlanningToolContextBanner projectRun={currentProjectRun} flush className="mb-1" />
         <Accordion
           type="multiple"

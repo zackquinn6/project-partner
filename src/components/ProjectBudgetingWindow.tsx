@@ -31,9 +31,12 @@ import {
   Upload,
   Edit,
   Save,
+  DollarSign,
 } from 'lucide-react';
 import { PlanningToolWindowHeaderActions } from '@/components/PlanningWizardSteps/PlanningToolWindowHeaderActions';
 import { PlanningToolContextBanner } from '@/components/PlanningWizardSteps/PlanningToolContextBanner';
+import { PlanningToolKeyTakeawayBanner } from '@/components/PlanningWizardSteps/PlanningToolKeyTakeawayBanner';
+import { getPlanningToolById } from '@/components/KickoffSteps/ProjectToolsStep';
 import {
   PLANNING_TOOL_PRIMARY_CTA_CLASSNAME,
   PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME,
@@ -738,9 +741,17 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
           <DialogHeader
             className={cn(PLANNING_TOOL_WINDOW_HEADER_CLASSNAME, 'flex-shrink-0')}
           >
-            <DialogTitle className={PLANNING_TOOL_WINDOW_TITLE_CLASSNAME}>
-              Budget
-            </DialogTitle>
+            <div className="min-w-0 flex-1 space-y-1">
+              <DialogTitle
+                className={cn(PLANNING_TOOL_WINDOW_TITLE_CLASSNAME, 'flex items-center gap-2')}
+              >
+                <DollarSign className="h-5 w-5 shrink-0 text-primary" aria-hidden />
+                Budget
+              </DialogTitle>
+              <p className="mt-1 text-sm font-normal leading-snug text-muted-foreground">
+                {getPlanningToolById('budget').purpose}
+              </p>
+            </div>
             <PlanningToolWindowHeaderActions
               onCancel={() => onOpenChange(false)}
               onSaveAndClose={() => onOpenChange(false)}
@@ -753,6 +764,10 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
               PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME
             )}
           >
+            <PlanningToolKeyTakeawayBanner
+              takeaway={getPlanningToolById('budget').keyTakeaway}
+              className="mb-3"
+            />
             <PlanningToolContextBanner
               projectRun={currentProjectRun}
               label="Plan target"

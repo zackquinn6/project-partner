@@ -20,6 +20,7 @@ interface ScrollableDialogProps {
   onOpenChange: (open: boolean) => void;
   title?: string;
   description?: string;
+  titleIcon?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
   /** Replace default Close with Cancel + Save and Close (planning tool windows). */
@@ -34,7 +35,8 @@ export function ScrollableDialog({
   open, 
   onOpenChange, 
   title, 
-  description, 
+  description,
+  titleIcon,
   children, 
   className,
   planningToolHeader = false,
@@ -124,7 +126,14 @@ export function ScrollableDialog({
                     planningToolHeader ? PLANNING_TOOL_WINDOW_TITLE_CLASSNAME : "truncate text-lg font-bold md:text-xl"
                   )}
                 >
-                  {title}
+                  {titleIcon && planningToolHeader ? (
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="shrink-0 text-primary">{titleIcon}</span>
+                      <span className="truncate">{title}</span>
+                    </span>
+                  ) : (
+                    title
+                  )}
                 </DialogTitle>
               ) : (
                 <VisuallyHidden.Root>

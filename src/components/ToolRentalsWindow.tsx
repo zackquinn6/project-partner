@@ -6,9 +6,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ExternalLink, MapPin, Calendar, Wrench, Loader2 } from 'lucide-react';
 import { ToolRentalFinder } from './ToolRentalFinder';
 import { PlanningToolContextBanner } from '@/components/PlanningWizardSteps/PlanningToolContextBanner';
+import { PlanningToolKeyTakeawayBanner } from '@/components/PlanningWizardSteps/PlanningToolKeyTakeawayBanner';
+import { getPlanningToolById } from '@/components/KickoffSteps/ProjectToolsStep';
+import { PLANNING_TOOL_PRIMARY_CTA_CLASSNAME } from '@/components/PlanningWizardSteps/planningToolWindowChrome';
 import { useProject } from '@/contexts/ProjectContext';
 import { openToolioForProjectRun } from '@/utils/toolioHandoff';
 import { toast } from 'sonner';
+import { cn } from '@/lib/utils';
 
 interface ToolRentalsWindowProps {
   isOpen: boolean;
@@ -39,9 +43,14 @@ export const ToolRentalsWindow = ({ isOpen, onClose }: ToolRentalsWindowProps) =
       open={isOpen}
       onOpenChange={onClose}
       title="Tool Rental"
-      description="Find rentals and open Toolio so this run can link to a Boston kit order"
+      description={getPlanningToolById('tool_rentals').purpose}
+      titleIcon={<Wrench className="h-5 w-5" aria-hidden />}
       planningToolHeader
     >
+      <PlanningToolKeyTakeawayBanner
+        takeaway={getPlanningToolById('tool_rentals').keyTakeaway}
+        className="mb-3"
+      />
       <PlanningToolContextBanner projectRun={currentProjectRun} flush className="mb-4" />
       <div className="flex items-center justify-between mb-6">
         <Button
@@ -170,7 +179,7 @@ export const ToolRentalsWindow = ({ isOpen, onClose }: ToolRentalsWindowProps) =
               <div className="text-center space-y-3">
                 <Button
                   onClick={() => void handleVisitToolio()}
-                  className="w-full bg-warning-soft hover:bg-warning-soft text-warning-soft-foreground"
+                  className={cn('w-full', PLANNING_TOOL_PRIMARY_CTA_CLASSNAME)}
                   size="lg"
                   disabled={openingToolio}
                 >

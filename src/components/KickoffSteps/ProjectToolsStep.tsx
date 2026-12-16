@@ -6,10 +6,10 @@ import { cn } from '@/lib/utils';
 import {
   isExpertSupportVisible,
   isToolRentalsVisible,
-  isWasteRemovalVisible,
   usePartnerAppSettings,
 } from '@/hooks/usePartnerAppSettings';
 import { useAuth } from '@/contexts/AuthContext';
+import { useUserRole } from '@/hooks/useUserRole';
 import { supabase } from '@/integrations/supabase/client';
 
 export const PLANNING_TOOL_IDS = [
@@ -30,6 +30,10 @@ export const PLANNING_TOOLS: {
   id: (typeof PLANNING_TOOL_IDS)[number];
   label: string;
   benefit: string;
+  /** Short purpose line under the tool window title. */
+  purpose: string;
+  /** Memorable key takeaway for the planning-tool header banner. */
+  keyTakeaway: string;
   /** One-line Definition of Done for the Planning Studio step. */
   doneWhen: string;
   /** Short label for the Planning Studio step strip (icons); defaults to `label`. */
@@ -39,61 +43,81 @@ export const PLANNING_TOOLS: {
     id: 'scope',
     label: 'Scope',
     benefit: 'Decide home, spaces, and what work is in this run',
+    purpose: 'Decide home, spaces, and what work is in this run',
+    keyTakeaway: 'Lock the job before you buy or build',
     doneWhen: 'Home, spaces, and required decisions are complete',
   },
   {
     id: 'assumptions',
     label: 'Context',
-    benefit: 'Decide which plan conditions still apply to this run',
+    benefit: 'Align on what success needs for this run',
+    purpose: 'Align on what success needs for this run',
+    keyTakeaway: 'Set expectations up front',
     doneWhen: 'Every condition is agreed or marked does not apply',
   },
   {
     id: 'schedule',
     label: 'Schedule',
     benefit: 'Turn availability and target dates into a work timeline',
+    purpose: 'Turn availability and target dates into a work timeline',
+    keyTakeaway: 'A real calendar beats a hopeful end date',
     doneWhen: 'A schedule is generated and saved',
   },
   {
     id: 'communication_plan',
     label: 'Communication Plan',
     trackerLabel: 'Comms',
-    benefit: 'Name recipients, cadence, and how updates leave the app',
+    benefit: 'Keep people in the loop',
+    purpose: 'Keep people in the loop',
+    keyTakeaway: 'Make important information known',
     doneWhen: 'Recipients and update method are set',
   },
   {
     id: 'risk',
     label: 'Risk Radar',
     benefit: 'Spot uncertainties that could hit timeline or budget',
+    purpose: 'Spot uncertainties that could hit timeline or budget',
+    keyTakeaway: 'Go as far as you can - Every step makes the finish line more likely',
     doneWhen: 'Key risks have a handling plan',
   },
   {
     id: 'budget',
     label: 'Budget',
     benefit: 'Set a plan target against the cost lines for this run',
+    purpose: 'Set a plan target against the cost lines for this run',
+    keyTakeaway: 'Know the number before the spend',
     doneWhen: 'Plan target is set for this run',
   },
   {
     id: 'shopping_list',
     label: 'Shopping',
     benefit: 'Set buy preferences and work the tools-and-materials list',
+    purpose: 'Set buy preferences and work the tools-and-materials list',
+    keyTakeaway: 'Buy the right kit once',
     doneWhen: 'Shopping settings are saved for this run',
   },
   {
     id: 'tool_rentals',
     label: 'Tool Rental',
-    benefit: 'Open Toolio in Boston so a rental order can link to this run',
+    benefit: 'Open Toolio so a rental order can link to this run',
+    purpose: 'Open Toolio so a rental order can link to this run',
+    keyTakeaway: 'Rent what you need for this run',
     doneWhen: 'Toolio handoff for this run is ready',
   },
   {
     id: 'waste_removal',
     label: 'Waste Removal',
     benefit: 'Reserve disposal planning for this run',
+    purpose: 'Reserve disposal planning for this run',
+    keyTakeaway: 'Plan disposal before demo day',
     doneWhen: 'Waste step noted until tools ship',
   },
   {
     id: 'quality_control',
     label: 'Quality',
     benefit: 'Set the quality goal and how critical steps get documented',
+    purpose: 'Set the quality goal and how critical steps get documented',
+    keyTakeaway: 'Prove the critical steps',
     doneWhen: 'Quality goal and documentation scope are set',
   },
   {
@@ -101,9 +125,19 @@ export const PLANNING_TOOLS: {
     label: 'Expert Support',
     trackerLabel: 'Support',
     benefit: 'Book a live pro when in-step AI is not enough',
+    purpose: 'Book a live pro when in-step AI is not enough',
+    keyTakeaway: 'Escalate when stuck beats guessing',
     doneWhen: 'Pro booking path is available for this run',
   },
 ];
+
+export function getPlanningToolById(id: PlanningToolId) {
+  const tool = PLANNING_TOOLS.find((t) => t.id === id);
+  if (!tool) {
+    throw new Error(`Unknown planning tool: ${id}`);
+  }
+  return tool;
+}
 
 export type PlanningToolId = (typeof PLANNING_TOOL_IDS)[number];
 
@@ -147,7 +181,7 @@ export const DEFAULT_PLANNING_TOOLS_SELECTION: PlanningToolId[] = ['scope', 'ass
 
 /** Preset tool sets by project focus. Scope and Context are always included. */
 const FOCUS_PRESETS: Record<string, PlanningToolId[]> = {
-  savings: ['scope', 'assumptions', 'budget', 'shopping_list', 'tool_rentals', 'waste_removal', 'risk'],
+  savings: ['scope', 'assumptions', 'budget', 'shopping_list', 'tool_rentals', 'risk'],
   quality: ['scope', 'assumptions', 'quality_control', 'risk'],
   schedule: ['scope', 'assumptions', 'schedule', 'communication_plan', 'risk'],
 };
@@ -167,39 +201,39 @@ export function filterByPartnerAvailability(
   partnerAppsEnabled: boolean,
   expertSupportEnabled: boolean,
   toolRentalsEnabled: boolean,
-  wasteRemovalEnabled: boolean
+  isAdmin: boolean
 ): PlanningToolId[] {
   const flags = {
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
-    wasteRemovalEnabled,
   };
   return ids.filter(id => {
     if (id === 'expert_support') return isExpertSupportVisible(flags);
     if (id === 'tool_rentals') return isToolRentalsVisible(flags);
-    if (id === 'waste_removal') return isWasteRemovalVisible(flags);
+    // Future-state shell: admins only; never shown to customers.
+    if (id === 'waste_removal') return isAdmin;
     return true;
   });
 }
 
 /**
  * Product invariant: Planning Studio always includes Scope and Context.
- * Partner-gated tools are filtered; empty input becomes the required pair.
+ * Partner-gated tools and admin-only Waste are filtered; empty input becomes the required pair.
  */
 export function normalizePlanningToolsSelection(
   ids: PlanningToolId[],
   partnerAppsEnabled: boolean,
   expertSupportEnabled: boolean,
   toolRentalsEnabled: boolean,
-  wasteRemovalEnabled: boolean
+  isAdmin: boolean
 ): PlanningToolId[] {
   const filtered = filterByPartnerAvailability(
     ids,
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
-    wasteRemovalEnabled
+    isAdmin
   );
   const requiredMissing = REQUIRED_PLANNING_TOOL_IDS.filter((id) => !filtered.includes(id));
   if (requiredMissing.length === 0) return filtered;
@@ -221,7 +255,8 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
   compact = false,
 }) => {
   const { user } = useAuth();
-  const { partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled, wasteRemovalEnabled } = usePartnerAppSettings();
+  const { isAdmin } = useUserRole();
+  const { partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled } = usePartnerAppSettings();
   const [projectFocus, setProjectFocus] = useState<string | null>(null);
 
   const toolsToShow = React.useMemo(() => {
@@ -231,11 +266,11 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
         partnerAppsEnabled,
         expertSupportEnabled,
         toolRentalsEnabled,
-        wasteRemovalEnabled
+        isAdmin
       ).length > 0
     );
     return sortToolsForKickoffGrid(filtered);
-  }, [partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled, wasteRemovalEnabled]);
+  }, [partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled, isAdmin]);
 
   const [selected, setSelected] = useState<Set<PlanningToolId>>(() => {
     const initial = initialSelected.length > 0 ? initialSelected : DEFAULT_PLANNING_TOOLS_SELECTION;
@@ -244,7 +279,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
       partnerAppsEnabled,
       expertSupportEnabled,
       toolRentalsEnabled,
-      wasteRemovalEnabled
+      isAdmin
     );
     return new Set(filtered as PlanningToolId[]);
   });
@@ -271,7 +306,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
       partnerAppsEnabled,
       expertSupportEnabled,
       toolRentalsEnabled,
-      wasteRemovalEnabled
+      isAdmin
     );
     setSelected(new Set(next));
     // Keep KickoffWorkflow.selectedPlanningTools aligned with what the user sees (defaults
@@ -283,7 +318,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
-    wasteRemovalEnabled,
+    isAdmin,
     onSelectionChange,
   ]);
 
@@ -294,12 +329,11 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
     if (!partnerAppsEnabled) {
       withRequired.delete('expert_support');
       withRequired.delete('tool_rentals');
-      withRequired.delete('waste_removal');
     } else {
       if (!expertSupportEnabled) withRequired.delete('expert_support');
       if (!toolRentalsEnabled) withRequired.delete('tool_rentals');
-      if (!wasteRemovalEnabled) withRequired.delete('waste_removal');
     }
+    if (!isAdmin) withRequired.delete('waste_removal');
     const cleaned = Array.from(withRequired).filter(id => validToolIds.has(id as any)) as PlanningToolId[];
     onSelectionChange?.(cleaned);
   };
@@ -322,7 +356,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
         partnerAppsEnabled,
         expertSupportEnabled,
         toolRentalsEnabled,
-        wasteRemovalEnabled
+        isAdmin
       )
     );
     setSelected(all);
@@ -355,7 +389,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
         partnerAppsEnabled,
         expertSupportEnabled,
         toolRentalsEnabled,
-        wasteRemovalEnabled
+        isAdmin
       );
     }
     return filterByPartnerAvailability(
@@ -363,14 +397,14 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
       partnerAppsEnabled,
       expertSupportEnabled,
       toolRentalsEnabled,
-      wasteRemovalEnabled
+      isAdmin
     );
   }, [
     projectFocus,
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
-    wasteRemovalEnabled,
+    isAdmin,
   ]);
 
   const handleUseRecommended = () => {

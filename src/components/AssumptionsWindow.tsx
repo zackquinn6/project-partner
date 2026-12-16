@@ -13,6 +13,8 @@ import {
 import { useProject } from '@/contexts/ProjectContext';
 import { PlanningToolWindowHeaderActions } from '@/components/PlanningWizardSteps/PlanningToolWindowHeaderActions';
 import { PlanningToolContextBanner } from '@/components/PlanningWizardSteps/PlanningToolContextBanner';
+import { PlanningToolKeyTakeawayBanner } from '@/components/PlanningWizardSteps/PlanningToolKeyTakeawayBanner';
+import { getPlanningToolById } from '@/components/KickoffSteps/ProjectToolsStep';
 import {
   PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME,
   PLANNING_TOOL_WINDOW_HEADER_SURFACE_CLASSNAME,
@@ -200,7 +202,7 @@ export function AssumptionsWindow({
                 </DialogTitle>
               </div>
               <DialogDescription className={PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME}>
-                Match the plan to your environment
+                {getPlanningToolById('assumptions').purpose}
               </DialogDescription>
             </div>
             <PlanningToolWindowHeaderActions
@@ -219,6 +221,10 @@ export function AssumptionsWindow({
               PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME
             )}
           >
+            <PlanningToolKeyTakeawayBanner
+              takeaway={getPlanningToolById('assumptions').keyTakeaway}
+              className="mb-3"
+            />
             <PlanningToolContextBanner projectRun={currentProjectRun} flush className="mb-4" />
 
             {loading ? (

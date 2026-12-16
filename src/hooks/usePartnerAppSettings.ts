@@ -5,7 +5,6 @@ export type PartnerAppVisibilityFlags = {
   partnerAppsEnabled: boolean;
   expertSupportEnabled: boolean;
   toolRentalsEnabled: boolean;
-  wasteRemovalEnabled: boolean;
 };
 
 /** Pure visibility: master partner switch AND the per-tool flag. */
@@ -17,20 +16,15 @@ export function isToolRentalsVisible(flags: PartnerAppVisibilityFlags): boolean 
   return flags.partnerAppsEnabled && flags.toolRentalsEnabled;
 }
 
-export function isWasteRemovalVisible(flags: PartnerAppVisibilityFlags): boolean {
-  return flags.partnerAppsEnabled && flags.wasteRemovalEnabled;
-}
-
 export function usePartnerAppSettings() {
   const [partnerAppsEnabled, setPartnerAppsEnabled] = useState(true);
   const [expertSupportEnabled, setExpertSupportEnabled] = useState(true);
   const [toolRentalsEnabled, setToolRentalsEnabled] = useState(true);
-  const [wasteRemovalEnabled, setWasteRemovalEnabled] = useState(true);
   const [loading, setLoading] = useState(true);
 
   const fetchSettings = async () => {
     try {
-      const keys = ['partner_apps_enabled', 'expert_support_enabled', 'tool_rentals_enabled', 'waste_removal_enabled'];
+      const keys = ['partner_apps_enabled', 'expert_support_enabled', 'tool_rentals_enabled'];
       const { data, error } = await supabase
         .from('app_settings')
         .select('setting_key, setting_value')
@@ -42,12 +36,10 @@ export function usePartnerAppSettings() {
       setPartnerAppsEnabled(map.get('partner_apps_enabled')?.enabled ?? true);
       setExpertSupportEnabled(map.get('expert_support_enabled')?.enabled ?? true);
       setToolRentalsEnabled(map.get('tool_rentals_enabled')?.enabled ?? true);
-      setWasteRemovalEnabled(map.get('waste_removal_enabled')?.enabled ?? true);
     } catch {
       setPartnerAppsEnabled(true);
       setExpertSupportEnabled(true);
       setToolRentalsEnabled(true);
-      setWasteRemovalEnabled(true);
     } finally {
       setLoading(false);
     }
@@ -70,8 +62,7 @@ export function usePartnerAppSettings() {
           if (
             key === 'partner_apps_enabled' ||
             key === 'expert_support_enabled' ||
-            key === 'tool_rentals_enabled' ||
-            key === 'waste_removal_enabled'
+            key === 'tool_rentals_enabled'
           ) fetchSettings();
         }
       )
@@ -85,19 +76,16 @@ export function usePartnerAppSettings() {
       partnerAppsEnabled,
       expertSupportEnabled,
       toolRentalsEnabled,
-      wasteRemovalEnabled,
     }),
-    [partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled, wasteRemovalEnabled]
+    [partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled]
   );
 
   return {
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
-    wasteRemovalEnabled,
     isExpertSupportVisible: isExpertSupportVisible(flags),
     isToolRentalsVisible: isToolRentalsVisible(flags),
-    isWasteRemovalVisible: isWasteRemovalVisible(flags),
     loading,
     refetch: fetchSettings
   };

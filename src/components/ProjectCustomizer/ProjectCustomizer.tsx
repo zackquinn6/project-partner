@@ -34,8 +34,13 @@ import {
   workflowDecisionFieldsByOpIdFromPrerequisites,
   type WorkflowDecisionDetailFields,
 } from '../../utils/workflowDecisionDetails';
-import { PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME } from '../PlanningWizardSteps/planningToolWindowChrome';
+import {
+  PLANNING_TOOL_PRIMARY_CTA_CLASSNAME,
+  PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME,
+} from '../PlanningWizardSteps/planningToolWindowChrome';
 import { PlanningToolContextBanner } from '../PlanningWizardSteps/PlanningToolContextBanner';
+import { PlanningToolKeyTakeawayBanner } from '../PlanningWizardSteps/PlanningToolKeyTakeawayBanner';
+import { getPlanningToolById } from '../KickoffSteps/ProjectToolsStep';
 import { formatProjectSizeDetail } from '@/utils/projectRunDisplayName';
 import { getDefaultHomeIdForUser } from '@/utils/ensureDefaultHome';
 import { parseCustomizationDecisions } from '@/utils/customizationDecisions';
@@ -1090,17 +1095,11 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
   };
 
   const getModeTitle = () => {
-    return 'Project Scope';
+    return 'Scope';
   };
 
   const getModeDescription = () => {
-    switch (mode) {
-      case 'initial-plan': return 'Shape the job around your home and rooms.';
-      case 'final-plan': return 'Lock in your choices before you start.';
-      case 'unplanned-work': return "Add work that wasn't in the original plan.";
-      case 'replan': return 'Every project has its own decisions to make';
-      default: return 'Shape the job around your home and rooms.';
-    }
+    return getPlanningToolById('scope').purpose;
   };
 
   if (!currentProjectRun) {
@@ -1154,7 +1153,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         type="button"
         size="sm"
         onClick={() => void handleSaveCustomization()}
-        className="flex-1 bg-success text-xs text-success-foreground hover:bg-success sm:flex-none"
+        className={cn('flex-1 text-xs sm:flex-none', PLANNING_TOOL_PRIMARY_CTA_CLASSNAME)}
       >
         Continue with no Custom Work
       </Button>
@@ -1177,6 +1176,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         onOpenChange={onOpenChange}
         title={getModeTitle()}
         description={getModeDescription()}
+        titleIcon={<Home className="h-5 w-5" aria-hidden />}
         size={isMobile ? "content-full" : "large"}
         planningToolHeader
         planningToolOnCancel={() => onOpenChange(false)}
@@ -1184,6 +1184,12 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         planningToolSaveLabel="Save and Close"
       >
         <div className="flex flex-col h-full">
+          <div className={cn(PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME, 'pb-0 pt-4 md:pt-5')}>
+            <PlanningToolKeyTakeawayBanner
+              takeaway={getPlanningToolById('scope').keyTakeaway}
+              className="mb-3"
+            />
+          </div>
           <PlanningToolContextBanner
             projectRun={currentProjectRun}
             label="Size estimate"
@@ -1255,7 +1261,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
                           type="button"
                           size="sm"
                           onClick={() => void handleUseDefaultHome()}
-                          className="h-9 bg-success px-3 text-xs text-success-foreground hover:bg-success"
+                          className={cn('h-9 px-3 text-xs', PLANNING_TOOL_PRIMARY_CTA_CLASSNAME)}
                         >
                           Use Default Home and Continue
                         </Button>
@@ -1311,7 +1317,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
                               type="button"
                               size="sm"
                               onClick={() => void handleUseOneDefaultRoom()}
-                              className="bg-success text-xs text-success-foreground hover:bg-success"
+                              className={cn('text-xs', PLANNING_TOOL_PRIMARY_CTA_CLASSNAME)}
                             >
                               Use (1) Default Room and Continue
                             </Button>

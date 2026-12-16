@@ -21,6 +21,8 @@ interface ResponsiveDialogProps {
   onOpenChange: (open: boolean) => void;
   title?: string;
   description?: string;
+  /** Optional icon rendered before the title in planning-tool headers. */
+  titleIcon?: React.ReactNode;
   size?: 'default' | 'large' | 'xlarge' | 'modal-sm' | 'modal-md' | 'content-large' | 'content-full' | 'standard-window';
   children: React.ReactNode;
   className?: string;
@@ -38,7 +40,8 @@ export function ResponsiveDialog({
   open, 
   onOpenChange, 
   title, 
-  description, 
+  description,
+  titleIcon,
   size = 'default',
   children, 
   className,
@@ -48,6 +51,17 @@ export function ResponsiveDialog({
   planningToolSaveLabel,
   planningToolSaveDisabled,
 }: ResponsiveDialogProps) {
+  const titleNode = title ? (
+    titleIcon && planningToolHeader ? (
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="shrink-0 text-primary">{titleIcon}</span>
+        <span className="truncate">{title}</span>
+      </span>
+    ) : (
+      title
+    )
+  ) : null;
+
   // Use ScrollableDialog for content-large for proper scrolling and blur
   if (size === 'content-large') {
     return (
@@ -61,6 +75,7 @@ export function ResponsiveDialog({
         }}
         title={title}
         description={description}
+        titleIcon={titleIcon}
         className={className}
         planningToolHeader={planningToolHeader}
         planningToolOnCancel={planningToolOnCancel}
@@ -130,7 +145,7 @@ export function ResponsiveDialog({
               )}
             >
               <div className={planningToolHeader ? "min-w-0 flex-1 space-y-1" : ""}>
-                {title ? (
+                {titleNode ? (
                   <DialogTitle
                     className={
                       planningToolHeader
@@ -138,7 +153,7 @@ export function ResponsiveDialog({
                         : "text-lg font-bold md:text-xl"
                     }
                   >
-                    {title}
+                    {titleNode}
                   </DialogTitle>
                 ) : (
                   <VisuallyHidden.Root>
@@ -208,7 +223,7 @@ export function ResponsiveDialog({
           )}
         >
           <div className={planningToolHeader ? "min-w-0 flex-1 space-y-1" : ""}>
-            {title ? (
+            {titleNode ? (
               <DialogTitle
                 className={
                   planningToolHeader
@@ -216,7 +231,7 @@ export function ResponsiveDialog({
                     : "text-lg font-bold md:text-xl"
                 }
               >
-                {title}
+                {titleNode}
               </DialogTitle>
             ) : (
               <VisuallyHidden.Root>

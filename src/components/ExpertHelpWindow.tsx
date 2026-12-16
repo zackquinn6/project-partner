@@ -10,7 +10,11 @@ import {
 import toolioLogo from '@/assets/toolio-logo.png';
 import { useMembership } from '@/contexts/MembershipContext';
 import { PlanningToolContextBanner } from '@/components/PlanningWizardSteps/PlanningToolContextBanner';
+import { PlanningToolKeyTakeawayBanner } from '@/components/PlanningWizardSteps/PlanningToolKeyTakeawayBanner';
+import { getPlanningToolById } from '@/components/KickoffSteps/ProjectToolsStep';
+import { PLANNING_TOOL_PRIMARY_CTA_CLASSNAME } from '@/components/PlanningWizardSteps/planningToolWindowChrome';
 import { useProject } from '@/contexts/ProjectContext';
+import { cn } from '@/lib/utils';
 
 interface ExpertHelpWindowProps {
   isOpen: boolean;
@@ -41,10 +45,14 @@ export const ExpertHelpWindow: React.FC<ExpertHelpWindowProps> = ({
         if (!open) onClose();
       }}
       title="Expert Support"
-      description="Premium escalate - book a human expert when AI help is not enough"
+      description={getPlanningToolById('expert_support').purpose}
+      titleIcon={<Calendar className="h-5 w-5" aria-hidden />}
       planningToolHeader
     >
       <div className="relative space-y-6">
+        <PlanningToolKeyTakeawayBanner
+          takeaway={getPlanningToolById('expert_support').keyTakeaway}
+        />
         <PlanningToolContextBanner projectRun={currentProjectRun} flush />
         <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-center">
           <Badge variant="secondary" className="text-xs font-semibold">
@@ -109,7 +117,10 @@ export const ExpertHelpWindow: React.FC<ExpertHelpWindowProps> = ({
                 >
                   <Button 
                     size="lg"
-                    className="w-full bg-warning-soft hover:bg-warning-soft text-warning-soft-foreground shadow-lg hover:shadow-xl transition-all duration-200"
+                    className={cn(
+                      'w-full shadow-lg transition-all duration-200 hover:shadow-xl',
+                      PLANNING_TOOL_PRIMARY_CTA_CLASSNAME
+                    )}
                   >
                     <span className="flex items-center justify-center gap-2">
                       Book a pro

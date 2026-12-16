@@ -50,6 +50,8 @@ import type { Phase } from '@/interfaces/Project';
 import { toast } from 'sonner';
 import { PlanningToolWindowHeaderActions } from '@/components/PlanningWizardSteps/PlanningToolWindowHeaderActions';
 import { PlanningToolContextBanner } from '@/components/PlanningWizardSteps/PlanningToolContextBanner';
+import { PlanningToolKeyTakeawayBanner } from '@/components/PlanningWizardSteps/PlanningToolKeyTakeawayBanner';
+import { getPlanningToolById } from '@/components/KickoffSteps/ProjectToolsStep';
 import {
   PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME,
   PLANNING_TOOL_WINDOW_HEADER_SURFACE_CLASSNAME,
@@ -503,7 +505,7 @@ export function QualityCheckWindow({
                 <DialogTitle
                   className={cn(PLANNING_TOOL_WINDOW_TITLE_CLASSNAME, 'truncate')}
                 >
-                  {appTitle}
+                  Quality
                 </DialogTitle>
                 <TooltipProvider delayDuration={150}>
                   <Tooltip>
@@ -528,7 +530,7 @@ export function QualityCheckWindow({
                 </TooltipProvider>
               </div>
               <DialogDescription className={PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME}>
-                Quality control is all about proving you did each critical step - perfect for future reference
+                {getPlanningToolById('quality_control').purpose}
               </DialogDescription>
             </div>
             <PlanningToolWindowHeaderActions
@@ -537,6 +539,12 @@ export function QualityCheckWindow({
               onSaveAndClose={() => onOpenChange(false)}
             />
           </DialogHeader>
+
+          <div className="px-4 pt-3 md:px-6">
+            <PlanningToolKeyTakeawayBanner
+              takeaway={getPlanningToolById('quality_control').keyTakeaway}
+            />
+          </div>
 
           {(projectRun || onRefresh) ? (
             <div

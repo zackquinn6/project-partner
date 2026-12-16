@@ -128,12 +128,7 @@ import { RiskManagementWindow } from './RiskManagementWindow';
 import { RiskDashboardWindow } from './RiskDashboardWindow';
 import { CommunicationPlanWindow } from './communication-plan/CommunicationPlanWindow';
 import { QualityCheckWindow } from './QualityCheckWindow';
-import { PlanningToolWindowHeaderActions } from '@/components/PlanningWizardSteps/PlanningToolWindowHeaderActions';
-import {
-  PLANNING_TOOL_WINDOW_HEADER_CLASSNAME,
-  PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME,
-  PLANNING_TOOL_WINDOW_TITLE_CLASSNAME,
-} from '@/components/PlanningWizardSteps/planningToolWindowChrome';
+import { WasteRemovalWindow } from './WasteRemovalWindow';
 import { cn } from '@/lib/utils';
 import { enforceStandardPhaseOrdering } from '@/utils/phaseOrderingUtils';
 import { PostKickoffNotification } from './PostKickoffNotification';
@@ -235,7 +230,6 @@ export default function UserView({
   const {
     isExpertSupportVisible,
     isToolRentalsVisible,
-    isWasteRemovalVisible,
   } = usePartnerAppSettings();
   const { isMobile } = useResponsive();
   const { isAdmin } = useUserRole();
@@ -2586,7 +2580,7 @@ export default function UserView({
         setCommunicationPlanOpen(true);
         break;
       case 'waste-removal':
-        if (!isWasteRemovalVisible) break;
+        if (!isAdmin) break;
         setWasteRemovalOpen(true);
         break;
       case 'project-catalog':
@@ -3540,7 +3534,7 @@ export default function UserView({
               setCommunicationPlanOpen(true);
             }}
             onOpenWasteRemoval={
-              isWasteRemovalVisible
+              isAdmin
                 ? (options) => {
                     if (options?.fromPlanningWizard) {
                       registerPlanningWizardToolCloseCallback('wasteRemoval', options.onComplete);
@@ -4585,35 +4579,13 @@ export default function UserView({
         }}
       />
 
-      <Dialog
+      <WasteRemovalWindow
         open={wasteRemovalOpen}
         onOpenChange={(open) => {
           setWasteRemovalOpen(open);
           if (!open) completePlanningWizardToolCloseCallback('wasteRemoval');
         }}
-      >
-        <DialogContent className="max-w-md gap-0 overflow-hidden p-0">
-          <DialogHeader className={cn(PLANNING_TOOL_WINDOW_HEADER_CLASSNAME, 'pr-12')}>
-            <div className="min-w-0 flex-1">
-              <DialogTitle className={PLANNING_TOOL_WINDOW_TITLE_CLASSNAME}>Waste Removal</DialogTitle>
-              <DialogDescription className={PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME}>
-                Disposal planning for this run is reserved. Full Waste Removal tools are still shipping.
-                Close this window to note the Plan step and continue.
-              </DialogDescription>
-            </div>
-            <PlanningToolWindowHeaderActions
-              onCancel={() => {
-                setWasteRemovalOpen(false);
-                completePlanningWizardToolCloseCallback('wasteRemoval');
-              }}
-              onSaveAndClose={() => {
-                setWasteRemovalOpen(false);
-                completePlanningWizardToolCloseCallback('wasteRemoval');
-              }}
-            />
-          </DialogHeader>
-        </DialogContent>
-      </Dialog>
+      />
 
       {/* Home Manager */}
       <HomeManager

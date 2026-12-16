@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
+import { useUserRole } from '@/hooks/useUserRole';
 import { parseCustomizationDecisions } from '@/utils/customizationDecisions';
 import { ProjectPlanningCountdownBanner } from '@/components/ProjectPlanningCountdownBanner';
 import { PlanningJourneyHeader } from '@/components/PlanningJourneyHeader';
@@ -92,7 +93,8 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
     updateProjectRun,
   } = useProject();
   const { user, loading: authLoading } = useAuth();
-  const { partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled, wasteRemovalEnabled } = usePartnerAppSettings();
+  const { partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled } = usePartnerAppSettings();
+  const { isAdmin } = useUserRole();
   const [kickoffOrderResolved, setKickoffOrderResolved] = useState(false);
   const [kickoffStepOrder, setKickoffStepOrder] = useState<'profile_first' | 'match_first'>('match_first');
   const [currentKickoffStep, setCurrentKickoffStep] = useState(0);
@@ -406,7 +408,7 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
           partnerAppsEnabled,
           expertSupportEnabled,
           toolRentalsEnabled,
-          wasteRemovalEnabled
+          isAdmin
         );
         customization_decisions = { ...existingDecisions, selected_planning_tools: normalized } as any;
       }
@@ -519,7 +521,7 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
       partnerAppsEnabled,
       expertSupportEnabled,
       toolRentalsEnabled,
-      wasteRemovalEnabled
+      isAdmin
     );
 
     const customization_decisions = {

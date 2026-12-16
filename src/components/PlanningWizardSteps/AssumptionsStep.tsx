@@ -41,7 +41,7 @@ export const AssumptionsStep: React.FC<AssumptionsStepProps> = ({
             <div className={PLANNING_WIZARD_STEP_ACTION_SLOT_CLASSNAME}>
               <div className={PLANNING_WIZARD_STEP_BUTTON_WRAP_CLASSNAME}>
                 <p className={PLANNING_WIZARD_STEP_DESCRIPTION_CLASSNAME}>
-                  Conditions marked does not apply sit outside the success guarantee for this run.
+                  Align on what success needs for this run. Set expectations up front.
                 </p>
                 <PlanningToolOpenCardButton
                   toolId="assumptions"

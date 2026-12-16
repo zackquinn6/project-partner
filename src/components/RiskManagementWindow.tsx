@@ -63,6 +63,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useUserRole } from '@/hooks/useUserRole';
 import { PlanningToolWindowHeaderActions } from '@/components/PlanningWizardSteps/PlanningToolWindowHeaderActions';
 import { PlanningToolContextBanner } from '@/components/PlanningWizardSteps/PlanningToolContextBanner';
+import { PlanningToolKeyTakeawayBanner } from '@/components/PlanningWizardSteps/PlanningToolKeyTakeawayBanner';
+import { getPlanningToolById } from '@/components/KickoffSteps/ProjectToolsStep';
 import {
   PLANNING_TOOL_WINDOW_HEADER_CLASSNAME,
   PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME,
@@ -850,8 +852,8 @@ function RiskFocusDashboard({
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
-    wasteRemovalEnabled,
   } = usePartnerAppSettings();
+  const { isAdmin } = useUserRole();
 
   const [safetyGoalOpen, setSafetyGoalOpen] = useState(false);
   const [scheduleGoalOpen, setScheduleGoalOpen] = useState(false);
@@ -926,7 +928,7 @@ function RiskFocusDashboard({
         partnerAppsEnabled,
         expertSupportEnabled,
         toolRentalsEnabled,
-        wasteRemovalEnabled
+        isAdmin
       );
       await updateProjectRun({
         ...projectRun,
@@ -1090,16 +1092,10 @@ function RiskFocusDashboard({
 
   return (
     <div className="shrink-0 border-b bg-muted/30 px-3 py-1.5 md:px-4">
-      <div
-        className={cn(
-          'rounded-lg border border-slate-700/80 bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 px-3 py-2 text-center shadow-sm',
-          collapseChrome ? 'mb-0' : 'mb-1.5'
-        )}
-      >
-        <div className="text-sm font-bold leading-tight text-blue-50 md:text-base">
-          Go as far as you can - Every step makes the finish line more likely
-        </div>
-      </div>
+      <PlanningToolKeyTakeawayBanner
+        takeaway={getPlanningToolById('risk').keyTakeaway}
+        className={collapseChrome ? 'mb-0' : 'mb-1.5'}
+      />
       {!collapseChrome ? (
         <>
           <div className="mb-1.5">
@@ -2806,7 +2802,7 @@ export function RiskManagementWindow({
               >
                 {workflowTemplateRiskRadar
                   ? 'Review and edit risks for the project template you are working on'
-                  : `Spot what could go wrong, and plan how you'll handle it`}
+                  : getPlanningToolById('risk').purpose}
               </p>
             ) : null}
           </div>
