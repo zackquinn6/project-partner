@@ -93,7 +93,12 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
     updateProjectRun,
   } = useProject();
   const { user, loading: authLoading } = useAuth();
-  const { partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled } = usePartnerAppSettings();
+  const {
+    partnerAppsEnabled,
+    expertSupportEnabled,
+    toolRentalsEnabled,
+    wasteRemovalEnabled,
+  } = usePartnerAppSettings();
   const { isAdmin } = useUserRole();
   const [kickoffOrderResolved, setKickoffOrderResolved] = useState(false);
   const [kickoffStepOrder, setKickoffStepOrder] = useState<'profile_first' | 'match_first'>('match_first');
@@ -408,6 +413,7 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
           partnerAppsEnabled,
           expertSupportEnabled,
           toolRentalsEnabled,
+          wasteRemovalEnabled,
           isAdmin
         );
         customization_decisions = { ...existingDecisions, selected_planning_tools: normalized } as any;
@@ -521,6 +527,7 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
       partnerAppsEnabled,
       expertSupportEnabled,
       toolRentalsEnabled,
+      wasteRemovalEnabled,
       isAdmin
     );
 

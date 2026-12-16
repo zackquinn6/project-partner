@@ -852,6 +852,7 @@ function RiskFocusDashboard({
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
+    wasteRemovalEnabled,
   } = usePartnerAppSettings();
   const { isAdmin } = useUserRole();
 
@@ -928,6 +929,7 @@ function RiskFocusDashboard({
         partnerAppsEnabled,
         expertSupportEnabled,
         toolRentalsEnabled,
+        wasteRemovalEnabled,
         isAdmin
       );
       await updateProjectRun({

@@ -96,8 +96,15 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
   layout = 'dialog',
 }) => {
   const { currentProjectRun, updateProjectRun } = useProject();
-  const { partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled } = usePartnerAppSettings();
+  const {
+    partnerAppsEnabled,
+    expertSupportEnabled,
+    toolRentalsEnabled,
+    wasteRemovalEnabled,
+    isWasteRemovalVisible,
+  } = usePartnerAppSettings();
   const { isAdmin } = useUserRole();
+  const showWasteRemoval = isAdmin && isWasteRemovalVisible;
   // Planning happens against personalized risk, so the applied list is rebuilt on open.
   useRunRiskReevaluation({
     projectRunId: currentProjectRun?.id,
@@ -126,6 +133,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       partnerAppsEnabled,
       expertSupportEnabled,
       toolRentalsEnabled,
+      wasteRemovalEnabled,
       isAdmin
     );
   }, [
@@ -134,6 +142,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
+    wasteRemovalEnabled,
     isAdmin,
     validToolIds,
   ]);
@@ -156,6 +165,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       partnerAppsEnabled,
       expertSupportEnabled,
       toolRentalsEnabled,
+      wasteRemovalEnabled,
       isAdmin
     );
     const prevSig = [...rawIds].sort().join(',');
@@ -176,6 +186,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
+    wasteRemovalEnabled,
     isAdmin,
     validToolIds,
     updateProjectRun,
@@ -189,7 +200,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       if (!partnerAppsEnabled && (id === 'expert_support' || id === 'tool_rentals')) return false;
       if (id === 'expert_support' && !expertSupportEnabled) return false;
       if (id === 'tool_rentals' && !toolRentalsEnabled) return false;
-      if (id === 'waste_removal' && !isAdmin) return false;
+      if (id === 'waste_removal' && !showWasteRemoval) return false;
       return true;
     });
     const ordered = orderFiltered.filter(id => selectedSet.has(id));
@@ -212,7 +223,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
-    isAdmin,
+    showWasteRemoval,
   ]);
 
   const wizardStepsRef = useRef(wizardSteps);
@@ -693,10 +704,10 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       if (!partnerAppsEnabled && (t.id === 'expert_support' || t.id === 'tool_rentals')) return false;
       if (t.id === 'expert_support' && !expertSupportEnabled) return false;
       if (t.id === 'tool_rentals' && !toolRentalsEnabled) return false;
-      if (t.id === 'waste_removal' && !isAdmin) return false;
+      if (t.id === 'waste_removal' && !showWasteRemoval) return false;
       return true;
     }).sort((a, b) => orderIdx(a.id) - orderIdx(b.id));
-  }, [partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled, isAdmin]);
+  }, [partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled, showWasteRemoval]);
 
   const handlePlanningToolToggle = useCallback(
     (toolId: PlanningToolId, checked: boolean) => {
@@ -704,7 +715,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       if (!partnerAppsEnabled && (toolId === 'expert_support' || toolId === 'tool_rentals')) return;
       if (toolId === 'expert_support' && !expertSupportEnabled) return;
       if (toolId === 'tool_rentals' && !toolRentalsEnabled) return;
-      if (toolId === 'waste_removal' && !isAdmin) return;
+      if (toolId === 'waste_removal' && !showWasteRemoval) return;
       const decisions = parseCustomizationDecisions(currentProjectRun.customization_decisions);
       // Use effective selection (local + context) so rapid toggles don't overwrite with stale context
       const effectiveSelected = localSelectedTools ?? selectedToolsFromContext;
@@ -717,11 +728,12 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       if (!partnerAppsEnabled) {
         currentSet.delete('expert_support');
         currentSet.delete('tool_rentals');
+        currentSet.delete('waste_removal');
       } else {
         if (!expertSupportEnabled) currentSet.delete('expert_support');
         if (!toolRentalsEnabled) currentSet.delete('tool_rentals');
+        if (!wasteRemovalEnabled || !isAdmin) currentSet.delete('waste_removal');
       }
-      if (!isAdmin) currentSet.delete('waste_removal');
       const next = Array.from(currentSet);
       setLocalSelectedTools(next);
       updateProjectRun({
@@ -739,7 +751,9 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       partnerAppsEnabled,
       expertSupportEnabled,
       toolRentalsEnabled,
+      wasteRemovalEnabled,
       isAdmin,
+      showWasteRemoval,
     ]
   );
 

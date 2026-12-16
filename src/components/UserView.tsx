@@ -230,9 +230,11 @@ export default function UserView({
   const {
     isExpertSupportVisible,
     isToolRentalsVisible,
+    isWasteRemovalVisible,
   } = usePartnerAppSettings();
   const { isMobile } = useResponsive();
   const { isAdmin } = useUserRole();
+  const showWasteRemoval = isAdmin && isWasteRemovalVisible;
   const { canAccessApp, hasProjectsTier, hasRiskRadarTier, loading: membershipLoading } = useMembership();
   const { user } = useAuth();
   const qualityControlPdfUserLabel = useMemo(() => {
@@ -2580,7 +2582,7 @@ export default function UserView({
         setCommunicationPlanOpen(true);
         break;
       case 'waste-removal':
-        if (!isAdmin) break;
+        if (!showWasteRemoval) break;
         setWasteRemovalOpen(true);
         break;
       case 'project-catalog':
@@ -3534,7 +3536,7 @@ export default function UserView({
               setCommunicationPlanOpen(true);
             }}
             onOpenWasteRemoval={
-              isAdmin
+              showWasteRemoval
                 ? (options) => {
                     if (options?.fromPlanningWizard) {
                       registerPlanningWizardToolCloseCallback('wasteRemoval', options.onComplete);

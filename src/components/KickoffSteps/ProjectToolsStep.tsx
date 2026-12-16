@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import {
   isExpertSupportVisible,
   isToolRentalsVisible,
+  isWasteRemovalVisible,
   usePartnerAppSettings,
 } from '@/hooks/usePartnerAppSettings';
 import { useAuth } from '@/contexts/AuthContext';
@@ -201,18 +202,20 @@ export function filterByPartnerAvailability(
   partnerAppsEnabled: boolean,
   expertSupportEnabled: boolean,
   toolRentalsEnabled: boolean,
+  wasteRemovalEnabled: boolean,
   isAdmin: boolean
 ): PlanningToolId[] {
   const flags = {
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
+    wasteRemovalEnabled,
   };
   return ids.filter(id => {
     if (id === 'expert_support') return isExpertSupportVisible(flags);
     if (id === 'tool_rentals') return isToolRentalsVisible(flags);
-    // Future-state shell: admins only; never shown to customers.
-    if (id === 'waste_removal') return isAdmin;
+    // Future-state shell: admins only, and only when the admin toggle is on.
+    if (id === 'waste_removal') return isAdmin && isWasteRemovalVisible(flags);
     return true;
   });
 }
@@ -226,6 +229,7 @@ export function normalizePlanningToolsSelection(
   partnerAppsEnabled: boolean,
   expertSupportEnabled: boolean,
   toolRentalsEnabled: boolean,
+  wasteRemovalEnabled: boolean,
   isAdmin: boolean
 ): PlanningToolId[] {
   const filtered = filterByPartnerAvailability(
@@ -233,6 +237,7 @@ export function normalizePlanningToolsSelection(
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
+    wasteRemovalEnabled,
     isAdmin
   );
   const requiredMissing = REQUIRED_PLANNING_TOOL_IDS.filter((id) => !filtered.includes(id));
@@ -256,7 +261,12 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
 }) => {
   const { user } = useAuth();
   const { isAdmin } = useUserRole();
-  const { partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled } = usePartnerAppSettings();
+  const {
+    partnerAppsEnabled,
+    expertSupportEnabled,
+    toolRentalsEnabled,
+    wasteRemovalEnabled,
+  } = usePartnerAppSettings();
   const [projectFocus, setProjectFocus] = useState<string | null>(null);
 
   const toolsToShow = React.useMemo(() => {
@@ -266,11 +276,12 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
         partnerAppsEnabled,
         expertSupportEnabled,
         toolRentalsEnabled,
+        wasteRemovalEnabled,
         isAdmin
       ).length > 0
     );
     return sortToolsForKickoffGrid(filtered);
-  }, [partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled, isAdmin]);
+  }, [partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled, wasteRemovalEnabled, isAdmin]);
 
   const [selected, setSelected] = useState<Set<PlanningToolId>>(() => {
     const initial = initialSelected.length > 0 ? initialSelected : DEFAULT_PLANNING_TOOLS_SELECTION;
@@ -279,6 +290,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
       partnerAppsEnabled,
       expertSupportEnabled,
       toolRentalsEnabled,
+      wasteRemovalEnabled,
       isAdmin
     );
     return new Set(filtered as PlanningToolId[]);
@@ -306,6 +318,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
       partnerAppsEnabled,
       expertSupportEnabled,
       toolRentalsEnabled,
+      wasteRemovalEnabled,
       isAdmin
     );
     setSelected(new Set(next));
@@ -318,6 +331,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
+    wasteRemovalEnabled,
     isAdmin,
     onSelectionChange,
   ]);
@@ -329,11 +343,12 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
     if (!partnerAppsEnabled) {
       withRequired.delete('expert_support');
       withRequired.delete('tool_rentals');
+      withRequired.delete('waste_removal');
     } else {
       if (!expertSupportEnabled) withRequired.delete('expert_support');
       if (!toolRentalsEnabled) withRequired.delete('tool_rentals');
+      if (!wasteRemovalEnabled || !isAdmin) withRequired.delete('waste_removal');
     }
-    if (!isAdmin) withRequired.delete('waste_removal');
     const cleaned = Array.from(withRequired).filter(id => validToolIds.has(id as any)) as PlanningToolId[];
     onSelectionChange?.(cleaned);
   };
@@ -356,6 +371,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
         partnerAppsEnabled,
         expertSupportEnabled,
         toolRentalsEnabled,
+        wasteRemovalEnabled,
         isAdmin
       )
     );
@@ -389,6 +405,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
         partnerAppsEnabled,
         expertSupportEnabled,
         toolRentalsEnabled,
+        wasteRemovalEnabled,
         isAdmin
       );
     }
@@ -397,6 +414,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
       partnerAppsEnabled,
       expertSupportEnabled,
       toolRentalsEnabled,
+      wasteRemovalEnabled,
       isAdmin
     );
   }, [
@@ -404,6 +422,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
     partnerAppsEnabled,
     expertSupportEnabled,
     toolRentalsEnabled,
+    wasteRemovalEnabled,
     isAdmin,
   ]);
 

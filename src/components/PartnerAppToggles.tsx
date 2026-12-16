@@ -7,13 +7,25 @@ import { toast } from 'sonner';
 import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 
 export const PartnerAppToggles: React.FC = () => {
-  const { partnerAppsEnabled, expertSupportEnabled, toolRentalsEnabled, loading, refetch } = usePartnerAppSettings();
+  const {
+    partnerAppsEnabled,
+    expertSupportEnabled,
+    toolRentalsEnabled,
+    wasteRemovalEnabled,
+    loading,
+    refetch,
+  } = usePartnerAppSettings();
   const [updatingPartner, setUpdatingPartner] = useState(false);
   const [updatingExpert, setUpdatingExpert] = useState(false);
   const [updatingToolRentals, setUpdatingToolRentals] = useState(false);
+  const [updatingWasteRemoval, setUpdatingWasteRemoval] = useState(false);
 
   const updateSetting = async (
-    key: 'partner_apps_enabled' | 'expert_support_enabled' | 'tool_rentals_enabled',
+    key:
+      | 'partner_apps_enabled'
+      | 'expert_support_enabled'
+      | 'tool_rentals_enabled'
+      | 'waste_removal_enabled',
     enabled: boolean
   ) => {
     const setBusy =
@@ -21,19 +33,27 @@ export const PartnerAppToggles: React.FC = () => {
         ? setUpdatingPartner
         : key === 'expert_support_enabled'
           ? setUpdatingExpert
-          : setUpdatingToolRentals;
+          : key === 'tool_rentals_enabled'
+            ? setUpdatingToolRentals
+            : setUpdatingWasteRemoval;
     setBusy(true);
     try {
       // When disabling partner apps, disable all dependent options at the same time.
-      // This ensures expert support / tool rentals cannot be used when partner apps are off.
+      // This ensures expert support / tool rentals / waste cannot be used when partner apps are off.
       const keysToUpdate =
         key === 'partner_apps_enabled' && enabled === false
-          ? ['partner_apps_enabled', 'expert_support_enabled', 'tool_rentals_enabled']
+          ? [
+              'partner_apps_enabled',
+              'expert_support_enabled',
+              'tool_rentals_enabled',
+              'waste_removal_enabled',
+            ]
           : [key];
 
       const payload = keysToUpdate.map(settingKey => ({
         setting_key: settingKey,
-        setting_value: { enabled: settingKey === 'partner_apps_enabled' ? enabled : false },
+        // Direct toggle uses `enabled`; cascade-disable forces dependents off.
+        setting_value: { enabled: settingKey === key ? enabled : false },
         updated_at: new Date().toISOString()
       }));
 
@@ -46,7 +66,9 @@ export const PartnerAppToggles: React.FC = () => {
           ? 'Partner apps'
           : key === 'expert_support_enabled'
             ? 'Support'
-            : 'Tool Rental';
+            : key === 'tool_rentals_enabled'
+              ? 'Tool Rental'
+              : 'Waste Removal';
       toast.success(`${label} updated`);
     } catch (err) {
       console.error('Error updating partner app setting:', err);
@@ -116,6 +138,24 @@ export const PartnerAppToggles: React.FC = () => {
               updateSetting('tool_rentals_enabled', checked);
             }}
             disabled={loading || updatingToolRentals || !partnerAppsEnabled}
+          />
+        </div>
+
+        <div className="flex items-center justify-between">
+          <Label htmlFor="waste-removal" className="flex-1">
+            <div className="font-medium">Waste Removal</div>
+            <div className="text-sm text-muted-foreground">
+              Admin-only future shell in Partner Tools and Planning Studio while disposal tools ship
+            </div>
+          </Label>
+          <Switch
+            id="waste-removal"
+            checked={wasteRemovalEnabled}
+            onCheckedChange={checked => {
+              if (!partnerAppsEnabled) return;
+              updateSetting('waste_removal_enabled', checked);
+            }}
+            disabled={loading || updatingWasteRemoval || !partnerAppsEnabled}
           />
         </div>
       </CardContent>

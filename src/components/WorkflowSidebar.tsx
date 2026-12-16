@@ -88,8 +88,10 @@ export function WorkflowSidebar({
   const {
     isExpertSupportVisible,
     isToolRentalsVisible,
+    isWasteRemovalVisible,
   } = usePartnerAppSettings();
   const { isAdmin } = useUserRole();
+  const showWasteRemoval = isAdmin && isWasteRemovalVisible;
   const {
     state,
     toggleSidebar,
@@ -715,7 +717,7 @@ export function WorkflowSidebar({
                         className="min-w-[var(--radix-dropdown-menu-trigger-width)] w-[var(--radix-dropdown-menu-trigger-width)] max-w-[min(100%,14rem)] bg-popover border-category-6/30"
                       >
                         {/* Non–project-tool entries first, alphabetical: Partner Tools, Progress */}
-                        {((isExpertSupportVisible && onHelpClick) || (isToolRentalsVisible && onToolRentalsClick) || isAdmin) && (
+                        {((isExpertSupportVisible && onHelpClick) || (isToolRentalsVisible && onToolRentalsClick) || showWasteRemoval) && (
                           <DropdownMenuSub>
                             <DropdownMenuSubTrigger className="text-xs gap-2 cursor-pointer px-2 py-1.5">
                               <Handshake className="h-3.5 w-3.5 shrink-0" />
@@ -740,7 +742,7 @@ export function WorkflowSidebar({
                                   Tool Rental
                                 </DropdownMenuItem>
                               )}
-                              {isAdmin && (
+                              {showWasteRemoval && (
                                 <DropdownMenuItem
                                   className="text-xs gap-2 cursor-pointer"
                                   onClick={() => openAppByActionKey('waste-removal')}

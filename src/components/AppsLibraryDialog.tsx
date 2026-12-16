@@ -33,14 +33,15 @@ export const AppsLibraryDialog = ({
 }: AppsLibraryDialogProps) => {
   const [tempSelected, setTempSelected] = useState<AppReference[]>(selectedApps);
   const [nativeApps, setNativeApps] = useState<AppReference[]>([]);
-  const { isToolRentalsVisible } = usePartnerAppSettings();
+  const { isToolRentalsVisible, isWasteRemovalVisible } = usePartnerAppSettings();
   const { isAdmin } = useUserRole();
+  const showWasteRemoval = isAdmin && isWasteRemovalVisible;
 
   const filterPartnerNativeApps = (apps: AppReference[]) =>
     apps.filter((app) => {
       const key = app.actionKey || app.id.replace('app-', '');
       if (key === 'tool-access') return isToolRentalsVisible;
-      if (key === 'waste-removal') return isAdmin;
+      if (key === 'waste-removal') return showWasteRemoval;
       return true;
     });
   
@@ -108,7 +109,7 @@ export const AppsLibraryDialog = ({
       loadAppsWithOverrides();
       setTempSelected(selectedApps);
     }
-  }, [open, selectedApps, isToolRentalsVisible, isAdmin]);
+  }, [open, selectedApps, isToolRentalsVisible, showWasteRemoval]);
   
   // External app form state
   const [externalAppName, setExternalAppName] = useState('');
