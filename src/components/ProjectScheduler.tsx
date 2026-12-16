@@ -11,10 +11,9 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Calendar as CalendarIcon, Clock, CheckCircle, Plus, Users, Settings, Zap, Trash2, Save, X, Target, AlertTriangle, TrendingUp, Brain, Mail, Printer, Info, Layers } from 'lucide-react';
+import { Calendar as CalendarIcon, Clock, Plus, Users, Settings2, Zap, Trash2, Save, X, Target, AlertTriangle, TrendingUp, Brain, Info, Layers, ChevronDown, ChevronRight } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { format, addDays, parseISO, addHours, isSameDay } from 'date-fns';
 import { Project } from '@/interfaces/Project';
@@ -24,7 +23,6 @@ import { useToast } from '@/hooks/use-toast';
 import { useResponsive } from '@/hooks/useResponsive';
 import {
   getScheduledFinishDate,
-  scheduleMeetsGoal,
   schedulingEngine,
 } from '@/utils/schedulingEngine';
 import {
@@ -41,8 +39,9 @@ import {
   ScheduleTempo,
   RemediationSuggestion,
 } from '@/interfaces/Scheduling';
-import { ScheduleGoalRemediationPanel } from '@/components/Scheduler/ScheduleGoalRemediationPanel';
+import { ScheduleResultsAccordion } from '@/components/Scheduler/ScheduleResultsAccordion';
 import { supabase } from '@/integrations/supabase/client';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { PhaseAssignment } from '@/components/PhaseAssignment';
 import { ProjectTeamAvailability } from '@/components/ProjectTeamAvailability';
 import { ProjectContractors } from '@/components/ProjectContractors';
@@ -301,6 +300,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
   const [schedulerAccordionCollapseSignal, setSchedulerAccordionCollapseSignal] = useState(0);
   /** True after kickoff dates have been loaded for this open - keeps Target dates accordion open. */
   const [schedulerWizardReady, setSchedulerWizardReady] = useState(false);
+  const [scheduleAccordionOpen, setScheduleAccordionOpen] = useState(true);
+  const [schedulingSettingsOpen, setSchedulingSettingsOpen] = useState(true);
   const [isComputing, setIsComputing] = useState(false);
   const [showCalendarView, setShowCalendarView] = useState(false);
   const [showScheduleView, setShowScheduleView] = useState(false);
@@ -1269,6 +1270,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
       const result = schedulingEngine.computeSchedule(schedulingInputs);
       setSchedulingResult(result);
       setSchedulerAccordionCollapseSignal((n) => n + 1);
+      setScheduleAccordionOpen(true);
+      setSchedulingSettingsOpen(false);
 
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
@@ -1894,6 +1897,59 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     const remainingHours = hours % 8;
     return remainingHours > 0 ? `${days}d ${Math.round(remainingHours * 10) / 10}h` : `${days}d`;
   };
+
+  const schedulerWizard = (
+    <SchedulerWizard
+      open={open}
+      autoAdvanceReady={schedulerWizardReady}
+      targetDate={targetDate}
+      setTargetDate={handleTargetDateChange}
+      dropDeadDate={dropDeadDate}
+      setDropDeadDate={handleDropDeadDateChange}
+      planningMode={planningMode}
+      setPlanningMode={setPlanningMode}
+      scheduleTempo={scheduleTempo}
+      setScheduleTempo={setScheduleTempo}
+      scheduleOptimizationMethod={scheduleOptimizationMethod}
+      setScheduleOptimizationMethod={setScheduleOptimizationMethod}
+      onPresetApply={applyPreset}
+      teamMembers={teamMembers as any}
+      addTeamMember={addTeamMember}
+      removeTeamMember={removeTeamMember}
+      updateTeamMember={updateTeamMember as any}
+      openCalendar={openCalendar}
+      onGenerateSchedule={computeAdvancedSchedule}
+      isComputing={isComputing}
+      onApplyOptimization={handleApplyOptimization}
+      onAssignWork={() => setShowPhaseAssignment(true)}
+      onOpenRiskManager={() => setShowRiskManager(true)}
+      onOpenSensitivity={() => setShowSensitivity(true)}
+      riskTolerance={riskTolerance}
+      setRiskTolerance={setRiskTolerance}
+      riskAdjustedDate={riskAdjustedDate}
+      quietHours={quietHours}
+      setQuietHours={setQuietHours}
+      lunchDuration={lunchDuration}
+      setLunchDuration={setLunchDuration}
+      scheduledCompletionDate={scheduledCompletionDate}
+      onOpenContractorScheduling={() => setShowContractors(true)}
+      collapseAccordionSignal={schedulerAccordionCollapseSignal}
+      noWorkOnHolidays={noWorkOnHolidays}
+      setNoWorkOnHolidays={setNoWorkOnHolidays}
+      onOpenAvailabilityAi={
+        aiSchedulerAvailabilityEnabled
+          ? (memberId) => {
+              setAvailabilityAiFocusMemberId(memberId ?? null);
+              setAvailabilityAiOpen(true);
+              if (user?.id) {
+                void loadContractorAvailabilityRoster(user.id).then(setAiContractorRoster);
+              }
+            }
+          : undefined
+      }
+    />
+  );
+
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1914,15 +1970,35 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
           </div>
           <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
             {schedulingResult && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-h-9 md:min-h-8"
-                onClick={() => setShowCalendarView(true)}
-              >
-                <CalendarIcon className="mr-2 h-4 w-4" />
-                Calendar View
-              </Button>
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-9 md:min-h-8"
+                  onClick={() => {
+                    setSchedulingSettingsOpen(true);
+                    requestAnimationFrame(() => {
+                      requestAnimationFrame(() => {
+                        document
+                          .getElementById('project-scheduler-settings-anchor')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      });
+                    });
+                  }}
+                >
+                  <Settings2 className="mr-2 h-4 w-4" />
+                  Edit Scheduling
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-9 md:min-h-8"
+                  onClick={() => setShowCalendarView(true)}
+                >
+                  <CalendarIcon className="mr-2 h-4 w-4" />
+                  Calendar View
+                </Button>
+              </>
             )}
             <PlanningToolWindowHeaderActions
               onCancel={() => onOpenChange(false)}
@@ -1956,145 +2032,58 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
 
         <ScrollArea className={cn('min-h-0 flex-1', PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME)}>
           <div className="space-y-6">
-            <SchedulerWizard 
-              open={open}
-              autoAdvanceReady={schedulerWizardReady}
-              targetDate={targetDate} 
-              setTargetDate={handleTargetDateChange} 
-              dropDeadDate={dropDeadDate} 
-              setDropDeadDate={handleDropDeadDateChange} 
-              planningMode={planningMode} 
-              setPlanningMode={setPlanningMode} 
-              scheduleTempo={scheduleTempo} 
-              setScheduleTempo={setScheduleTempo} 
-              scheduleOptimizationMethod={scheduleOptimizationMethod} 
-              setScheduleOptimizationMethod={setScheduleOptimizationMethod} 
-              onPresetApply={applyPreset} 
-              teamMembers={teamMembers as any} 
-              addTeamMember={addTeamMember} 
-              removeTeamMember={removeTeamMember} 
-              updateTeamMember={updateTeamMember as any} 
-              openCalendar={openCalendar} 
-              onGenerateSchedule={computeAdvancedSchedule} 
-              isComputing={isComputing} 
-              onApplyOptimization={handleApplyOptimization} 
-              onAssignWork={() => setShowPhaseAssignment(true)} 
-              onOpenRiskManager={() => setShowRiskManager(true)} 
-              onOpenSensitivity={() => setShowSensitivity(true)}
-              riskTolerance={riskTolerance} 
-              setRiskTolerance={setRiskTolerance} 
-              riskAdjustedDate={riskAdjustedDate}
-              quietHours={quietHours}
-              setQuietHours={setQuietHours}
-              lunchDuration={lunchDuration}
-              setLunchDuration={setLunchDuration}
-              scheduledCompletionDate={scheduledCompletionDate}
-              onOpenContractorScheduling={() => setShowContractors(true)}
-              collapseAccordionSignal={schedulerAccordionCollapseSignal}
-              noWorkOnHolidays={noWorkOnHolidays}
-              setNoWorkOnHolidays={setNoWorkOnHolidays}
-              onOpenAvailabilityAi={
-                aiSchedulerAvailabilityEnabled
-                  ? (memberId) => {
-                      setAvailabilityAiFocusMemberId(memberId ?? null);
-                      setAvailabilityAiOpen(true);
-                      if (user?.id) {
-                        void loadContractorAvailabilityRoster(user.id).then(setAiContractorRoster);
-                      }
-                    }
-                  : undefined
-              }
-            />
+            {schedulingResult ? (
+              <ScheduleResultsAccordion
+                open={scheduleAccordionOpen}
+                onOpenChange={setScheduleAccordionOpen}
+                schedulingResult={schedulingResult}
+                schedulingTasks={schedulingTasks}
+                teamMembers={teamMembers}
+                targetDate={targetDate}
+                dropDeadDate={dropDeadDate}
+                riskContingencyDays={lastRiskContingencyDays}
+                isApplyingRemediation={isComputing}
+                onApplyRemediation={applyRemediation}
+                onViewSchedule={() => setShowScheduleView(true)}
+                onPrintPdf={printToPDF}
+                onEmailSchedule={emailSchedule}
+              />
+            ) : null}
 
-            {/* Results - Show View Schedule button after generation */}
-            {schedulingResult && (
-              <div
-                id="project-scheduler-schedule-output-anchor"
-                className="space-y-4 scroll-mt-4"
+            {schedulingResult ? (
+              <Card
+                id="project-scheduler-settings-anchor"
+                className="scroll-mt-4"
               >
-                {(() => {
-                  const goalDate = targetDate ? new Date(`${targetDate}T12:00:00`) : null;
-                  const latestDate = dropDeadDate ? new Date(`${dropDeadDate}T12:00:00`) : null;
-                  const plannedFinish = getScheduledFinishDate(schedulingResult);
-                  const meetsGoal =
-                    goalDate != null &&
-                    scheduleMeetsGoal(schedulingResult, goalDate, lastRiskContingencyDays);
-
-                  return (
-                    <>
-                      <Alert className={meetsGoal ? undefined : 'border-border'}>
-                        <CheckCircle className="h-4 w-4" />
-                        <AlertDescription className="space-y-3">
-                          <div className="flex items-center justify-between flex-wrap gap-2">
-                            <span>
-                              Schedule generated with {schedulingResult.scheduledTasks.length} tasks
-                              {meetsGoal ? ' - on track for the goal date' : ''}
-                            </span>
-                            <Button
-                              onClick={() => setShowScheduleView(true)}
-                              className="h-8 text-xs"
-                              size="sm"
-                            >
-                              <CalendarIcon className="w-3.5 h-3.5 mr-1.5" />
-                              View Schedule
-                            </Button>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2 border-t pt-2">
-                            {plannedFinish ? (
-                              <Badge variant="secondary" className="text-xs">
-                                <Target className="mr-1 h-3 w-3" />
-                                Planned finish: {format(plannedFinish, 'MMM dd, yyyy')}
-                              </Badge>
-                            ) : null}
-                            {goalDate ? (
-                              <Badge variant="outline" className="text-xs">
-                                Goal: {format(goalDate, 'MMM dd, yyyy')}
-                              </Badge>
-                            ) : null}
-                            {latestDate ? (
-                              <Badge variant="outline" className="text-xs">
-                                Latest: {format(latestDate, 'MMM dd, yyyy')}
-                              </Badge>
-                            ) : null}
-                          </div>
-                        </AlertDescription>
-                      </Alert>
-
-                      {!meetsGoal && goalDate ? (
-                        <ScheduleGoalRemediationPanel
-                          goalDate={goalDate}
-                          latestDate={latestDate}
-                          plannedFinish={plannedFinish}
-                          riskContingencyDays={lastRiskContingencyDays}
-                          remediations={schedulingResult.remediations}
-                          warnings={schedulingResult.warnings}
-                          isApplying={isComputing}
-                          onApply={applyRemediation}
-                        />
-                      ) : null}
-                    </>
-                  );
-                })()}
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Button
-                    variant="outline"
-                    onClick={printToPDF}
-                    className="h-11 border-info/40 bg-info/10 text-xs text-info hover:bg-info/15 hover:text-info md:h-10 md:text-sm"
-                  >
-                    <Printer className="w-4 h-4 mr-1 md:mr-2" />
-                    <span className="truncate">Print PDF Schedule</span>
-                  </Button>
-                  <Button
-                    variant="outline"
-                    onClick={emailSchedule}
-                    className="h-11 border-success/40 bg-success/10 text-xs text-success hover:bg-success/15 hover:text-success md:h-10 md:text-sm"
-                  >
-                    <Mail className="w-4 h-4 mr-1 md:mr-2" />
-                    <span className="truncate">Email Schedule</span>
-                  </Button>
-                </div>
-              </div>
+                <Collapsible
+                  open={schedulingSettingsOpen}
+                  onOpenChange={setSchedulingSettingsOpen}
+                >
+                  <CardContent className="space-y-3 p-4">
+                    <CollapsibleTrigger asChild>
+                      <button
+                        type="button"
+                        className="-mx-1 flex w-full items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left hover:bg-muted/50"
+                      >
+                        <h3 className="flex min-w-0 items-center gap-2 text-sm font-medium">
+                          <Settings2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          <span>Scheduling Settings</span>
+                        </h3>
+                        {schedulingSettingsOpen ? (
+                          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        )}
+                      </button>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <div className="space-y-6 pt-1">{schedulerWizard}</div>
+                    </CollapsibleContent>
+                  </CardContent>
+                </Collapsible>
+              </Card>
+            ) : (
+              schedulerWizard
             )}
 
             {/* Old Configuration Section - REMOVED */}
