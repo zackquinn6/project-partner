@@ -1,8 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Dialog, DialogPortal, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Textarea } from '@/components/ui/textarea';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
 import { Loader2, ListChecks } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -22,30 +29,28 @@ import {
   PLANNING_TOOL_WINDOW_TITLE_CLASSNAME,
 } from '@/components/PlanningWizardSteps/planningToolWindowChrome';
 import {
-  ASSUMPTION_CATEGORY_LABELS,
-  ASSUMPTION_HANDLING_LABELS,
   areRunAssumptionsReadyForWorkflow,
   fetchRunAssumptions,
   registerRunAssumptionDecisions,
-  type AssumptionLevel,
   type AssumptionUserDecision,
   type RunAssumption,
 } from '@/utils/projectAssumptions';
-
-const LEVEL_LABELS: Record<AssumptionLevel, string> = {
-  foundation: 'Every project',
-  template: 'This project',
-};
 
 type DraftRow = {
   statement: string;
   decision: AssumptionUserDecision | null;
 };
 
+function isReviewableAssumption(assumption: RunAssumption): boolean {
+  return assumption.sourceLevel === 'template';
+}
+
 function draftFromAssumption(assumption: RunAssumption): DraftRow {
   let decision: AssumptionUserDecision | null = null;
   if (assumption.excludedAt !== null) decision = 'does_not_apply';
   else if (assumption.acknowledgedAt !== null) decision = 'agreed';
+  // Foundation / general assumptions do not require customer review.
+  else if (assumption.sourceLevel === 'foundation') decision = 'agreed';
   return { statement: assumption.statement, decision };
 }
 
@@ -90,21 +95,23 @@ export function AssumptionsWindow({
     void load();
   }, [open, load]);
 
-  const groups = useMemo(() => {
-    const byLevel: Record<AssumptionLevel, RunAssumption[]> = { foundation: [], template: [] };
-    for (const assumption of assumptions) byLevel[assumption.sourceLevel].push(assumption);
-    return (['template', 'foundation'] as const)
-      .filter((level) => byLevel[level].length > 0)
-      .map((level) => ({ level, items: byLevel[level] }));
-  }, [assumptions]);
+  const reviewableAssumptions = useMemo(
+    () => assumptions.filter(isReviewableAssumption),
+    [assumptions]
+  );
+
+  const generalAssumptions = useMemo(
+    () => assumptions.filter((a) => a.sourceLevel === 'foundation'),
+    [assumptions]
+  );
 
   const allDecided = useMemo(() => {
-    if (assumptions.length === 0) return true;
-    return assumptions.every((a) => {
+    if (reviewableAssumptions.length === 0) return true;
+    return reviewableAssumptions.every((a) => {
       const draft = drafts[a.id];
       return draft != null && draft.decision !== null && draft.statement.trim() !== '';
     });
-  }, [assumptions, drafts]);
+  }, [reviewableAssumptions, drafts]);
 
   const updateDraft = (id: string, patch: Partial<DraftRow>) => {
     setDrafts((prev) => {
@@ -114,9 +121,23 @@ export function AssumptionsWindow({
     });
   };
 
+  const handleConfirmAll = () => {
+    if (saving || reviewableAssumptions.length === 0) return;
+    toast.warning('Confirm All marks every condition as agreed. Review each line individually when you can.');
+    setDrafts((prev) => {
+      const next = { ...prev };
+      for (const assumption of reviewableAssumptions) {
+        const current = next[assumption.id];
+        if (!current) continue;
+        next[assumption.id] = { ...current, decision: 'agreed' };
+      }
+      return next;
+    });
+  };
+
   const handleSaveAndClose = async () => {
     if (!currentProjectRun?.id) return;
-    if (assumptions.length > 0 && !allDecided) {
+    if (reviewableAssumptions.length > 0 && !allDecided) {
       toast.message('Agree or mark does not apply for every condition before saving.');
       return;
     }
@@ -125,13 +146,23 @@ export function AssumptionsWindow({
       if (assumptions.length > 0) {
         const decisions = assumptions.map((a) => {
           const draft = drafts[a.id];
-          if (!draft || draft.decision === null) {
-            throw new Error('Every condition needs a decision');
+          if (isReviewableAssumption(a)) {
+            if (!draft || draft.decision === null) {
+              throw new Error('Every condition needs a decision');
+            }
+            return {
+              id: a.id,
+              statement: draft.statement.trim(),
+              decision: draft.decision,
+            };
           }
+          // Foundation: auto-agree; preserve prior does_not_apply if already set.
+          const decision: AssumptionUserDecision =
+            draft?.decision === 'does_not_apply' ? 'does_not_apply' : 'agreed';
           return {
             id: a.id,
-            statement: draft.statement.trim(),
-            decision: draft.decision,
+            statement: (draft?.statement ?? a.statement).trim(),
+            decision,
           };
         });
         await registerRunAssumptionDecisions(currentProjectRun.id, decisions);
@@ -236,73 +267,106 @@ export function AssumptionsWindow({
               <p className="text-sm text-muted-foreground">No conditions on this run.</p>
             ) : (
               <div className="space-y-4">
-                {groups.map((group) => (
-                  <div key={group.level} className="space-y-2">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      {LEVEL_LABELS[group.level]}
-                    </p>
-                    {group.items.map((assumption) => {
-                      const draft = drafts[assumption.id] ?? draftFromAssumption(assumption);
-                      return (
-                        <div
-                          key={assumption.id}
-                          className="rounded-md border bg-background/50 p-3 space-y-2"
-                        >
-                          <Textarea
-                            value={draft.statement}
-                            onChange={(e) => {
-                              const nextStatement = e.target.value;
-                              updateDraft(assumption.id, {
-                                statement: nextStatement,
-                                // Edited text must be re-confirmed before register.
-                                decision:
-                                  nextStatement.trim() !== assumption.statement.trim()
-                                    ? null
-                                    : draft.decision,
-                              });
-                            }}
-                            rows={3}
-                            className="text-sm"
-                            disabled={saving}
-                          />
-                          <div className="flex flex-wrap gap-1">
-                            <Badge variant="outline" className="text-[10px]">
-                              {ASSUMPTION_CATEGORY_LABELS[assumption.category]}
-                            </Badge>
-                            <Badge
-                              variant={assumption.handling === 'accepted' ? 'secondary' : 'outline'}
-                              className="text-[10px]"
-                            >
-                              {ASSUMPTION_HANDLING_LABELS[assumption.handling]}
-                            </Badge>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={draft.decision === 'agreed' ? 'default' : 'outline'}
-                              disabled={saving || draft.statement.trim() === ''}
-                              onClick={() => updateDraft(assumption.id, { decision: 'agreed' })}
-                            >
-                              Agree
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant={draft.decision === 'does_not_apply' ? 'secondary' : 'outline'}
-                              disabled={saving || draft.statement.trim() === ''}
-                              onClick={() =>
-                                updateDraft(assumption.id, { decision: 'does_not_apply' })
-                              }
-                            >
-                              Does not apply
-                            </Button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                {reviewableAssumptions.length > 0 ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-end">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={saving}
+                        onClick={handleConfirmAll}
+                      >
+                        Confirm All
+                      </Button>
+                    </div>
+                    <div className="rounded-md border">
+                      <Table wrapperClassName="overflow-visible">
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead className="h-9 px-3">Condition</TableHead>
+                            <TableHead className="h-9 w-[1%] whitespace-nowrap px-3 text-right">
+                              Decision
+                            </TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {reviewableAssumptions.map((assumption) => {
+                            const draft =
+                              drafts[assumption.id] ?? draftFromAssumption(assumption);
+                            return (
+                              <TableRow key={assumption.id}>
+                                <TableCell className="px-3 py-2 align-middle text-sm leading-snug">
+                                  {draft.statement}
+                                </TableCell>
+                                <TableCell className="px-3 py-2 align-middle">
+                                  <div className="flex flex-nowrap items-center justify-end gap-1.5">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant={
+                                        draft.decision === 'agreed' ? 'default' : 'outline'
+                                      }
+                                      disabled={saving || draft.statement.trim() === ''}
+                                      onClick={() =>
+                                        updateDraft(assumption.id, { decision: 'agreed' })
+                                      }
+                                    >
+                                      Agree
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant={
+                                        draft.decision === 'does_not_apply'
+                                          ? 'secondary'
+                                          : 'outline'
+                                      }
+                                      disabled={saving || draft.statement.trim() === ''}
+                                      onClick={() =>
+                                        updateDraft(assumption.id, {
+                                          decision: 'does_not_apply',
+                                        })
+                                      }
+                                    >
+                                      Does not apply
+                                    </Button>
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })}
+                        </TableBody>
+                      </Table>
+                    </div>
                   </div>
-                ))}
+                ) : null}
+
+                {generalAssumptions.length > 0 ? (
+                  <Accordion type="single" collapsible className="w-full">
+                    <AccordionItem value="general-assumptions" className="rounded-lg border px-3">
+                      <AccordionTrigger className="py-3 text-sm font-semibold hover:no-underline">
+                        General assumptions ({generalAssumptions.length})
+                      </AccordionTrigger>
+                      <AccordionContent className="pb-3 pt-0">
+                        <p className="mb-2 text-xs text-muted-foreground">
+                          App and guarantee baselines that do not change for this project. No
+                          decision is needed here.
+                        </p>
+                        <ul className="space-y-1.5">
+                          {generalAssumptions.map((assumption) => (
+                            <li
+                              key={assumption.id}
+                              className="border-t border-border/60 py-1.5 text-sm leading-snug text-muted-foreground first:border-t-0 first:pt-0"
+                            >
+                              {assumption.statement}
+                            </li>
+                          ))}
+                        </ul>
+                      </AccordionContent>
+                    </AccordionItem>
+                  </Accordion>
+                ) : null}
               </div>
             )}
           </div>
