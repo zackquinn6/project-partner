@@ -354,33 +354,35 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
                       variant="default"
                       size="sm"
                       onClick={() => onOpenAvailabilityAi(null)}
-                      className="w-full h-9 text-xs"
+                      className="w-1/2 h-9 text-xs"
                     >
                       <Sparkles className="w-3.5 h-3.5 mr-1.5" />
-                      Describe availability
+                      Customize Availability
                     </Button>
                   )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleCustomizeAvailability}
-                    className="w-full h-9 text-xs"
-                  >
-                    <Users className="w-3.5 h-3.5 mr-1.5" />
-                    Customize Your Team&apos;s Availability
-                  </Button>
-                  {onOpenContractorScheduling && (
+                  <div className="flex gap-2">
                     <Button
-                      type="button"
                       variant="outline"
                       size="sm"
-                      onClick={onOpenContractorScheduling}
-                      className="w-full h-9 text-xs"
+                      onClick={handleCustomizeAvailability}
+                      className="h-8 flex-1 px-2 text-xs"
                     >
-                      <Briefcase className="w-3.5 h-3.5 mr-1.5" />
-                      Add contractor scheduling
+                      <Users className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                      Edit Availability
                     </Button>
-                  )}
+                    {onOpenContractorScheduling && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={onOpenContractorScheduling}
+                        className="h-8 flex-1 px-2 text-xs"
+                      >
+                        <Briefcase className="w-3.5 h-3.5 mr-1.5 shrink-0" />
+                        Add contractor scheduling
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
             </CollapsibleContent>
