@@ -54,7 +54,10 @@ import { RiskManagementWindow } from '@/components/RiskManagementWindow';
 import { ScheduleSensitivity } from './Scheduler/ScheduleSensitivity';
 import { ScheduleViewDialog } from '@/components/ScheduleViewDialog';
 import { autoRegenerateSchedule } from '@/utils/autoScheduleRegeneration';
-import { finishDateFromScheduleEventsBlob } from '@/utils/estimatedFinishDate';
+import {
+  finishDateFromScheduleEvents,
+  finishDateFromScheduleEventsBlob,
+} from '@/utils/estimatedFinishDate';
 import { recordProjectScheduleRevision } from '@/utils/recordProjectScheduleRevision';
 import { collectMemberBlackoutDates, toEngineWorker } from '@/utils/buildWorkerAvailability';
 import { usHolidaysInRange } from '@/utils/usHolidays';
@@ -169,11 +172,6 @@ function addCalendarDays(dateStr: string, n: number): string {
   return toDateInputValue(d) as string;
 }
 
-function formatGoalDateLabel(value: string | null | undefined): string | null {
-  const dateOnly = toDateInputValue(value);
-  if (!dateOnly) return null;
-  return format(new Date(`${dateOnly}T12:00:00`), 'MMMM dd, yyyy');
-}
 const planningModes: {
   mode: PlanningMode;
   name: string;
@@ -1953,6 +1951,16 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     />
   );
 
+  // Timeline banner: scheduled finish only - never the kickoff goal date.
+  const timelineDetail = useMemo(() => {
+    const liveFinish = schedulingResult
+      ? getScheduledFinishDate(schedulingResult)
+      : scheduledCompletionDate;
+    const finish = liveFinish ?? finishDateFromScheduleEvents(projectRun);
+    if (!finish || Number.isNaN(finish.getTime())) return 'Not Yet Scheduled';
+    return format(finish, 'MMMM d, yyyy');
+  }, [schedulingResult, scheduledCompletionDate, projectRun?.schedule_events]);
+
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
@@ -2037,7 +2045,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
         <PlanningToolContextBanner
           projectRun={projectRun}
           label="Timeline"
-          detail={formatGoalDateLabel(projectRun?.initial_timeline)}
+          detail={timelineDetail}
         />
 
         <ScrollArea className={cn('min-h-0 flex-1', PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME)}>
