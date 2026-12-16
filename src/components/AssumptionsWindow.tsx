@@ -268,25 +268,25 @@ export function AssumptionsWindow({
             ) : (
               <div className="space-y-4">
                 {reviewableAssumptions.length > 0 ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-end">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={saving}
-                        onClick={handleConfirmAll}
-                      >
-                        Confirm All
-                      </Button>
-                    </div>
-                    <div className="rounded-md border">
+                  <div className="rounded-md border">
                       <Table wrapperClassName="overflow-visible">
                         <TableHeader>
                           <TableRow>
                             <TableHead className="h-9 px-3">Condition</TableHead>
                             <TableHead className="h-9 w-[1%] whitespace-nowrap px-3 text-right">
-                              Decision
+                              <div className="flex items-center justify-end gap-2">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2 text-xs"
+                                  disabled={saving}
+                                  onClick={handleConfirmAll}
+                                >
+                                  Confirm All
+                                </Button>
+                                <span>Decision</span>
+                              </div>
                             </TableHead>
                           </TableRow>
                         </TableHeader>
@@ -338,7 +338,6 @@ export function AssumptionsWindow({
                           })}
                         </TableBody>
                       </Table>
-                    </div>
                   </div>
                 ) : null}
 
