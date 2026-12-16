@@ -84,7 +84,7 @@ BEGIN
   -- -------------------------------------------------------------------------
   UPDATE public.project_risk_rules rul
   SET
-    target_id = v_keep_leveler::text,
+    target_id = v_keep_leveler,
     rationale = replace(
       replace(rul.rationale, 'add self-leveler after a flatness fail', 'need the Self-Leveler Application branch after a flatness fail'),
       'unplanned self-leveler buy',
@@ -93,7 +93,7 @@ BEGIN
     updated_at = now()
   WHERE rul.project_id = v_project_id
     AND rul.target_kind = 'template_risk'
-    AND rul.target_id = v_drop_leveler::text;
+    AND rul.target_id = v_drop_leveler;
 
   IF EXISTS (
     SELECT 1 FROM public.project_risks r
@@ -202,11 +202,11 @@ BEGIN
     WHERE rul.project_id = v_project_id
       AND rul.target_kind = 'template_risk'
       AND rul.target_id IN (
-        v_drop_silica::text,
-        v_drop_grout::text,
-        v_drop_waste_combo::text,
-        v_drop_leveler::text,
-        v_drop_oos::text
+        v_drop_silica,
+        v_drop_grout,
+        v_drop_waste_combo,
+        v_drop_leveler,
+        v_drop_oos
       )
   ) THEN
     RAISE EXCEPTION 'project_risk_rules still target a deleted Tile register risk.';
