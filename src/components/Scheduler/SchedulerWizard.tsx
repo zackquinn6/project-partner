@@ -321,7 +321,7 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
                   {!hasAvailabilitySelected ? (
                     <span className="inline-flex items-center gap-1 rounded-full border border-warning-soft/40 bg-warning-soft/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-warning-soft">
                       <AlertCircle className="h-3 w-3 shrink-0" aria-hidden />
-                      Needed
+                      Missing
                     </span>
                   ) : null}
                 </h3>
@@ -888,7 +888,8 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
               >
                 <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
                 <span>
-                  No availability windows yet - the scheduler has nowhere to place work.
+                  No availability windows yet - set in{' '}
+                  <span className="underline underline-offset-2">availability tab</span>
                 </span>
               </button>
             ) : null}
