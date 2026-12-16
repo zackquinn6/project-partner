@@ -53,7 +53,7 @@ export const PLANNING_TOOLS: {
     benefit: 'Align on what success needs for this run',
     purpose: 'Align on what success needs for this run',
     keyTakeaway: 'Set expectations up front',
-    doneWhen: 'Every condition is agreed or marked does not apply',
+    doneWhen: 'Every condition is agreed or marked Can\'t confirm',
   },
   {
     id: 'schedule',

@@ -138,7 +138,7 @@ export function AssumptionsWindow({
   const handleSaveAndClose = async () => {
     if (!currentProjectRun?.id) return;
     if (reviewableAssumptions.length > 0 && !allDecided) {
-      toast.message('Agree or mark does not apply for every condition before saving.');
+      toast.message('Agree or choose Can\'t confirm for every condition before saving.');
       return;
     }
     setSaving(true);
@@ -169,7 +169,7 @@ export function AssumptionsWindow({
         const refreshed = await fetchRunAssumptions(currentProjectRun.id);
         setAssumptions(refreshed);
         if (!areRunAssumptionsReadyForWorkflow(refreshed)) {
-          toast.message('Agree or mark does not apply for every condition before saving.');
+          toast.message('Agree or choose Can\'t confirm for every condition before saving.');
           return;
         }
       }
@@ -329,7 +329,7 @@ export function AssumptionsWindow({
                                         })
                                       }
                                     >
-                                      Does not apply
+                                      Can't confirm
                                     </Button>
                                   </div>
                                 </TableCell>
