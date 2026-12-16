@@ -2,6 +2,7 @@ import type { Project } from '@/interfaces/Project';
 import type { ProjectRun } from '@/interfaces/ProjectRun';
 import { parseProjectCategoryField } from '@/utils/catalogProjectFilters';
 import { parseProjectChallengeItems } from '@/utils/projectChallengeItems';
+import { parseProjectCustomWorkExamples } from '@/utils/projectCustomWorkExamples';
 import { parseQualityControlSettingsColumn } from '@/utils/qualityControlSettings';
 import { parseQualityGoalColumn } from '@/utils/qualityGoal';
 
@@ -64,6 +65,7 @@ export function projectRunFromSupabaseRow(freshRun: Record<string, unknown>): Pr
     projectChallenges:
       typeof freshRun.project_challenges === 'string' ? freshRun.project_challenges : undefined,
     projectChallengeItems: parseProjectChallengeItems(freshRun.project_challenge_items),
+    customWorkExamples: parseProjectCustomWorkExamples(freshRun.custom_work_examples),
     isManualEntry: Boolean(freshRun.is_manual_entry),
     createdAt: new Date(freshRun.created_at as string),
     updatedAt: new Date(freshRun.updated_at as string),

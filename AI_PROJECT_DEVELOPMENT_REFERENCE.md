@@ -61,7 +61,7 @@ Tools, materials, project families (root `projects`), and `project_categories` a
 - Respect capable DIYers - never `simply`, `easy`, `just`, `anyone can`, or beginner-flattery.
 - No rental transaction framing (`Rent ladders`, kit/package commerce language). PP does not sell kits; describe the work and result.
 - No em-dashes, exclamation marks, or emojis in customer-facing prose.
-- `projects.description` and challenge copy: see Step 10 (length and neutral tone still apply).
+- `projects.description`, challenge copy, and `custom_work_examples`: see Step 10 (length and neutral tone still apply).
 
 ---
 
@@ -124,7 +124,7 @@ Read the current state first, then author. Produce a per-step matrix over **all*
 | Quality goal levels (3 rows) | `project_quality_levels` | 11 |
 | Quality-gated steps | `operation_steps.min_quality_goal` | 11 |
 
-Project-level components audited once: `project_risks` (Step 4, including component and scores on every row), `projects.description` / `project_challenges` / `project_challenge_items` (Step 10), `project_quality_levels` (Step 11, all three levels), `scheduling_prerequisites` (§E), catalog header (§D).
+Project-level components audited once: `project_risks` (Step 4, including component and scores on every row), `projects.description` / `project_challenges` / `project_challenge_items` / `custom_work_examples` (Step 10), `project_quality_levels` (Step 11, all three levels), `scheduling_prerequisites` (§E), catalog header (§D).
 
 **Check the JSON shape against the component that reads it, not against what is already stored.** Step JSON written by an older authoring surface can be structurally stale (for example tool rows keyed on `coreItemId` render with no name in `CompactToolsTable`). A populated column is not the same as a working one.
 
@@ -370,7 +370,7 @@ Call the **`_internal`** function from migrations. The un-suffixed `rebuild_phas
 - **Migration SQL:** Runnable as-is; **RAISE** when prerequisites missing; **idempotent** stable UUIDs + `ON CONFLICT` where appropriate (e.g. `(step_id, instruction_level)` for `step_instructions`).
 - **UUID literals:** Last group after final hyphen = **exactly 12 hex digits** or PostgreSQL raises `22P02`.
 - **Draft vs ship (§H.5):** During authoring, one SQL file per guide step per project slug so steps can be applied and fixed independently. Before commit, concatenate those files in H.3 order into **one** `<slug>_<scope>_bundle.sql` and remove the per-step drafts from `supabase/migrations/`. Never leave two competing Step N ship files for the same slug/scope; extra templates in one build-out → another `DO $$ … $$` block in the **same** bundle. Filename: `YYYYMMDDHHMMSS_<slug>_…` - **no** `project_id` in the name.
-- **Same template across steps:** Steps **3–9** use the same `v_project_id` and the same **`operation_steps.id`** values from **Step 1**. **Step 2** touches only **`step_instructions`**. **Step 10** touches only **`projects`** (`description`, `project_challenges`, `project_challenge_items`).
+- **Same template across steps:** Steps **3–9** use the same `v_project_id` and the same **`operation_steps.id`** values from **Step 1**. **Step 2** touches only **`step_instructions`**. **Step 10** touches only **`projects`** (`description`, `project_challenges`, `project_challenge_items`, `custom_work_examples`).
 - **Steps 5–6 bootstrap:** Insert missing **`public.tools`** / **`public.materials`** by `name` when absent (every NOT NULL / constrained column—tool **`category`** ∈ `PPE`, `Hand Tool`, `Power Tool`, `Other`). Step **6** repeats the **same tools** list as step 5. Step **7** = **no** tool/material catalog inserts.
 - After bootstrap, resolve library IDs or **RAISE**—no orphan JSON with fake ids.
 
@@ -447,6 +447,7 @@ Author when creating/revising a template or in Step 10 (description/challenges).
 | `description` | string \| null | Step 10; ≤200 chars; structured product blurb |
 | `project_challenges` | string \| null | Step 10; ≤200 chars; short summary of the **hardest parts** (accordion / admin; see Step 10) |
 | `project_challenge_items` | jsonb array \| null | Step 10; Match bullets `{id, title, detail, display_order}` (see Step 10) |
+| `custom_work_examples` | jsonb array \| null | Step 10; Scope custom-work starters `{id, title, detail, display_order}` (see Step 10) |
 | `category` | string[] \| null | Catalog tags |
 | `cover_image`, `images`, `icon` | media URLs | Catalog visuals; do not invent URLs |
 | `effort_level` | string \| null | e.g. Low / Medium / High (app: `Project.effortLevel`) |
@@ -778,7 +779,7 @@ Related tables, all part of a complete PFMEA:
 
 **Scores default to 10 (worst case) until the author sets a lower value with evidence.** Do not invent a driver or a control strength to fill a column - unclassified drivers remain a real state. Do not invent a middle score (for example 5) to make a line look rated.
 
-### Step 10 — `projects.description` + `projects.project_challenges` + `projects.project_challenge_items`
+### Step 10 — `projects.description` + `projects.project_challenges` + `projects.project_challenge_items` + `projects.custom_work_examples`
 
 Touches those `projects` columns (plus cache rebuild only if somehow structure changed; normally not). Follow [Shared vocab and presentation](#shared-vocab-and-presentation) and the Toolio brand guide for audience, bans, and punctuation. No em-dashes in any authored string (see Non-negotiables). Toolio mirrors `name` / `description` / cover from this presentation SoT.
 
@@ -787,6 +788,7 @@ Touches those `projects` columns (plus cache rebuild only if somehow structure c
 | `description` | ≤200 chars. Structured product blurb: what the work is and what it achieves. Outcome-first; no rental-commerce framing |
 | `project_challenges` | ≤200 chars. Short summary of the hardest parts for accordion / admin. Neutral tone: do **not** sell or scare; focus on difficulty (physical demand, precision, prep, mess, hard-to-recover failure modes), not a full risk register (Step 4 / Risk Radar) |
 | `project_challenge_items` | jsonb array or null. **Match decision tool:** ordered bullets shown on Project Match. Each item: `id` (stable slug), `title` (short bullet), `detail` (learn-more body), `display_order` (number). Same neutral tone as `project_challenges`. Omit the array (null) when the template has no Match bullets yet - do not invent filler |
+| `custom_work_examples` | jsonb array or null. **Scope step 4 starters:** 3-5 project-specific examples of **non-standard** adjacent work a DIYer might add during this project. Each item: `id` (stable slug), `title` (phase name seed), `detail` (one-line scope/outcome), `display_order` (number). Exclude work that belongs as prime / alternate / if-necessary (baseboard, toilet reinstall, underlayment choices, etc.). Examples are inspiration only; the user creates and manages custom phases. Omit the array (null) when none yet - do not invent filler |
 
 If the user is uncomfortable with the listed challenges, they may choose not to move forward; that is intentional. Write so a quick read surfaces the real hard parts without hype or hedging.
 
@@ -970,6 +972,7 @@ Living changelog for **guide and planning-standard rule changes only**. Append a
 
 | Date | Change | Why |
 | ---- | ------ | --- |
+| 2026-12-16 | Step 10 adds `custom_work_examples` jsonb for Scope custom-work starters (`id`/`title`/`detail`/`display_order`); 3-5 non-standard adjacent-work examples per template; not if-necessary ops | Scope step 4 needed project-specific inspiration without turning starters into catalog operations |
 | 2026-12-16 | Master role: shared naming, vocab/presentation, brand reference (Toolio Customer Comms Guide), where-learnings-go protocol; Toolio specialty guide defers here. §H.4 / Step 10 require master naming + brand. Planning standard `shared-diy-audience` | One SoT for tools/projects across PP and Toolio; brand stays on Toolio; specialty keeps rental-only rules |
 | 2026-11-11 | §H.4: tools, materials, project families, and categories are shared items with Toolio (match by `vocab_name_key`, never set `public_key`, never `DELETE`; removal is a two-sided request). Step 5/6 entries carry `library_id` | Project Partner and Toolio link: shared keys, delete guard, and the step entry shape from the phase 3 load |
 | 2026-09-24 | Revision history + `.cursor/rules/ai-project-dev-guide.mdc` continuous improvement: update the guide only when durable rules/fields change; do not append history for ordinary catalog content or project build-out migrations | Using the guide to create content was incorrectly treated as a guide update |

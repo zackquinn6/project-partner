@@ -44,6 +44,7 @@ import { getPlanningToolById } from '../KickoffSteps/ProjectToolsStep';
 import { formatProjectSizeDetail } from '@/utils/projectRunDisplayName';
 import { getDefaultHomeIdForUser } from '@/utils/ensureDefaultHome';
 import { parseCustomizationDecisions } from '@/utils/customizationDecisions';
+import { parseProjectCustomWorkExamples } from '@/utils/projectCustomWorkExamples';
 import { cn } from '@/lib/utils';
 import { useSteppedAutoAdvance } from '@/hooks/useSteppedAutoAdvance';
 
@@ -116,6 +117,10 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
 
   const [showPhaseBrowser, setShowPhaseBrowser] = useState(false);
   const [showCustomWorkManager, setShowCustomWorkManager] = useState(false);
+  const [customWorkDraft, setCustomWorkDraft] = useState<{ name: string; description: string }>({
+    name: '',
+    description: '',
+  });
   const [showSpacesWindow, setShowSpacesWindow] = useState(false);
   const [focusSpaceId, setFocusSpaceId] = useState<string | null>(null);
   const [homeName, setHomeName] = useState<string>('');
@@ -199,6 +204,14 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
   // Get template project to access scaling unit and item type
   const templateProject = currentProjectRun?.projectId
     ? projects.find(p => p.id === currentProjectRun.projectId)
+
+  const customWorkExamples = useMemo(() => {
+    const fromRun = currentProjectRun?.customWorkExamples;
+    if (Array.isArray(fromRun) && fromRun.length > 0) {
+      return parseProjectCustomWorkExamples(fromRun);
+    }
+    return parseProjectCustomWorkExamples(templateProject?.customWorkExamples);
+  }, [currentProjectRun?.customWorkExamples, templateProject?.customWorkExamples]);
     : null;
   const scalingUnit = templateProject?.scalingUnit || currentProjectRun?.scalingUnit || 'per item';
 
@@ -1147,6 +1160,11 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
     </div>
   );
 
+  const openCustomWorkManager = (draft?: { name: string; description: string }) => {
+    setCustomWorkDraft(draft ?? { name: '', description: '' });
+    setShowCustomWorkManager(true);
+  };
+
   const CustomWorkActions = () => (
     <div className="flex flex-row items-center gap-2">
       <Button
@@ -1161,7 +1179,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         type="button"
         size="sm"
         variant="outline"
-        onClick={() => setShowCustomWorkManager(true)}
+        onClick={() => openCustomWorkManager()}
         className="flex-1 text-xs sm:flex-none"
       >
         Add Custom Work
@@ -1439,6 +1457,45 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
                 </AccordionTrigger>
                 <AccordionContent className="border-t bg-muted/10 px-4 pb-4 pt-4 md:px-5">
                   <div className="space-y-4">
+                    {customWorkExamples.length > 0 ? (
+                      <Card>
+                        <CardHeader className={isMobile ? 'pb-3' : ''}>
+                          <CardTitle className="text-base font-semibold">
+                            Examples
+                          </CardTitle>
+                          <CardDescription className="text-xs">
+                            Outside the built-in plan. Selecting one opens a blank custom phase you own and edit.
+                          </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                          <div className="flex flex-col gap-2">
+                            {customWorkExamples.map((example) => (
+                              <Button
+                                key={example.id}
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-auto justify-start whitespace-normal px-3 py-2 text-left"
+                                onClick={() =>
+                                  openCustomWorkManager({
+                                    name: example.title,
+                                    description: example.detail,
+                                  })
+                                }
+                              >
+                                <span className="flex min-w-0 flex-col gap-0.5">
+                                  <span className="text-sm font-medium">{example.title}</span>
+                                  <span className="text-xs font-normal text-muted-foreground">
+                                    {example.detail}
+                                  </span>
+                                </span>
+                              </Button>
+                            ))}
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ) : null}
+
                     <Card>
                       <CardHeader className={isMobile ? 'pb-3' : ''}>
                         <CardTitle className="text-base font-semibold">
@@ -1603,14 +1660,21 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         currentProjectId={currentProjectRun.projectId}
         onAddCustomWork={() => {
           setShowPhaseBrowser(false);
-          setShowCustomWorkManager(true);
+          openCustomWorkManager();
         }}
       />
 
       <SimplifiedCustomWorkManager
         open={showCustomWorkManager}
-        onOpenChange={setShowCustomWorkManager}
+        onOpenChange={(nextOpen) => {
+          setShowCustomWorkManager(nextOpen);
+          if (!nextOpen) {
+            setCustomWorkDraft({ name: '', description: '' });
+          }
+        }}
         onCreateCustomWork={handleAddCustomUnplannedWork}
+        initialName={customWorkDraft.name}
+        initialDescription={customWorkDraft.description}
       />
 
       {/* Project Spaces Window */}

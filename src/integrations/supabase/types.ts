@@ -4651,6 +4651,7 @@ export type Database = {
           progress_reporting_style: string | null
           project_challenge_items: Json | null
           project_challenges: string | null
+          custom_work_examples: Json | null
           project_id: string | null
           project_leader: string | null
           project_photos: Json | null
@@ -4683,6 +4684,7 @@ export type Database = {
           current_step_id?: string | null
           custom_project_name?: string | null
           customization_decisions?: Json | null
+          custom_work_examples?: Json | null
           description?: string | null
           effort_level?: string | null
           end_date?: string | null
@@ -4750,6 +4752,7 @@ export type Database = {
           current_step_id?: string | null
           custom_project_name?: string | null
           customization_decisions?: Json | null
+          custom_work_examples?: Json | null
           description?: string | null
           effort_level?: string | null
           end_date?: string | null
@@ -4847,6 +4850,7 @@ export type Database = {
           phases: Json | null
           project_challenge_items: Json | null
           project_challenges: string | null
+          custom_work_examples: Json | null
           project_type: string | null
           public_key: string | null
           publish_status: string | null
@@ -4869,6 +4873,7 @@ export type Database = {
           category?: string[] | null
           cover_image?: string | null
           created_at?: string
+          custom_work_examples?: Json | null
           description?: string | null
           effort_level?: string | null
           estimated_cost?: string | null
@@ -4910,6 +4915,7 @@ export type Database = {
           category?: string[] | null
           cover_image?: string | null
           created_at?: string
+          custom_work_examples?: Json | null
           description?: string | null
           effort_level?: string | null
           estimated_cost?: string | null

@@ -31,6 +31,7 @@ import { copyQualityLevelsToProjectRun } from '@/utils/projectQualityLevels';
 import { copyAssumptionsToProjectRun } from '@/utils/projectAssumptions';
 import { parseProjectCategoryField } from '@/utils/catalogProjectFilters';
 import { parseProjectChallengeItems } from '@/utils/projectChallengeItems';
+import { parseProjectCustomWorkExamples } from '@/utils/projectCustomWorkExamples';
 import { assembleProjectRunBudget } from '@/utils/projectBudgetSync';
 
 function parseCompletedStepsColumn(value: unknown): string[] {
@@ -623,6 +624,10 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
               Array.isArray(projectData.projectChallengeItems) && projectData.projectChallengeItems.length > 0
                 ? projectData.projectChallengeItems
                 : null,
+            custom_work_examples:
+              Array.isArray(projectData.customWorkExamples) && projectData.customWorkExamples.length > 0
+                ? projectData.customWorkExamples
+                : null,
             project_type: projectData.projectType?.toLowerCase() === 'secondary' ? 'secondary' : 'primary',
             revision_number: 0,
           })
@@ -896,10 +901,13 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
       // Update additional fields that the function doesn't handle
       const hasChallengeItems =
         Array.isArray(project.projectChallengeItems) && project.projectChallengeItems.length > 0;
+      const hasCustomWorkExamples =
+        Array.isArray(project.customWorkExamples) && project.customWorkExamples.length > 0;
       if (
         customName ||
         project.projectChallenges ||
         hasChallengeItems ||
+        hasCustomWorkExamples ||
         project.scalingUnit ||
         project.estimatedTimePerUnit
       ) {
@@ -909,6 +917,7 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
             custom_project_name: customName || null,
             project_challenges: project.projectChallenges || null,
             project_challenge_items: hasChallengeItems ? project.projectChallengeItems : null,
+            custom_work_examples: hasCustomWorkExamples ? project.customWorkExamples : null,
             scaling_unit: project.scalingUnit || null,
             estimated_time_per_unit: project.estimatedTimePerUnit || null
           })
@@ -1071,6 +1080,12 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
               ? projectRunData.projectChallengeItems
               : null;
         }
+        if (projectRunData.customWorkExamples !== undefined) {
+          updateFields.custom_work_examples =
+            Array.isArray(projectRunData.customWorkExamples) && projectRunData.customWorkExamples.length > 0
+              ? projectRunData.customWorkExamples
+              : null;
+        }
         
         // Always update (at minimum updated_at, but usually description and other fields too)
         const { error: updateError } = await supabase
@@ -1194,6 +1209,10 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
         project_challenge_items:
           Array.isArray(project.projectChallengeItems) && project.projectChallengeItems.length > 0
             ? project.projectChallengeItems
+            : null,
+        custom_work_examples:
+          Array.isArray(project.customWorkExamples) && project.customWorkExamples.length > 0
+            ? project.customWorkExamples
             : null,
         image: project.image,
         updated_at: new Date().toISOString()
@@ -1804,6 +1823,7 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
           skillLevel: freshRun.skill_level as 'Beginner' | 'Intermediate' | 'Advanced',
           projectChallenges: freshRun.project_challenges,
           projectChallengeItems: parseProjectChallengeItems(freshRun.project_challenge_items),
+          customWorkExamples: parseProjectCustomWorkExamples(freshRun.custom_work_examples),
           projectLeader: freshRun.project_leader,
           customProjectName: freshRun.custom_project_name,
           accountabilityPartner: freshRun.accountability_partner,

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '../ui/dialog';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
@@ -16,12 +16,18 @@ interface SimplifiedCustomWorkManagerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreateCustomWork: (phase: Phase) => void;
+  /** Prefill phase name when opened from a Scope example chip. */
+  initialName?: string;
+  /** Prefill phase description when opened from a Scope example chip. */
+  initialDescription?: string;
 }
 
 export const SimplifiedCustomWorkManager: React.FC<SimplifiedCustomWorkManagerProps> = ({
   open,
   onOpenChange,
-  onCreateCustomWork
+  onCreateCustomWork,
+  initialName = '',
+  initialDescription = '',
 }) => {
   const [phaseName, setPhaseName] = useState('');
   const [phaseDescription, setPhaseDescription] = useState('');
@@ -37,6 +43,14 @@ export const SimplifiedCustomWorkManager: React.FC<SimplifiedCustomWorkManagerPr
     }>;
   }>>([]);
   const isMobile = useIsMobile();
+
+  useEffect(() => {
+    if (!open) return;
+    setPhaseName(initialName);
+    setPhaseDescription(initialDescription);
+    setShowAdvancedOptions(false);
+    setCustomOperations([]);
+  }, [open, initialName, initialDescription]);
 
   const resetForm = () => {
     setPhaseName('');

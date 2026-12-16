@@ -1,12 +1,13 @@
 import { Project } from './Project';
 import type { QualityControlSettings } from '@/utils/qualityControlSettings';
 import type { ProjectChallengeItem } from '@/utils/projectChallengeItems';
+import type { ProjectCustomWorkExample } from '@/utils/projectCustomWorkExamples';
 
 /**
  * Project run (user's instance of a project).
  *
  * Schema: maps to Supabase table `project_runs`.
- * - id, project_id (source catalog project), name, description, project_challenges, project_challenge_items, is_manual_entry
+ * - id, project_id (source catalog project), name, description, project_challenges, project_challenge_items, custom_work_examples, is_manual_entry
  * - created_at, updated_at, start_date, plan_end_date, end_date, status
  * - project_leader, accountability_partner, custom_project_name, home_id
  * - current_phase_id, current_operation_id, current_step_id
@@ -28,6 +29,8 @@ export interface ProjectRun {
   projectChallenges?: string; // Copied from template project
   /** Snapshot of template Match challenge bullets. */
   projectChallengeItems?: ProjectChallengeItem[];
+  /** Snapshot of template Scope custom-work starters. */
+  customWorkExamples?: ProjectCustomWorkExample[];
   isManualEntry?: boolean; // True for user-uploaded manual project entries
   createdAt: Date;
   updatedAt: Date;

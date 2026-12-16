@@ -8,6 +8,7 @@
  */
 
 import type { ProjectChallengeItem } from '@/utils/projectChallengeItems';
+import type { ProjectCustomWorkExample } from '@/utils/projectCustomWorkExamples';
 
 // Legacy interfaces for embedded materials/tools (deprecated)
 export interface Material {
@@ -317,6 +318,8 @@ export interface Project {
   projectChallenges?: string; // Short hardest-parts summary (accordion / admin)
   /** Match bullets: title + learn-more detail. From projects.project_challenge_items. */
   projectChallengeItems?: ProjectChallengeItem[];
+  /** Scope custom-work starters. From projects.custom_work_examples. */
+  customWorkExamples?: ProjectCustomWorkExample[];
   /** Citations or notes for where step instruction content is sourced (admin workflow editor). */
   instructionsDataSources?: string | null;
   image?: string;

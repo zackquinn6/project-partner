@@ -526,6 +526,7 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
       estimatedTime: selectedTemplate.estimatedTime,
       projectChallenges: selectedTemplate.projectChallenges,
       projectChallengeItems: selectedTemplate.projectChallengeItems,
+      customWorkExamples: selectedTemplate.customWorkExamples,
     };
     
     // Pass navigation callback to addProjectRun
@@ -824,6 +825,7 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
       estimatedTime: selectedTemplate.estimatedTime,
       projectChallenges: selectedTemplate.projectChallenges,
       projectChallengeItems: selectedTemplate.projectChallengeItems,
+      customWorkExamples: selectedTemplate.customWorkExamples,
     };
     
     // Pass navigation callback to addProjectRun

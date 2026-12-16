@@ -4,6 +4,7 @@ import { ProjectRun } from '@/interfaces/ProjectRun';
 import { parseProjectCategoryField } from '@/utils/catalogProjectFilters';
 import { projectRunFromSupabaseRow } from '@/utils/projectRunFromSupabaseRow';
 import { parseProjectChallengeItems } from '@/utils/projectChallengeItems';
+import { parseProjectCustomWorkExamples } from '@/utils/projectCustomWorkExamples';
 import { useDataFetch } from '@/hooks/useDataFetch';
 import { useAuth } from './AuthContext';
 import { useGuest } from './GuestContext';
@@ -129,6 +130,7 @@ export const ProjectDataProvider: React.FC<ProjectDataProviderProps> = ({ childr
           description: project.description || '',
           projectChallenges: project.project_challenges,
           projectChallengeItems: parseProjectChallengeItems(project.project_challenge_items),
+          customWorkExamples: parseProjectCustomWorkExamples(project.custom_work_examples),
           instructionsDataSources: project.instructions_data_sources,
           projectType: project.project_type?.toLowerCase() === 'secondary' ? 'Secondary' : 'Primary',
           image: project.image,
