@@ -45,17 +45,12 @@ export function MaintenanceNotifications({
   // Simple state management for now
   const [emailEnabled, setEmailEnabled] = useState(true);
   const [smsEnabled, setSmsEnabled] = useState(false);
-  const [emailAddress, setEmailAddress] = useState(user?.email || '');
+  const emailAddress = user?.email || '';
   const [phoneNumber, setPhoneNumber] = useState('');
   const [notifyMonthly, setNotifyMonthly] = useState(true);
   const [notifyWeekly, setNotifyWeekly] = useState(true);
   const [notifyDueDate, setNotifyDueDate] = useState(true);
   const [maxReminderFrequency, setMaxReminderFrequency] = useState<MaxReminderFrequency>('biweekly');
-
-  // Sync email from auth when user loads (e.g. dialog opened before auth ready)
-  useEffect(() => {
-    if (user?.email && !emailAddress) setEmailAddress(user.email);
-  }, [user?.email]);
 
   // Load saved notification settings when user is available
   const [loadingSettings, setLoadingSettings] = useState(true);
@@ -76,7 +71,6 @@ export function MaintenanceNotifications({
         if (error) throw error;
         if (!cancelled && data) {
           setEmailEnabled(data.email_enabled ?? true);
-          setEmailAddress(data.email_address ?? user.email ?? '');
           setSmsEnabled(data.sms_enabled ?? false);
           setPhoneNumber(data.phone_number ?? '');
           setNotifyMonthly(data.notify_monthly ?? true);
@@ -101,7 +95,7 @@ export function MaintenanceNotifications({
     try {
       const payload = {
         email_enabled: emailEnabled,
-        email_address: emailAddress.trim() || null,
+        email_address: user.email?.trim() || null,
         sms_enabled: smsEnabled,
         phone_number: phoneNumber.trim() || null,
         notify_monthly: notifyMonthly,
@@ -154,30 +148,19 @@ export function MaintenanceNotifications({
       return;
     }
 
-    const testEmail = emailAddress.trim();
+    const testEmail = user.email?.trim();
     if (!testEmail) {
       console.warn(`${DEBUG_PREFIX} 2b. Abort — no email address available`);
       toast({
         title: "Error",
-        description: "Enter an email address (then Save Settings) before sending a test.",
+        description: "A verified account email is required to send a test.",
         variant: "destructive"
       });
       return;
     }
 
-    const userName = (user.email ?? '').split('@')[0]?.trim();
-    if (!userName) {
-      toast({
-        title: "Error",
-        description: "Could not determine your name for the email.",
-        variant: "destructive"
-      });
-      return;
-    }
     const payload = {
       type: 'test' as const,
-      email: testEmail,
-      userName,
     };
     setSendingTest(true);
     try {
@@ -278,8 +261,8 @@ export function MaintenanceNotifications({
                       id="email-address"
                       type="email"
                       value={emailAddress}
-                      onChange={e => setEmailAddress(e.target.value)}
-                      placeholder="Enter your email"
+                      readOnly
+                      placeholder="Your account email"
                       className="text-xs md:text-sm h-8 md:h-9"
                     />
                   </div>
@@ -296,7 +279,7 @@ export function MaintenanceNotifications({
                     {sendingTest ? "Sending…" : "Send Test Email"}
                   </Button>
                   <p className="text-[11px] md:text-xs text-muted-foreground">
-                    We'll send a test to your email so you can confirm it works.
+                    Reminders and test emails go only to your verified account email. Change it in your account settings.
                   </p>
                 </div>
               )}

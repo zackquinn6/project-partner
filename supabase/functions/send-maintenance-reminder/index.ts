@@ -4,6 +4,7 @@ import { Resend } from "https://esm.sh/resend@2.0.0";
 import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
 import { verifyAuth, getRequiredSecret } from "../_shared/auth.ts";
 import { escapeHtml } from "../_shared/validation.ts";
+import { verifiedMaintenanceRecipient } from "../_shared/maintenanceRecipient.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,17 +13,10 @@ const corsHeaders = {
 };
 
 // Input validation schema
-const taskSchema = z.object({
-  title: z.string().max(200),
-  dueDate: z.string().datetime(),
-  category: z.string().max(100)
-});
-
 const requestSchema = z.object({
   type: z.enum(['test', 'monthly', 'weekly', 'daily']),
-  email: z.string().email().max(255),
-  userName: z.string().max(100),
-  tasks: z.array(taskSchema).max(100).optional()
+  // Compatibility with older clients; never used as the delivery address.
+  email: z.string().email().max(255).optional(),
 });
 
 const handler = async (req: Request): Promise<Response> => {
@@ -58,6 +52,8 @@ const handler = async (req: Request): Promise<Response> => {
       );
     }
     const validatedData = parseResult.data;
+    const recipient = verifiedMaintenanceRecipient(user, validatedData.email);
+    const userName = recipient.split('@')[0];
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
     const supabaseKey = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
@@ -67,29 +63,24 @@ const handler = async (req: Request): Promise<Response> => {
       },
     });
 
-    const { data: settings, error: settingsError } = await supabaseClient
-      .from('maintenance_notification_settings')
-      .select('email_address')
-      .eq('user_id', user.id)
-      .maybeSingle();
-
-    if (settingsError) throw settingsError;
-
-    const requestedEmail = validatedData.email.trim().toLowerCase();
-    const allowedEmail = (settings?.email_address ?? '').trim().toLowerCase();
-    const authEmail = (user.email ?? '').trim().toLowerCase();
-
-    if (allowedEmail) {
-      if (requestedEmail !== allowedEmail) {
-        throw new Error('Email mismatch with saved notification settings');
-      }
-    } else {
-      if (!authEmail) {
-        throw new Error('No notification email is saved for this account');
-      }
-      if (requestedEmail !== authEmail) {
-        throw new Error('Email mismatch with saved notification settings');
-      }
+    let tasks: { title: string; dueDate: string; category: string }[] = [];
+    if (validatedData.type !== 'test') {
+      const horizon = new Date();
+      horizon.setUTCDate(horizon.getUTCDate() + (validatedData.type === 'monthly' ? 30 : validatedData.type === 'weekly' ? 7 : 0));
+      const { data, error } = await supabaseClient
+        .from('user_maintenance_tasks')
+        .select('title, next_due, category')
+        .eq('user_id', user.id)
+        .eq('is_active', true)
+        .lte('next_due', horizon.toISOString().slice(0, 10))
+        .order('next_due', { ascending: true })
+        .limit(100);
+      if (error) throw error;
+      tasks = (data ?? []).map(task => ({
+        title: task.title,
+        dueDate: task.next_due,
+        category: task.category ?? 'Maintenance',
+      }));
     }
 
     console.log("[MaintenanceReminder] Step 1: Validated request", {
@@ -113,7 +104,7 @@ const handler = async (req: Request): Promise<Response> => {
               Test Maintenance Reminder
             </h2>
             <p style="margin: 0 0 12px; font-size: 15px; line-height: 1.6; color: #F9FAFB;">
-              Hey ${escapeHtml(validatedData.userName)},
+              Hey ${escapeHtml(userName)},
             </p>
             <p style="margin: 0 0 16px; font-size: 15px; line-height: 1.6; color: #E5E7EB;">
               Just checking in to make sure your maintenance reminders are alive, well, and officially landing in your inbox.
@@ -142,7 +133,7 @@ const handler = async (req: Request): Promise<Response> => {
         </div>
       `;
     } else {
-      const taskCount = validatedData.tasks?.length || 0;
+      const taskCount = tasks.length;
       
       if (validatedData.type === 'monthly') {
         subject = `Monthly Home Maintenance Reminder - ${taskCount} tasks coming up`;
@@ -157,12 +148,12 @@ const handler = async (req: Request): Promise<Response> => {
 
       htmlContent = `
         <h2>Home Maintenance Reminder</h2>
-        <p>Hello ${escapeHtml(validatedData.userName)},</p>
+        <p>Hello ${escapeHtml(userName)},</p>
         
         <p>You have ${taskCount} maintenance task${taskCount !== 1 ? 's' : ''} due ${timeFrame}:</p>
         
         <div style="background: #f8f9fa; padding: 20px; border-radius: 8px; margin: 20px 0;">
-          ${validatedData.tasks?.map(task => `
+          ${tasks.map(task => `
             <div style="border-left: 4px solid #007bff; padding-left: 15px; margin: 15px 0;">
               <h4 style="margin: 0; color: #333;">${escapeHtml(task.title)}</h4>
               <p style="margin: 5px 0; color: #666;">
@@ -188,7 +179,7 @@ const handler = async (req: Request): Promise<Response> => {
     // Note: Resend sandbox (onboarding@resend.dev) only delivers to the email that signed up for Resend. Add/verify your domain for other recipients.
     const emailResponse = await resend.emails.send({
       from: "Project Partner <onboarding@resend.dev>",
-      to: [validatedData.email],
+      to: [recipient],
       subject: subject,
       html: htmlContent,
     });
@@ -225,7 +216,7 @@ const handler = async (req: Request): Promise<Response> => {
     const msg = err.message;
     const statusCode =
       msg.includes('authorization') || msg.includes('token') || msg.includes('Authentication') ? 401
-      : msg.includes('Email mismatch') || msg.includes('notification email') ? 403
+      : msg.includes('verified account email') ? 403
       : 500;
     const message =
       statusCode === 401 ? 'Authentication required'

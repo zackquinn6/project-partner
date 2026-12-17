@@ -1,5 +1,6 @@
 import { Resend } from "https://esm.sh/resend@2.0.0";
 import { escapeHtml } from "./validation.ts";
+import { verifiedMaintenanceRecipient } from "./maintenanceRecipient.ts";
 import {
   fetchStateFromUsZip,
   formatDateInIana,
@@ -69,6 +70,10 @@ type TaskRow = {
 };
 
 type SupabaseLike = {
+  auth: { admin: { getUserById: (id: string) => Promise<{
+    data: { user: { email?: string | null; email_confirmed_at?: string | null } | null };
+    error: unknown;
+  }> } };
   from: (table: string) => {
     select: (cols: string) => any;
     update: (vals: Record<string, unknown>) => any;
@@ -189,9 +194,13 @@ export async function processMaintenanceReminders(
     const notifyDueDate = row.notify_due_date === true;
     if (!notifyMonthly && !notifyWeekly && !notifyDueDate) continue;
 
-    const emailTo = (row.email_address ?? "").trim();
-    if (!emailTo) {
-      console.warn(`maintenance-reminders: skip ${userId} - no email_address`);
+    let emailTo: string;
+    try {
+      const { data, error } = await supabase.auth.admin.getUserById(userId);
+      if (error) throw error;
+      emailTo = verifiedMaintenanceRecipient(data.user);
+    } catch {
+      console.warn('maintenance-reminders: skip account without verified email');
       continue;
     }
 
