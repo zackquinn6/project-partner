@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Progress } from "@/components/ui/progress";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
-import { Play, Trash2, Plus, User, Wrench, Home, Users, Zap, Folder, Calculator, HelpCircle, Hammer, BookOpen, MapPin, Edit, Camera, Bell, ClipboardList } from "lucide-react";
+import { Play, Trash2, Plus, User, Wrench, Home, Users, Zap, Folder, Calculator, HelpCircle, Hammer, BookOpen, MapPin, Edit, Camera, ClipboardList } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useProject } from '@/contexts/ProjectContext';
 import { Project } from '@/interfaces/Project';
@@ -27,7 +27,6 @@ import {
   dashboardStatusFromProgressPercent,
 } from '@/utils/projectDashboardStatus';
 import { PhotoGallery } from '@/components/PhotoGallery';
-import { ProjectPortfolioRemindersDialog } from '@/components/ProjectPortfolioRemindersDialog';
 import { getRiskFocusAwareDisplayName, isRiskFocusRun } from '@/utils/projectRunRiskFocus';
 import { useMembership } from '@/contexts/MembershipContext';
 import { UpgradePrompt } from '@/components/UpgradePrompt';
@@ -52,7 +51,6 @@ export default function ProjectListing({ onProjectSelect }: ProjectListingProps)
   const [showManualProjectEditDialog, setShowManualProjectEditDialog] = useState(false);
   const [editingProjectRun, setEditingProjectRun] = useState<ProjectRun | null>(null);
   const [showPhotoGallery, setShowPhotoGallery] = useState(false);
-  const [showPortfolioReminders, setShowPortfolioReminders] = useState(false);
   const [showUpgradePrompt, setShowUpgradePrompt] = useState(false);
   const [upgradeFeature, setUpgradeFeature] = useState('Projects membership');
   const [aarWindowOpen, setAarWindowOpen] = useState(false);
@@ -187,15 +185,6 @@ export default function ProjectListing({ onProjectSelect }: ProjectListingProps)
               </CardDescription>
             </div>
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-              <Button 
-                onClick={() => setShowPortfolioReminders(true)}
-                variant="outline"
-                size="sm"
-                className="w-full sm:w-auto"
-              >
-                <Bell className="w-4 h-4 mr-2" />
-                Notifications
-              </Button>
               <Button 
                 onClick={() => setShowPhotoGallery(true)}
                 variant="outline"
@@ -436,10 +425,6 @@ export default function ProjectListing({ onProjectSelect }: ProjectListingProps)
         onProjectUpdated={() => {
           // Project runs will refresh automatically
         }}
-      />
-      <ProjectPortfolioRemindersDialog
-        open={showPortfolioReminders}
-        onOpenChange={setShowPortfolioReminders}
       />
       <PhotoGallery
         open={showPhotoGallery}
