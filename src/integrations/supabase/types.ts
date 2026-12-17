@@ -5206,6 +5206,52 @@ export type Database = {
         }
         Relationships: []
       }
+      scaled_step_progress: {
+        Row: {
+          created_at: string
+          id: string
+          progress_percentage: number
+          project_run_id: string
+          space_id: string
+          step_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          progress_percentage?: number
+          project_run_id: string
+          space_id: string
+          step_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          progress_percentage?: number
+          project_run_id?: string
+          space_id?: string
+          step_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "scaled_step_progress_project_run_id_fkey"
+            columns: ["project_run_id"]
+            isOneToOne: false
+            referencedRelation: "project_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "scaled_step_progress_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "project_run_spaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       schedule_estimate_snapshots: {
         Row: {
           created_at: string
@@ -5251,52 +5297,6 @@ export type Database = {
             columns: ["template_project_id"]
             isOneToOne: false
             referencedRelation: "projects"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      scaled_step_progress: {
-        Row: {
-          created_at: string
-          id: string
-          progress_percentage: number
-          project_run_id: string
-          space_id: string
-          step_id: string
-          updated_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          id?: string
-          progress_percentage?: number
-          project_run_id: string
-          space_id: string
-          step_id: string
-          updated_at?: string
-        }
-        Update: {
-          created_at?: string
-          id?: string
-          progress_percentage?: number
-          project_run_id?: string
-          space_id?: string
-          step_id?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "scaled_step_progress_project_run_id_fkey"
-            columns: ["project_run_id"]
-            isOneToOne: false
-            referencedRelation: "project_runs"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "scaled_step_progress_space_id_fkey"
-            columns: ["space_id"]
-            isOneToOne: false
-            referencedRelation: "project_run_spaces"
             referencedColumns: ["id"]
           },
         ]
