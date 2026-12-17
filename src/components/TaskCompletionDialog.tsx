@@ -192,7 +192,7 @@ export function TaskCompletionDialog({
 
           <div className="space-y-2">
             <Label className="text-sm font-medium">Completion Date</Label>
-            <Popover>
+            <Popover modal>
               <PopoverTrigger asChild>
                 <Button
                   variant="outline"
@@ -208,7 +208,7 @@ export function TaskCompletionDialog({
                 </Button>
               </PopoverTrigger>
               <PopoverContent 
-                className="w-auto max-w-[calc(100vw-24px)] p-0" 
+                className="z-[110] w-auto max-w-[calc(100vw-24px)] p-0 pointer-events-auto" 
                 align="center" 
                 sideOffset={4}
               >
