@@ -3715,8 +3715,8 @@ export default function UserView({
                 />
               ) : (
                 <div className="space-y-6">
-              {/* Header */}
-              <Card className="border-0 bg-card shadow-card">
+              {/* Header - sticky so step content scrolls beneath */}
+              <Card className="sticky top-0 z-10 border-0 bg-card shadow-card">
             <CardHeader>
               <div className="flex items-center justify-between">
                 <div>
