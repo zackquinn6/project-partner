@@ -42,7 +42,7 @@ import { PlanningToolContextBanner } from '../PlanningWizardSteps/PlanningToolCo
 import { PlanningToolKeyTakeawayBanner } from '../PlanningWizardSteps/PlanningToolKeyTakeawayBanner';
 import { getPlanningToolById } from '../KickoffSteps/ProjectToolsStep';
 import { formatProjectSizeDetail } from '@/utils/projectRunDisplayName';
-import { getDefaultHomeIdForUser } from '@/utils/ensureDefaultHome';
+import { ensureDefaultHomeForUser, getDefaultHomeIdForUser } from '@/utils/ensureDefaultHome';
 import { parseCustomizationDecisions } from '@/utils/customizationDecisions';
 import { parseProjectCustomWorkExamples } from '@/utils/projectCustomWorkExamples';
 import { cn } from '@/lib/utils';
@@ -575,57 +575,76 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
     loadSpaces();
   }, [open, currentProjectRun?.id]);
 
-  // Load homes list and home name
+  const projectRunRef = useRef(currentProjectRun);
+  projectRunRef.current = currentProjectRun;
+
+  const loadHomes = useCallback(async () => {
+    if (!user?.id) return [] as Array<{ id: string; name: string; is_primary: boolean | null }>;
+
+    await ensureDefaultHomeForUser(user.id);
+    const { data, error } = await supabase
+      .from('homes')
+      .select('id, name, is_primary')
+      .eq('user_id', user.id)
+      .order('is_primary', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: true });
+
+    if (error) throw error;
+    return data ?? [];
+  }, [user?.id]);
+
+  // Ensure default home exists, load the list, and attach primary home when the run has none.
   useEffect(() => {
-    if (open && user) {
-      fetchHomes();
-      if (currentProjectRun?.home_id) {
-        fetchHomeName();
-        setSelectedHomeId(currentProjectRun.home_id);
+    if (!open || !user?.id || !currentProjectRun) return;
+
+    let cancelled = false;
+
+    const syncProjectHome = async () => {
+      try {
+        const list = await loadHomes();
+        if (cancelled) return;
+
+        setHomes(list.map(({ id, name }) => ({ id, name })));
+
+        const run = projectRunRef.current;
+        if (!run) return;
+
+        const runHomeId = run.home_id ?? null;
+        const runHome = runHomeId ? list.find((home) => home.id === runHomeId) : undefined;
+        if (runHome) {
+          setSelectedHomeId(runHome.id);
+          setHomeName(runHome.name);
+          return;
+        }
+
+        const primaryHome = list.find((home) => home.is_primary === true);
+        const defaultHome = primaryHome ?? list[0];
+        if (!defaultHome) return;
+
+        setSelectedHomeId(defaultHome.id);
+        setHomeName(defaultHome.name);
+
+        if (runHomeId !== defaultHome.id) {
+          await updateProjectRun({
+            ...run,
+            home_id: defaultHome.id,
+          });
+        }
+      } catch (error) {
+        console.error('Error loading project home:', error);
+        toast({
+          title: 'Error',
+          description: 'Failed to load homes',
+          variant: 'destructive',
+        });
       }
-    }
-  }, [open, currentProjectRun?.home_id, user]);
+    };
 
-  const fetchHomes = async () => {
-    if (!user) return;
-
-    try {
-      const { data, error } = await supabase
-        .from('homes')
-        .select('id, name')
-        .eq('user_id', user.id)
-        .order('is_primary', { ascending: false })
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setHomes(data || []);
-    } catch (error) {
-      console.error('Error fetching homes:', error);
-      toast({
-        title: "Error",
-        description: "Failed to load homes",
-        variant: "destructive"
-      });
-    }
-  };
-
-  const fetchHomeName = async () => {
-    if (!currentProjectRun?.home_id) return;
-
-    try {
-      const { data, error } = await supabase
-        .from('homes')
-        .select('name')
-        .eq('id', currentProjectRun.home_id)
-        .maybeSingle();
-
-      if (error) throw error;
-      setHomeName(data?.name || 'Unknown Home');
-    } catch (error) {
-      console.error('Error fetching home:', error);
-      setHomeName('Unknown Home');
-    }
-  };
+    void syncProjectHome();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, user?.id, currentProjectRun?.id, currentProjectRun?.home_id, loadHomes, updateProjectRun]);
 
   const handleHomeChange = async (homeId: string) => {
     if (!currentProjectRun || !homeId) return;
@@ -640,7 +659,16 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
       // Update local state
       setSelectedHomeId(homeId);
       const selectedHome = homes.find(h => h.id === homeId);
-      setHomeName(selectedHome?.name || 'Unknown Home');
+      if (selectedHome?.name) {
+        setHomeName(selectedHome.name);
+      } else {
+        const { data: namedHome } = await supabase
+          .from('homes')
+          .select('name')
+          .eq('id', homeId)
+          .maybeSingle();
+        if (namedHome?.name) setHomeName(namedHome.name);
+      }
 
       if (activeStepRef.current === 'step-1') {
         setActiveStep('step-2');
@@ -659,16 +687,12 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
     if (!user?.id || !currentProjectRun) return;
     try {
       const defaultHomeId = await getDefaultHomeIdForUser(user.id);
-      const { data: defaultHome, error: homeLookupError } = await supabase
-        .from('homes')
-        .select('id, name')
-        .eq('id', defaultHomeId)
-        .maybeSingle();
-      if (homeLookupError) throw homeLookupError;
+      const list = await loadHomes();
+      setHomes(list.map(({ id, name }) => ({ id, name })));
+      const defaultHome = list.find((home) => home.id === defaultHomeId);
 
       await handleHomeChange(defaultHomeId);
       if (defaultHome?.name) setHomeName(defaultHome.name);
-      await fetchHomes();
       setActiveStep('step-2');
     } catch (error) {
       console.error('Error selecting default home:', error);
@@ -1252,10 +1276,10 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
                     </div>
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                       <div className="w-full max-w-[12rem] min-w-0 sm:max-w-[14rem]">
-                        {currentProjectRun?.home_id && homes.length > 0 ? (
+                        {homes.length > 0 && (selectedHomeId || currentProjectRun?.home_id) ? (
                           <Select
                             value={selectedHomeId || currentProjectRun.home_id}
-                            onValueChange={handleHomeChange}
+                            onValueChange={(value) => void handleHomeChange(value)}
                           >
                             <SelectTrigger className="h-9 w-full text-sm">
                               <SelectValue placeholder="Select a home" />
@@ -1268,11 +1292,11 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
                               ))}
                             </SelectContent>
                           </Select>
-                        ) : (
+                        ) : homeName ? (
                           <Badge variant="outline" className="text-xs">
-                            {homeName || 'Unknown Home'}
+                            {homeName}
                           </Badge>
-                        )}
+                        ) : null}
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
                         <Button
@@ -1737,7 +1761,20 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         <KickoffWorkflow
           onKickoffComplete={() => {
             setShowKickoffEdit(false);
-            fetchHomeName(); // Refresh home name after edit
+            void (async () => {
+              try {
+                const list = await loadHomes();
+                setHomes(list.map(({ id, name }) => ({ id, name })));
+                const homeId = projectRunRef.current?.home_id;
+                const match = homeId ? list.find((home) => home.id === homeId) : undefined;
+                if (match) {
+                  setSelectedHomeId(match.id);
+                  setHomeName(match.name);
+                }
+              } catch (error) {
+                console.error('Error refreshing project home:', error);
+              }
+            })();
           }}
           onExit={() => setShowKickoffEdit(false)}
         />

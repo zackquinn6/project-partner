@@ -11,14 +11,15 @@ export async function ensureDefaultHomeForUser(userId: string): Promise<void> {
   if (existing) return existing;
 
   const p = (async () => {
-    const { count, error: countError } = await supabase
+    // Existence check via a row read - avoid HEAD/count-only requests that can omit count.
+    const { data: existingHomes, error: existingError } = await supabase
       .from('homes')
-      .select('id', { count: 'exact' })
-      .eq('user_id', userId);
+      .select('id')
+      .eq('user_id', userId)
+      .limit(1);
 
-    if (countError) throw countError;
-    if (count === null) throw new Error(`Missing homes count for user ${userId}`);
-    if (count > 0) return;
+    if (existingError) throw existingError;
+    if ((existingHomes?.length ?? 0) > 0) return;
 
     const { data: newHome, error: insertError } = await supabase
       .from('homes')
@@ -42,19 +43,36 @@ export async function ensureDefaultHomeForUser(userId: string): Promise<void> {
 }
 
 /**
- * After {@link ensureDefaultHomeForUser}, returns primary home id when marked, else first row by sort order.
+ * After {@link ensureDefaultHomeForUser}, returns the primary home id when marked,
+ * else the oldest home for the user.
+ *
+ * Do not resolve default home via `ORDER BY is_primary DESC` alone - Postgres DESC
+ * sorts NULLS FIRST, so a null `is_primary` row can beat the real primary.
  */
 export async function getDefaultHomeIdForUser(userId: string): Promise<string> {
   await ensureDefaultHomeForUser(userId);
-  const { data, error } = await supabase
+
+  const { data: primary, error: primaryError } = await supabase
     .from('homes')
     .select('id')
     .eq('user_id', userId)
-    .order('is_primary', { ascending: false })
+    .eq('is_primary', true)
+    .order('created_at', { ascending: true })
     .limit(1)
-    .single();
+    .maybeSingle();
 
-  if (error) throw error;
-  if (!data?.id) throw new Error('Expected a home row after ensureDefaultHomeForUser');
-  return data.id;
+  if (primaryError) throw primaryError;
+  if (primary?.id) return primary.id;
+
+  const { data: fallback, error: fallbackError } = await supabase
+    .from('homes')
+    .select('id')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  if (fallbackError) throw fallbackError;
+  if (!fallback?.id) throw new Error('Expected a home row after ensureDefaultHomeForUser');
+  return fallback.id;
 }
