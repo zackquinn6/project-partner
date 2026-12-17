@@ -92,10 +92,16 @@ export function filterPrerequisitesForDeclinedIfNecessary(
 }
 
 /**
- * When the decision-tree prerequisite map is empty, only within-operation (and space-flow)
- * edges exist — the engine may order work across operations/phases for efficiency.
- * When prerequisites are set, adds dependency edges so the scheduling engine's topological
- * sort enforces them (same space / single-space task ids).
+ * Finish-to-start (FS) schedule constraints from the template prerequisite map.
+ *
+ * Semantics match standard project management:
+ * - If B lists A as a predecessor, B cannot start until A finishes.
+ * - Entities with no dependency path between them may run in any order (earliest-fit).
+ *
+ * When the map is empty, only within-operation (and space-flow) edges exist - the engine
+ * may interleave work across operations/phases. When prerequisites are set, adds FS edges
+ * so the scheduling engine's topological sort enforces them (same space / single-space task ids).
+ * Process-map position_value is presentation only and does not create these edges.
  */
 export function applySchedulingPrerequisiteDependencies(
   tasks: SchedulingTask[],

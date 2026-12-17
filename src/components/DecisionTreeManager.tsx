@@ -23,6 +23,7 @@ import {
   GitBranch,
   Info,
   List,
+  Minimize2,
   Save,
 } from 'lucide-react';
 import { Project, Phase, Operation, WorkflowStep } from '@/interfaces/Project';
@@ -43,6 +44,7 @@ import {
   applyWorkflowDecisionDetailsToPhases,
   workflowDecisionFieldsByOpIdFromConfigBlob,
 } from '@/utils/workflowDecisionDetails';
+import { minimizeSchedulingPrerequisites } from '@/utils/schedulingPrerequisiteMinimize';
 import { 
   ReactFlow,
   Node, 
@@ -371,6 +373,48 @@ export const DecisionTreeManager: React.FC<DecisionTreeManagerProps> = ({
   const collapseAll = () => {
     setExpandedPhases(new Set());
     setExpandedOperations(new Set());
+  };
+
+  /** Drop transitive predecessors so only immediate FS edges remain (A→B→C keeps C after B only). */
+  const minimizePredecessors = () => {
+    const edgeMap: Record<string, string[]> = {};
+    for (const [entityId, config] of Object.entries(flowConfigs)) {
+      const preds = (config.predecessorIds ?? []).filter(
+        (id) => typeof id === 'string' && id.length > 0 && id !== entityId
+      );
+      if (preds.length > 0) edgeMap[entityId] = preds;
+    }
+
+    const { minimized, removedCount, hasCycle } = minimizeSchedulingPrerequisites(edgeMap);
+    if (hasCycle) {
+      toast.error('Circular prerequisites detected. Fix the cycle before minimizing.');
+      return;
+    }
+    if (removedCount === 0) {
+      toast.message('Predecessors are already minimal');
+      return;
+    }
+
+    setFlowConfigs((prev) => {
+      const next: Record<string, FlowTypeConfig> = { ...prev };
+      const allIds = new Set([...Object.keys(prev), ...Object.keys(minimized)]);
+      for (const entityId of allIds) {
+        const existing = next[entityId];
+        const kept = minimized[entityId];
+        if (!existing && !kept) continue;
+        next[entityId] = {
+          ...(existing ?? { type: null }),
+          predecessorIds: kept ? [...kept] : [],
+        };
+      }
+      return next;
+    });
+
+    toast.success(
+      removedCount === 1
+        ? 'Removed 1 redundant predecessor'
+        : `Removed ${removedCount} redundant predecessors`
+    );
   };
 
   const updateFlowConfig = (id: string, config: Partial<FlowTypeConfig>) => {
@@ -1693,6 +1737,15 @@ export const DecisionTreeManager: React.FC<DecisionTreeManagerProps> = ({
                 <Button size="sm" variant="outline" onClick={collapseAll}>
                   <ChevronsDownUp className="mr-2 h-4 w-4" />
                   Collapse All
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={minimizePredecessors}
+                  title="Keep only immediate predecessors. Implied earlier work stays enforced through the chain."
+                >
+                  <Minimize2 className="mr-2 h-4 w-4" />
+                  Minimize predecessors
                 </Button>
               </div>
               {hasStandardPhases ? (
