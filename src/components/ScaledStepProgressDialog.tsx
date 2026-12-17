@@ -55,7 +55,7 @@ export const ScaledStepProgressDialog: React.FC<ScaledStepProgressDialogProps> =
         .from('project_run_spaces')
         .select('id, space_name, space_type, scale_value, scale_unit, is_from_home')
         .eq('project_run_id', projectRunId)
-        .order('priority', { ascending: true, nullsLast: true })
+        .order('priority', { ascending: true, nullsFirst: false })
         .order('space_name');
 
       if (spacesError) throw spacesError;
