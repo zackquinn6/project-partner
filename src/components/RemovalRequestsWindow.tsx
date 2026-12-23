@@ -163,7 +163,14 @@ export function RemovalRequestsWindow({ open, onOpenChange }: RemovalRequestsWin
       const { data, error } = await supabase.functions.invoke('toolio-account', {
         body: { action: 'admin_sync' },
       });
-      if (error) throw error;
+      if (error) {
+        const context = (error as { context?: Response }).context;
+        const parsed =
+          context instanceof Response
+            ? ((await context.json().catch(() => null)) as { error?: string } | null)
+            : null;
+        throw new Error(parsed?.error ?? error.message);
+      }
       if (data?.error) throw new Error(typeof data.error === 'string' ? data.error : 'Sync failed');
       const applied = typeof data?.applied === 'number' ? data.applied : null;
       toast.success(

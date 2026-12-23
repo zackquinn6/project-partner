@@ -10,7 +10,8 @@ import { getRequiredSecret, verifyAdmin } from "../_shared/auth.ts";
  *   linked, so the app can offer to link. Only ever asks about the caller's own email.
  * - `admin_links`, `admin_link { user_id, toolio_email }`, `admin_unlink { user_id }` (admins): view and
  *   change links, including accounts whose emails differ. A link is the account's `custom:toolio` identity.
- * - `admin_sync` (admins): ask Toolio to pull outstanding Project Partner vocab changes (`sync`).
+ * - `admin_sync` (admins): ask Toolio to pull outstanding Project Partner vocab changes (`sync`, recorded
+ *   under the admin's email).
  * - `create_rental_handoff { project_run_id }` (signed-in owner): opaque token + Toolio deep link that
  *   attributes a later rental order back to this run.
  *
@@ -169,15 +170,17 @@ serve(async (req) => {
       body.action === "admin_unlink" ||
       body.action === "admin_sync"
     ) {
+      let admin: Awaited<ReturnType<typeof verifyAdmin>>;
       try {
-        await verifyAdmin(req);
+        admin = await verifyAdmin(req);
       } catch (authError) {
         const message = authError instanceof Error ? authError.message : String(authError);
         return respond(message === "Admin access required" ? 403 : 401, { error: message });
       }
 
       if (body.action === "admin_sync") {
-        const answer = await askToolio("sync", {});
+        if (!admin.email) throw new RequestError(400, "Your account has no email to record on the sync");
+        const answer = await askToolio("sync", { requested_by_email: admin.email });
         return respond(200, answer);
       }
       if (body.action === "admin_links") {
