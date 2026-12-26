@@ -245,18 +245,24 @@ export function KeyCharacteristicsWindow({
           </DialogHeader>
           <div className="space-y-4 text-sm text-muted-foreground leading-relaxed">
             <p className="text-primary font-medium">
-              These are the items where how carefully you work decides the outcome.
+              Your critical few for this build: the items where how carefully you work decides
+              the outcome.
             </p>
             <p>
-              A risk lands here only when three things are true: it matters enough to act on, how
-              often it goes wrong depends on the person rather than on the process or the
-              material, and nothing in the setup already makes the mistake impossible.
+              Quality work keeps a close watch on a handful of characteristics, because those
+              are the places a miss actually shows. Priorities brings that idea into your hands
+              as a short list of the features of this job that still need your care.
             </p>
             <p>
-              That last test is why this list is short. Something severe that a jig or a fixture
-              already prevents is not here, because there is nothing left for you to watch. The
-              list also changes with your profile: an item can need attention from a first-timer
-              and not from someone who has done it many times.
+              An item earns a place here only when three things are true. It matters enough to
+              act on. How often it goes wrong depends on the person doing the work. And nothing
+              in the setup already makes that mistake impossible.
+            </p>
+            <p>
+              That last test is why the list stays short enough to use well. When a jig or
+              fixture already prevents the miss, there is nothing left for you to watch. Your
+              profile shapes the list too, so a first-timer and someone who has done this many
+              times each get the watch list that still belongs to them.
             </p>
             <div className="flex justify-center mt-4">
               <Button 
