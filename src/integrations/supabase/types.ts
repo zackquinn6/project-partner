@@ -2341,6 +2341,7 @@ export type Database = {
           skill_level: string | null
           step_title: string
           step_type: string | null
+          structure_key: string
           time_estimate_high: number | null
           time_estimate_low: number | null
           time_estimate_med: number | null
@@ -2366,6 +2367,7 @@ export type Database = {
           skill_level?: string | null
           step_title: string
           step_type?: string | null
+          structure_key: string
           time_estimate_high?: number | null
           time_estimate_low?: number | null
           time_estimate_med?: number | null
@@ -2390,6 +2392,7 @@ export type Database = {
           skill_level?: string | null
           step_title?: string
           step_type?: string | null
+          structure_key?: string
           time_estimate_high?: number | null
           time_estimate_low?: number | null
           time_estimate_med?: number | null
@@ -2835,6 +2838,7 @@ export type Database = {
           operation_description: string | null
           operation_name: string
           phase_id: string
+          structure_key: string
           updated_at: string
         }
         ComputedFields: never
@@ -2848,6 +2852,7 @@ export type Database = {
           operation_description?: string | null
           operation_name: string
           phase_id: string
+          structure_key: string
           updated_at?: string
         }
         Update: {
@@ -2860,6 +2865,7 @@ export type Database = {
           operation_description?: string | null
           operation_name?: string
           phase_id?: string
+          structure_key?: string
           updated_at?: string
         }
         Relationships: [
@@ -3320,6 +3326,7 @@ export type Database = {
           project_id: string
           source_phase_id: string | null
           source_project_id: string | null
+          structure_key: string
           updated_at: string
         }
         ComputedFields: never
@@ -3335,6 +3342,7 @@ export type Database = {
           project_id: string
           source_phase_id?: string | null
           source_project_id?: string | null
+          structure_key: string
           updated_at?: string
         }
         Update: {
@@ -3349,6 +3357,7 @@ export type Database = {
           project_id?: string
           source_phase_id?: string | null
           source_project_id?: string | null
+          structure_key?: string
           updated_at?: string
         }
         Relationships: [
@@ -6681,6 +6690,48 @@ export type Database = {
           },
         ]
       }
+      vocab_structure_gaps: {
+        Row: {
+          detail: string
+          entry_name: string | null
+          family_key: string
+          gap_kind: string
+          id: string
+          recorded_at: string
+          step_key: string | null
+          step_title: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          detail: string
+          entry_name?: string | null
+          family_key: string
+          gap_kind: string
+          id?: string
+          recorded_at?: string
+          step_key?: string | null
+          step_title?: string | null
+        }
+        Update: {
+          detail?: string
+          entry_name?: string | null
+          family_key?: string
+          gap_kind?: string
+          id?: string
+          recorded_at?: string
+          step_key?: string | null
+          step_title?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vocab_structure_gaps_family_key_fkey"
+            columns: ["family_key"]
+            isOneToOne: false
+            referencedRelation: "vocab_keys"
+            referencedColumns: ["public_key"]
+          },
+        ]
+      }
       vocab_term_proposals: {
         Row: {
           created_at: string
@@ -7354,6 +7405,7 @@ export type Database = {
         Args: { p_request_id: string }
         Returns: undefined
       }
+      vocab_content_phase_id: { Args: { p_phase_id: string }; Returns: string }
       vocab_create_term: {
         Args: {
           p_category: string
@@ -7456,6 +7508,7 @@ export type Database = {
         Returns: undefined
       }
       vocab_family_current: { Args: { p_root: string }; Returns: string }
+      vocab_family_structure: { Args: { p_family_key: string }; Returns: Json }
       vocab_item_name: { Args: { p_key: string }; Returns: string }
       vocab_kebab: { Args: { p_text: string }; Returns: string }
       vocab_map_entries: {
@@ -7475,6 +7528,10 @@ export type Database = {
       vocab_new_key: {
         Args: { p_entity: string; p_name: string }
         Returns: string
+      }
+      vocab_phase_sort_key: {
+        Args: { p_rule: string; p_value: number }
+        Returns: number
       }
       vocab_propose_term: {
         Args: {
@@ -7515,6 +7572,10 @@ export type Database = {
         Args: { p_root: string }
         Returns: undefined
       }
+      vocab_record_structure_gaps: {
+        Args: { p_family_key: string }
+        Returns: undefined
+      }
       vocab_request_removal: {
         Args: {
           p_app: string
@@ -7550,6 +7611,10 @@ export type Database = {
         }
       }
       vocab_snapshot: { Args: Record<PropertyKey, never>; Returns: Json }
+      vocab_step_item_resolution: {
+        Args: { p_entry: Json; p_kind: string }
+        Returns: Json
+      }
       vocab_term_payload: { Args: { p_key: string }; Returns: Json }
       vocab_update_project_presentation: {
         Args: { p_fields: Json; p_key: string; p_updated_by?: string }
