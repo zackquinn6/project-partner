@@ -1312,6 +1312,7 @@ export const StructureManager: React.FC<StructureManagerProps> = ({ onBack }) =>
       const { data: addedPhase, error: insertError } = await supabase
         .from('project_phases')
         .insert({
+          structure_key: crypto.randomUUID(),
           project_id: currentProject.id,
           name: phaseName,
           description: 'Phase description',
@@ -1330,6 +1331,7 @@ export const StructureManager: React.FC<StructureManagerProps> = ({ onBack }) =>
       const { data: newOperation, error: operationError } = await supabase
         .from('phase_operations')
         .insert({
+          structure_key: crypto.randomUUID(),
           phase_id: addedPhase.id,
           operation_name: 'New Operation',
           operation_description: 'Operation description',
@@ -1347,6 +1349,7 @@ export const StructureManager: React.FC<StructureManagerProps> = ({ onBack }) =>
       const { error: stepError } = await supabase
         .from('operation_steps')
         .insert({
+          structure_key: crypto.randomUUID(),
           operation_id: newOperation.id,
           step_title: 'New Step',
           description: 'Step description',
@@ -2592,6 +2595,7 @@ export const StructureManager: React.FC<StructureManagerProps> = ({ onBack }) =>
       const { error: stepInsertError } = await supabase
         .from('operation_steps')
         .insert({
+          structure_key: crypto.randomUUID(),
           operation_id: newOperation.id,
           step_title: stepName,
           description: 'Step description',
@@ -2689,6 +2693,7 @@ export const StructureManager: React.FC<StructureManagerProps> = ({ onBack }) =>
       const { data: newStep, error: insertError } = await supabase
         .from('operation_steps')
         .insert({
+          structure_key: crypto.randomUUID(),
           operation_id: operationId,
           step_title: stepName,
           description: 'Step description',
@@ -2907,6 +2912,7 @@ export const StructureManager: React.FC<StructureManagerProps> = ({ onBack }) =>
         const { data: addedPhase, error: insertError } = await supabase
           .from('project_phases')
           .insert({
+            structure_key: crypto.randomUUID(),
             project_id: currentProject.id,
             name: phaseName,
             description: phase.description ?? null,
@@ -4550,6 +4556,7 @@ export const StructureManager: React.FC<StructureManagerProps> = ({ onBack }) =>
             const { data: newPhase, error: insertError } = await supabase
               .from('project_phases')
               .insert({
+                structure_key: crypto.randomUUID(),
                 project_id: currentProject.id,
                 name: phaseToIncorporate.name,
                 description: phaseToIncorporate.description || null,
