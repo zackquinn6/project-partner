@@ -543,7 +543,7 @@ surfaces report as a gap.
 | Step header, desktop and mobile | `StepRiskPriorityBadge` with a popover of that step's risk items, each marking the items it puts on the KC register |
 | Step body, mobile | Sections start collapsed on Low-priority steps and expanded otherwise |
 | Step body | `StepMustGetRightCallout` renders High items inline, with KCs called out separately as the ones the user can change by working differently |
-| Priorities window | The run's KC register, grouped by item rather than by step, worst priority first |
+| Priorities window | Opens on a project-wide table of the run's KC register (operation, characteristic, severity, action priority), sorted by severity high to low, with drill-down to the existing per-operation pages |
 | PFMEA authoring | A `kc` column showing the verdict or the reason, plus prevention gap notes, detection reality flags, an occurrence contradiction card, and unclassified counts |
 | Risk Radar template authoring | Unclassified driver and prevention counts for register risks |
 

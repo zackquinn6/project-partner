@@ -19,6 +19,8 @@ export interface StepRiskItem {
   dimension: RiskDimension;
   actionPriority: ActionPriority | null;
   rpn: number | null;
+  /** Applied 1-10 severity from the run's risk row. Null means the line was never scored. */
+  severityScore: number | null;
   /**
    * The items this risk puts on the Key Characteristic register. Empty means the risk is real
    * but attention is not the lever: either the process decides it or a control already makes
@@ -85,7 +87,7 @@ export function useRunStepRisk(projectRunId: string | null | undefined): RunStep
       const { data, error: loadError } = await supabase
         .from('project_run_risks')
         .select(
-          'id, risk_title, risk_description, risk_dimension, action_priority, rpn, operation_step_id, excluded_by_customization, hidden_from_register'
+          'id, risk_title, risk_description, risk_dimension, action_priority, rpn, severity_score, operation_step_id, excluded_by_customization, hidden_from_register'
         )
         .eq('project_run_id', projectRunId)
         .not('operation_step_id', 'is', null);
@@ -153,6 +155,7 @@ export function useRunStepRisk(projectRunId: string | null | undefined): RunStep
           dimension: row.risk_dimension,
           actionPriority: isActionPriority(row.action_priority) ? row.action_priority : null,
           rpn: row.rpn,
+          severityScore: row.severity_score,
           keyCharacteristics: kcByRiskId.get(row.id) ?? [],
         };
         const list = grouped.get(row.operation_step_id);
