@@ -69,7 +69,7 @@ flowchart TD
 Toolio never creates shared terms itself. A new Toolio inventory core or project links to the term with the same normalized name when exactly one exists; otherwise Toolio proposes one.
 
 - **Proposal.** `vocab_propose_term` records the proposed key (the Toolio `sku` or `slug`), name, description, and the waiting Toolio item, and notifies Project Partner admins.
-- **Decision.** In Admin → **Requests**, an admin either adds the proposal as a new term (choosing type, category, and for tools specialty) or maps it to an existing term of a matching kind (a Toolio product to a tool or material, a project to a project family). Toolio links the waiting item when the decision syncs.
+- **Decision.** In Admin → **Requests**, an admin either adds the proposal as a new term (choosing type, category, and for tools specialty) or maps it to an existing term of a matching kind (a Toolio product to a tool or material, a project to a project family). If Approve finds that the proposed key is already that same live item, it maps to the existing key instead of creating a second term. A taken key whose name or kind does not match stays an error so the admin maps by hand. Toolio links the waiting item when the decision syncs, or on the next Toolio sync once the mirrored term is already there.
 - **Withdrawal.** Toolio cancels a proposal when its item is deleted or no longer waits. Cancelling a proposal that was already decided returns the decision unchanged.
 
 ## Project Partner schema (added in phase 3)
@@ -131,7 +131,7 @@ Library rows are `tools` (with `tool_variations.core_item_id`) and `materials` (
 | --- | --- | --- |
 | `snapshot` | none | Every term, project, family tool list, alias, and open term proposal, plus `as_of_seq` |
 | `changes_since` | `after_seq`, `limit` | Events with `seq > after_seq` that are older than a 5-minute settle window, in `seq` order |
-| `propose_term` | `entity` (`tool`, `material`, `project`), `key`, `name`, `description?`, `toolio_item_kind` (`inventory_core` or `project`), `toolio_item_id`, `requested_by` | 201 with the proposal. Fails when the item already has an open proposal. A taken key or name is caught when an admin adds the proposal, who then maps it instead. |
+| `propose_term` | `entity` (`tool`, `material`, `project`), `key`, `name`, `description?`, `toolio_item_kind` (`inventory_core` or `project`), `toolio_item_id`, `requested_by` | 201 with the proposal. Fails when the item already has an open proposal. Approve maps when the proposed key is already that same live item; a taken key whose name or kind differs is caught so the admin maps by hand. |
 | `cancel_proposal` | `proposal_id`, `requested_by` | 200 with the proposal: cancelled when it was open, unchanged when already decided. |
 | `request_removal` | `key`, `reason`, `replacement_key?`, `requested_by_email` | 201 with the request (Toolio's decision `approve`). 409 when an open request for the key exists. |
 | `decide_removal` | `request_id`, `decision` (`approve` or `reject`), `decided_by_email` | 200 with the request. On approval of a Project Partner request, completes the removal in the same transaction; 409 with the blocking references when the term has references and no replacement. |

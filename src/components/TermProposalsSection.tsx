@@ -305,7 +305,7 @@ export function TermProposalsSection({
     const cat = isProduct
       ? categorization ?? (await classifyProposal(proposal))
       : null;
-    const { error } = await supabase.rpc('vocab_decide_proposal' as any, {
+    const { data, error } = await supabase.rpc('vocab_decide_proposal' as any, {
       p_proposal_id: proposal.id,
       p_decision: 'approve',
       p_existing_key: null,
@@ -316,9 +316,10 @@ export function TermProposalsSection({
     });
     if (error) {
       toast.error(error.message);
-      return false;
+      return null;
     }
-    return true;
+    const decided = Array.isArray(data) ? data[0] : data;
+    return (decided as { status?: string } | null)?.status === 'mapped' ? 'mapped' : 'approved';
   };
 
   const approveOne = async (proposal: Proposal) => {
@@ -327,10 +328,14 @@ export function TermProposalsSection({
       return;
     }
     setBusyId(proposal.id);
-    const ok = await callApprove(proposal, user.email);
+    const result = await callApprove(proposal, user.email);
     setBusyId(null);
-    if (!ok) return;
-    toast.success(`Added "${proposal.proposed_name}"`);
+    if (!result) return;
+    toast.success(
+      result === 'mapped'
+        ? `Linked "${proposal.proposed_name}" to an existing item`
+        : `Added "${proposal.proposed_name}"`,
+    );
     void load();
   };
 
@@ -346,17 +351,25 @@ export function TermProposalsSection({
     const email = user.email;
     setBusy(true);
     let added = 0;
+    let linked = 0;
     for (const proposal of proposals) {
-      const ok = await callApprove(proposal, email);
-      if (!ok) {
+      const result = await callApprove(proposal, email);
+      if (!result) {
         setBusy(false);
         void load();
         return;
       }
-      added += 1;
+      if (result === 'mapped') linked += 1;
+      else added += 1;
     }
     setBusy(false);
-    toast.success(`Added ${added} item${added === 1 ? '' : 's'}`);
+    if (added > 0 && linked > 0) {
+      toast.success(`Added ${added} item${added === 1 ? '' : 's'} and linked ${linked} to existing items`);
+    } else if (linked > 0) {
+      toast.success(`Linked ${linked} item${linked === 1 ? '' : 's'} to existing items`);
+    } else {
+      toast.success(`Added ${added} item${added === 1 ? '' : 's'}`);
+    }
     void load();
   }, [proposals, user?.email, load]);
 
@@ -375,7 +388,7 @@ export function TermProposalsSection({
     if (mode === 'approve' && isProduct && !category) return toast.error('Choose a category');
     if (mode === 'approve' && isProduct && entity === 'tool' && !specialty) return toast.error('Choose a specialty scale');
     setBusy(true);
-    const { error } = await supabase.rpc('vocab_decide_proposal' as any, {
+    const { data, error } = await supabase.rpc('vocab_decide_proposal' as any, {
       p_proposal_id: active.id,
       p_decision: mode,
       p_existing_key: mode === 'map' ? existingKey : null,
@@ -386,7 +399,9 @@ export function TermProposalsSection({
     });
     setBusy(false);
     if (error) return toast.error(error.message);
-    toast.success(mode === 'approve' ? `Added "${active.proposed_name}"` : `Linked "${active.proposed_name}" to an existing item`);
+    const decided = Array.isArray(data) ? data[0] : data;
+    const mapped = mode === 'map' || (decided as { status?: string } | null)?.status === 'mapped';
+    toast.success(mapped ? `Linked "${active.proposed_name}" to an existing item` : `Added "${active.proposed_name}"`);
     setActive(null);
     void load();
   };
