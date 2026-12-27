@@ -354,6 +354,12 @@ export function PlanningGuideWindow({ open, onOpenChange, initialTab }: Planning
                 </section>
                 <section>
                   <h2 className="text-base font-semibold mb-2">
+                    Emotional design (capable and in control)
+                  </h2>
+                  <p className="mb-2">{crossCuttingRule('emotional-design')}</p>
+                </section>
+                <section>
+                  <h2 className="text-base font-semibold mb-2">
                     Content axes (instruction, quality, customization)
                   </h2>
                   <p className="mb-2">{crossCuttingRule('content-axes')}</p>

@@ -5,18 +5,26 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { Output } from '@/interfaces/Project';
 import { AlertTriangle, CheckCircle, Eye, Target } from 'lucide-react';
+import { resolveOutputAllowance } from '@/utils/outputAllowances';
+import type { QualityGoal } from '@/utils/qualityGoal';
+import { DEFAULT_QUALITY_GOAL } from '@/utils/qualityGoal';
 
 interface OutputDetailPopupProps {
   output: Output;
   isOpen: boolean;
   onClose: () => void;
+  qualityGoal?: QualityGoal;
 }
 
 export const OutputDetailPopup: React.FC<OutputDetailPopupProps> = ({
   output,
   isOpen,
-  onClose
+  onClose,
+  qualityGoal = DEFAULT_QUALITY_GOAL,
 }) => {
+  const allowance = resolveOutputAllowance(output, qualityGoal, {
+    requireByQuality: Boolean(output.allowancesByQuality),
+  });
   const getTypeIcon = (type: Output['type']) => {
     switch (type) {
       case 'safety':
@@ -139,6 +147,23 @@ export const OutputDetailPopup: React.FC<OutputDetailPopupProps> = ({
               </CardContent>
             </Card>
           )}
+
+          {allowance.status === 'missing' ? (
+            <Card>
+              <CardContent className="p-4">
+                <h4 className="font-semibold mb-2">Allowances</h4>
+                <p className="text-destructive">{allowance.error}</p>
+              </CardContent>
+            </Card>
+          ) : null}
+          {allowance.status === 'resolved' || allowance.status === 'legacy' ? (
+            <Card>
+              <CardContent className="p-4">
+                <h4 className="font-semibold mb-2">Allowances</h4>
+                <p className="text-muted-foreground">{allowance.text}</p>
+              </CardContent>
+            </Card>
+          ) : null}
 
           {/* Quality control (step output field) */}
           {output.qualityChecks && (

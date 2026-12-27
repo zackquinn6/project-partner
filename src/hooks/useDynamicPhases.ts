@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Phase } from '@/interfaces/Project';
+import { hydrateLastChanceOnPhases } from '@/utils/lastChanceHydration';
 
 /**
  * Hook to fetch dynamically-built phases for a project template
@@ -52,7 +53,8 @@ export function useDynamicPhases(projectId: string | undefined) {
       // Only update phases if we got valid data
       // This ensures standard phases remain visible even if the fetch fails
       if (parsedPhases.length > 0) {
-        setPhases(parsedPhases);
+        const hydrated = await hydrateLastChanceOnPhases(parsedPhases);
+        setPhases(hydrated);
       }
       // If parsedPhases is empty but we had previous phases, keep the previous phases
       // This prevents standard phases from disappearing during refetch

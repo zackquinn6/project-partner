@@ -43,7 +43,9 @@ const coreFeatures = [
     keyFeatures: [
       'Active project dashboard with progress tracking',
       'Step-by-step workflow guidance',
-      'Photo documentation and before/after comparisons',
+      'Quality goal for the run, plus a finish standard per space',
+      'Last-chance checks before work sets or is covered',
+      'Before and after photos compared with the chosen finish',
       'Time tracking and completion certificates',
       'Project customization and scaling options'
     ],
@@ -58,7 +60,11 @@ const coreFeatures = [
       },
       {
         q: 'What happens when I complete a project?',
-        a: "You'll receive a completion certificate, can view before/after photos, and the project moves to your completed projects archive."
+        a: 'Close compares your before and after photos with the finish you chose. The project then moves to your completed projects archive.'
+      },
+      {
+        q: 'How is quality set?',
+        a: 'The run quality goal sets which steps run. Each space can use a lower finish bar. A tighter bar requires raising the run goal. Allowances on checks follow that space standard.'
       }
     ]
   },

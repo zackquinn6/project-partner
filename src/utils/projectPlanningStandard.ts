@@ -16,7 +16,7 @@ export { TOOLIO_PROJECT_STRUCTURE_STANDARD };
 export type { ToolioProjectStructureStandard };
 
 /** Bump when shared product rules change; both surfaces must show the same value. */
-export const PLANNING_STANDARD_VERSION = '1.7.0';
+export const PLANNING_STANDARD_VERSION = '1.8.0';
 
 export const PLANNING_TOPIC_IDS = [
   'product-guidelines',
@@ -34,6 +34,7 @@ export const PLANNING_TOPIC_IDS = [
   'owned-vs-adopted-phases',
   'content-completeness',
   'quality-goals',
+  'emotional-design',
   'content-axes',
   'professional-naming',
   'assumptions',
@@ -185,7 +186,7 @@ export const QUALITY_GOAL_LEVEL_STANDARD = {
     },
   ],
   authoringRule:
-    'Every catalog template that ships quality goals authors three project_quality_levels rows (kickoff_summary + outcome + process). kickoff_summary is the one-line kickoff Goals blurb for that project and level. Relative vs_lower_summary is required on great and professional. Process differences are real operation_steps (and phase_operations when a whole op is gated) with min_quality_goal, not prose alone. Quality-impact content is authored on the owning project only; adopted or linked phases display their source project rows without copying onto the host. At run create, copy contributing rows into project_run_quality_levels so impact copy stays frozen with the run.',
+    'Every catalog template that ships quality goals authors three project_quality_levels rows (kickoff_summary + outcome + process). kickoff_summary is the one-line kickoff Goals blurb for that project and level. Relative vs_lower_summary is required on great and professional. Process differences are real operation_steps (and phase_operations when a whole op is gated) with min_quality_goal, not prose alone. Quality-impact content is authored on the owning project only; adopted or linked phases display their source project rows without copying onto the host. At run create, copy contributing rows into project_run_quality_levels so impact copy stays frozen with the run. Outputs with a numeric or visual acceptance bar author allowancesByQuality for good, great, and professional. Industry or code minimums are the floor at every level, including Good. Do not invent finish photo URLs.',
 } as const;
 
 export type PlanningTopicId = (typeof PLANNING_TOPIC_IDS)[number];
@@ -286,7 +287,7 @@ export const PUBLISHING_CHECKLIST: PublishingChecklistItem[] = [
     id: 'quality-goals',
     label: 'Quality goals',
     description:
-      'Good / Great / Professional outcome and process content, plus min_quality_goal on steps that differ by level.',
+      'Good / Great / Professional outcome and process content, min_quality_goal on steps that differ by level, and allowancesByQuality on outputs with an acceptance bar.',
     aiStepRefs: [11],
   },
   {
@@ -375,7 +376,13 @@ export const CROSS_CUTTING_RULES: CrossCuttingRule[] = [
     id: 'quality-goals',
     title: 'Quality goals (Good / Great / Professional)',
     rule:
-      'Good, Great, and Professional are both outcome and process. Author three project_quality_levels rows per owning template, including kickoff_summary for the kickoff Goals one-liner. Gate extra process with operation_steps.min_quality_goal and phase_operations.min_quality_goal when a whole operation is quality-gated (null = all levels; great = Great+Professional; professional = Professional only). Do not overload if-necessary for quality gating. Adopted phases keep quality-impact content on the source project; runs snapshot contributing rows into project_run_quality_levels at create. Mid-run goal changes reshape incomplete forward steps and ops only; completed steps stay complete; Quality Control uses the current goal as the expected level.',
+      'Good, Great, and Professional are both outcome and process. Author three project_quality_levels rows per owning template, including kickoff_summary for the kickoff Goals one-liner. Gate extra process with operation_steps.min_quality_goal and phase_operations.min_quality_goal when a whole operation is quality-gated (null = all levels; great = Great+Professional; professional = Professional only). Do not overload if-necessary for quality gating. Adopted phases keep quality-impact content on the source project; runs snapshot contributing rows into project_run_quality_levels at create. Mid-run goal changes reshape incomplete forward steps and ops only; completed steps stay complete. The run quality goal stays the process path. Per-space quality_concern is the acceptance bar for that space; if a space has no concern, QC uses the run goal. A space cannot claim a tighter bar than the process can deliver. If a space concern is lower, the longer process still runs and that space uses the lower authored allowances. Quality Control uses the current run goal as the process floor and the space concern as the acceptance bar.',
+  },
+  {
+    id: 'emotional-design',
+    title: 'Emotional design (capable and in control)',
+    rule:
+      'The emotional design goal is capable and in control, not fun or easy. Do not gamify, and do not assign a maximizer or satisficer persona. Quality is per project and per surface, not a personality type. Author allowancesByQuality on outputs with a numeric or visual acceptance bar; industry or code minimums are the floor at every level. Before work starts, show the hours, dollars, and difficulty of the next quality rung from the extra gated steps; missing time, price, or skill data fails visibly. Mark last_chance_to_fix on QC that must happen before irreversible cure or cover. Where the trade allows, the first owned win is reversible (dry layout, measure, chalk) before demo or mortar. Owned demo or strip steps use Background to state that the house looks worse at this stage and name the later step where function returns. Celebration compares before and after photos against the chosen finish examples. Contractor-assigned phases use the same definition of done plus photo proof and homeowner sign-off.',
   },
   {
     id: 'content-axes',

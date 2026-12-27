@@ -79,6 +79,7 @@ export function PhotoUpload({
   const [photoName, setPhotoName] = useState('');
   const [caption, setCaption] = useState('');
   const [privacyLevel, setPrivacyLevel] = useState<'personal' | 'public'>('personal');
+  const [photoRole, setPhotoRole] = useState<'progress' | 'before' | 'after'>('progress');
   const [selectedStepId, setSelectedStepId] = useState<string>(initialStepId || '');
   const fileInputRef = useRef<HTMLInputElement>(null);
   
@@ -175,6 +176,7 @@ export function PhotoUpload({
         operation_name: sanitizedOperationName,
         step_title: sanitizedStepName,
         photo_type: privacyLevel,
+        photo_role: photoRole,
       });
 
       if (dbError) throw dbError;
@@ -187,6 +189,7 @@ export function PhotoUpload({
       setPhotoName('');
       setCaption('');
       setPrivacyLevel('personal');
+      setPhotoRole('progress');
       setSelectedStepId(initialStepId || '');
       setOpen(false);
       
@@ -207,6 +210,7 @@ export function PhotoUpload({
     setPhotoName('');
     setCaption('');
     setPrivacyLevel('personal');
+    setPhotoRole('progress');
     setSelectedStepId(initialStepId || '');
     setOpen(false);
   };
@@ -341,6 +345,25 @@ export function PhotoUpload({
                 rows={3}
                 className="mt-2"
               />
+            </div>
+
+            <div className="space-y-2">
+              <Label className="text-xs text-muted-foreground">Role</Label>
+              <Select
+                value={photoRole}
+                onValueChange={(value) =>
+                  setPhotoRole(value as 'progress' | 'before' | 'after')
+                }
+              >
+                <SelectTrigger className="h-9 text-xs bg-muted/40 border border-muted-foreground/30">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="text-xs">
+                  <SelectItem value="progress">Progress</SelectItem>
+                  <SelectItem value="before">Before</SelectItem>
+                  <SelectItem value="after">After</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Privacy Level */}

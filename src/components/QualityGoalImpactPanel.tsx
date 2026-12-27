@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { Phase } from '@/interfaces/Project';
 import {
-  gatedStepTitlesBetween,
   qualityGoalBelow,
   qualityGoalLabel,
   type QualityGoal,
@@ -12,6 +11,9 @@ import {
   loadProjectQualityLevelBundles,
   type ProjectQualityLevelsBundle,
 } from '@/utils/projectQualityLevels';
+import { computeQualityRungCost, type QualityRungCost } from '@/utils/qualityRungCost';
+import { usableFinishPhotoUrls } from '@/utils/finishPhotoUrls';
+import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 
 type QualityGoalImpactPanelProps = {
@@ -30,20 +32,44 @@ export function QualityGoalImpactPanel({
   projectRunId,
   className,
 }: QualityGoalImpactPanelProps) {
+  const { user } = useAuth();
   const [bundles, setBundles] = useState<ProjectQualityLevelsBundle[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [rungCost, setRungCost] = useState<QualityRungCost | null>(null);
+  const [rungCostError, setRungCostError] = useState<string | null>(null);
 
   const projectIds = useMemo(
     () => contributingQualityProjectIds(hostProjectId, phases),
     [hostProjectId, phases],
   );
 
-  const extraStepsVsLower = useMemo(() => {
-    const lower = qualityGoalBelow(draftGoal);
-    if (!lower) return [];
-    return gatedStepTitlesBetween(phases, lower, draftGoal);
-  }, [draftGoal, phases]);
+  useEffect(() => {
+    let cancelled = false;
+    setRungCost(null);
+    setRungCostError(null);
+    if (!qualityGoalBelow(draftGoal)) return;
+    void computeQualityRungCost({
+      phases,
+      draftGoal,
+      projectRunId,
+      userId: user?.id,
+    })
+      .then((cost) => {
+        if (!cancelled) setRungCost(cost);
+      })
+      .catch((e) => {
+        console.error(e);
+        if (!cancelled) {
+          setRungCostError(
+            e instanceof Error ? e.message : 'Cost of this quality level could not be computed.',
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [draftGoal, phases, projectRunId, user?.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -138,18 +164,22 @@ export function QualityGoalImpactPanel({
                       If you choose {qualityGoalLabel(lowerGoal!)} instead
                     </p>
                     <p className="text-sm">{lowerLevel.outcome_summary}</p>
-                    {lowerLevel.example_image_urls[0] ? (
+                    {usableFinishPhotoUrls(lowerLevel.example_image_urls)[0] ? (
                       <img
-                        src={lowerLevel.example_image_urls[0]}
+                        src={usableFinishPhotoUrls(lowerLevel.example_image_urls)[0]}
                         alt=""
                         className="mt-2 max-h-32 w-full rounded object-cover"
                       />
-                    ) : null}
+                    ) : (
+                      <p className="mt-2 text-xs text-destructive">
+                        Finish photos for {qualityGoalLabel(lowerGoal!)} are missing.
+                      </p>
+                    )}
                   </div>
                 ) : null}
-                {level.example_image_urls.length > 0 ? (
+                {usableFinishPhotoUrls(level.example_image_urls).length > 0 ? (
                   <div className="flex flex-wrap gap-2">
-                    {level.example_image_urls.map((url) => (
+                    {usableFinishPhotoUrls(level.example_image_urls).map((url) => (
                       <img
                         key={url}
                         src={url}
@@ -158,7 +188,11 @@ export function QualityGoalImpactPanel({
                       />
                     ))}
                   </div>
-                ) : null}
+                ) : (
+                  <p className="text-xs text-destructive">
+                    Finish photos for {draftLabel} are missing.
+                  </p>
+                )}
               </div>
             ) : !missing ? (
               <p className="text-sm text-muted-foreground">
@@ -169,16 +203,40 @@ export function QualityGoalImpactPanel({
         );
       })}
 
-      {lowerGoal && extraStepsVsLower.length > 0 ? (
-        <div className="border-t border-border pt-3">
+      {lowerGoal ? (
+        <div className="border-t border-border pt-3 space-y-2">
           <p className="text-xs font-medium text-muted-foreground">
-            Extra steps vs {qualityGoalLabel(lowerGoal)}
+            Cost of {draftLabel} vs {qualityGoalLabel(lowerGoal)}
           </p>
-          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
-            {extraStepsVsLower.map((title) => (
-              <li key={title}>{title}</li>
-            ))}
-          </ul>
+          {rungCostError ? (
+            <p className="text-sm text-destructive">{rungCostError}</p>
+          ) : null}
+          {rungCost ? (
+            <div className="space-y-1 text-sm">
+              <p>{rungCost.hours.toFixed(1)} extra hours</p>
+              {rungCost.dollarsError ? (
+                <p className="text-destructive">{rungCost.dollarsError}</p>
+              ) : rungCost.dollars == null ? (
+                <p className="text-destructive">Extra material cost could not be computed.</p>
+              ) : (
+                <p>${rungCost.dollars.toFixed(2)} extra materials</p>
+              )}
+              {rungCost.difficultyNotes.map((note) => (
+                <p key={note}>{note}</p>
+              ))}
+              {rungCost.extraStepTitles.length > 0 ? (
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  {rungCost.extraStepTitles.map((title) => (
+                    <li key={title}>{title}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No extra steps versus {qualityGoalLabel(lowerGoal)}.</p>
+              )}
+            </div>
+          ) : !rungCostError ? (
+            <p className="text-sm text-muted-foreground">Computing hours, materials, and difficulty…</p>
+          ) : null}
         </div>
       ) : null}
     </div>

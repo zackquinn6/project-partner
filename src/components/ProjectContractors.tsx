@@ -14,6 +14,13 @@ import { useAuth } from "@/contexts/AuthContext";
 import { reportUserFacingError } from "@/utils/errorReporting";
 import { useToast } from "@/hooks/use-toast";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { resolveOutputAllowance } from "@/utils/outputAllowances";
+import {
+  DEFAULT_QUALITY_GOAL,
+  parseQualityGoalColumn,
+  type QualityGoal,
+} from "@/utils/qualityGoal";
+import type { Output } from "@/interfaces/Project";
 
 // Helper to parse YYYY-MM-DD strings without timezone issues
 const parseLocalDate = (dateString: string): Date => {
@@ -55,11 +62,29 @@ interface ContractorPhaseAssignment {
   phaseId?: string;
   notes?: string;
   dbId?: string; // ID from contractor_phase_assignments table
+  signedOffAt?: string | null;
+  proofPhotoIds?: string[];
 }
 
 interface ProjectContractorsProps {
   projectRunId: string;
-  phases: Array<{ name: string; id?: string; isStandard?: boolean }>; // Phases from project
+  phases: Array<{
+    name: string;
+    id?: string;
+    isStandard?: boolean;
+    operations?: Array<{
+      name: string;
+      steps?: Array<{
+        step?: string;
+        outputs?: Array<{
+          id: string;
+          name: string;
+          allowances?: string;
+          allowancesByQuality?: { good: string; great: string; professional: string };
+        }>;
+      }>;
+    }>;
+  }>;
 }
 
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
@@ -82,6 +107,9 @@ export function ProjectContractors({ projectRunId, phases }: ProjectContractorsP
     workingHoursEnd: '17:00',
     availabilityDates: {}
   });
+  const [runPhotos, setRunPhotos] = useState<Array<{ id: string; caption: string | null; step_title: string | null }>>([]);
+  const [runGoal, setRunGoal] = useState<QualityGoal>(DEFAULT_QUALITY_GOAL);
+  const [selectedProofByAssignment, setSelectedProofByAssignment] = useState<Record<string, string[]>>({});
   const [availabilityMode, setAvailabilityMode] = useState<'general' | 'specific'>('general');
   const [selectedDays, setSelectedDays] = useState<string[]>([]);
   const [specificDates, setSpecificDates] = useState<Date[]>([]);
@@ -154,7 +182,9 @@ export function ProjectContractors({ projectRunId, phases }: ProjectContractorsP
             contractorId: assignment.contractor_id,
             phaseName: assignment.phase_name,
             phaseId: assignment.phase_id,
-            notes: assignment.notes
+            notes: assignment.notes,
+            signedOffAt: assignment.signed_off_at,
+            proofPhotoIds: assignment.proof_photo_ids ?? [],
           }));
 
           setAssignments(loadedAssignments);
@@ -166,6 +196,80 @@ export function ProjectContractors({ projectRunId, phases }: ProjectContractorsP
 
     loadAssignments();
   }, [user, projectRunId]);
+
+  useEffect(() => {
+    const loadProofContext = async () => {
+      if (!user || !projectRunId) return;
+      const [{ data: photos, error: photoError }, { data: run, error: runError }] =
+        await Promise.all([
+          supabase
+            .from('project_run_photos')
+            .select('id, caption, step_title')
+            .eq('project_run_id', projectRunId)
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('project_runs')
+            .select('initial_quality_goal')
+            .eq('id', projectRunId)
+            .single(),
+        ]);
+      if (photoError) {
+        console.error(photoError);
+        return;
+      }
+      if (runError) {
+        console.error(runError);
+        return;
+      }
+      setRunPhotos(photos || []);
+      setRunGoal(parseQualityGoalColumn(run?.initial_quality_goal) ?? DEFAULT_QUALITY_GOAL);
+    };
+    void loadProofContext();
+  }, [user, projectRunId]);
+
+  const handleSignOff = async (assignment: ContractorPhaseAssignment) => {
+    if (!user || !assignment.dbId) return;
+    const proofIds = selectedProofByAssignment[assignment.id] ?? assignment.proofPhotoIds ?? [];
+    if (proofIds.length === 0) {
+      toast({
+        title: 'Proof photos required',
+        description: 'Select at least one photo of the finished phase before sign-off.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const { error } = await supabase
+        .from('contractor_phase_assignments')
+        .update({
+          signed_off_at: new Date().toISOString(),
+          signed_off_by: user.id,
+          proof_photo_ids: proofIds,
+        })
+        .eq('id', assignment.dbId);
+      if (error) throw error;
+      setAssignments((prev) =>
+        prev.map((row) =>
+          row.id === assignment.id
+            ? { ...row, signedOffAt: new Date().toISOString(), proofPhotoIds: proofIds }
+            : row,
+        ),
+      );
+    } catch (error: unknown) {
+      await reportUserFacingError({
+        source: 'project_contractors',
+        operation: 'sign_off_contractor_phase',
+        userId: user.id,
+        projectRunId,
+        error,
+        userMessage: 'Could not record contractor phase sign-off.',
+        notificationTitle: 'Contractor sign-off failed',
+      });
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const handleAddContractor = async () => {
     if (!newContractor.name || !newContractor.name.trim()) {
@@ -361,7 +465,9 @@ export function ProjectContractors({ projectRunId, phases }: ProjectContractorsP
         contractorId: contractorId,
         phaseName: phaseName,
         phaseId: phase?.id,
-        notes: data.notes
+        notes: data.notes,
+        signedOffAt: data.signed_off_at,
+        proofPhotoIds: data.proof_photo_ids ?? [],
       };
 
       setAssignments([...assignments, newAssignment]);
@@ -762,6 +868,86 @@ export function ProjectContractors({ projectRunId, phases }: ProjectContractorsP
                       </SelectContent>
                     </Select>
                   </div>
+                  {phaseAssignments.map((assignment) => {
+                    const phaseDef = phases.find((p) => p.name === phase.name);
+                    const outputs =
+                      phaseDef?.operations?.flatMap((op) =>
+                        (op.steps || []).flatMap((step) => step.outputs || []),
+                      ) ?? [];
+                    const selected =
+                      selectedProofByAssignment[assignment.id] ?? assignment.proofPhotoIds ?? [];
+                    return (
+                      <div key={`${assignment.id}-dod`} className="space-y-2 rounded-md border bg-muted/20 p-2">
+                        <p className="font-medium">Definition of done</p>
+                        {outputs.length === 0 ? (
+                          <p className="text-muted-foreground">This phase has no authored outputs.</p>
+                        ) : (
+                          <ul className="list-disc space-y-1 pl-4">
+                            {outputs.map((output) => {
+                              const resolved = resolveOutputAllowance(
+                                output as Output,
+                                runGoal,
+                                { requireByQuality: Boolean(output.allowancesByQuality) },
+                              );
+                              return (
+                                <li key={output.id}>
+                                  {output.name}
+                                  {resolved.status === 'missing'
+                                    ? `: ${resolved.error}`
+                                    : resolved.status === 'resolved' || resolved.status === 'legacy'
+                                      ? `: ${resolved.text}`
+                                      : ''}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                        {assignment.signedOffAt ? (
+                          <p>Signed off</p>
+                        ) : (
+                          <>
+                            <p className="font-medium">Proof photos</p>
+                            {runPhotos.length === 0 ? (
+                              <p className="text-destructive">No project photos yet. Add proof photos before sign-off.</p>
+                            ) : (
+                              <div className="space-y-1">
+                                {runPhotos.map((photo) => {
+                                  const checked = selected.includes(photo.id);
+                                  return (
+                                    <label key={photo.id} className="flex items-center gap-2">
+                                      <Checkbox
+                                        checked={checked}
+                                        onCheckedChange={(value) => {
+                                          setSelectedProofByAssignment((prev) => {
+                                            const current = prev[assignment.id] ?? selected;
+                                            const next =
+                                              value === true
+                                                ? [...current, photo.id]
+                                                : current.filter((id) => id !== photo.id);
+                                            return { ...prev, [assignment.id]: next };
+                                          });
+                                        }}
+                                      />
+                                      <span>{photo.caption || photo.step_title || photo.id}</span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            <Button
+                              type="button"
+                              size="sm"
+                              className="h-7 text-[10px] md:text-xs"
+                              disabled={isLoading || selected.length === 0}
+                              onClick={() => void handleSignOff(assignment)}
+                            >
+                              Sign off phase
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               );
             })}

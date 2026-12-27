@@ -108,6 +108,12 @@ export interface Output {
   qualityChecks?: string;
   mustGetRight?: string;
   allowances?: string;
+  /** Authored acceptance bars per quality goal. Runtime resolves one string for display. */
+  allowancesByQuality?: {
+    good: string;
+    great: string;
+    professional: string;
+  };
   referenceSpecification?: string;
 }
 
@@ -239,6 +245,8 @@ export interface WorkflowStep {
   skillLevel?: 'Beginner' | 'Intermediate' | 'Advanced' | 'Professional'; // Skill level required for this step
   /** Minimum run quality goal to include this step (null/undefined = all levels). */
   minQualityGoal?: 'great' | 'professional' | null;
+  /** True when this is the last reversible chance to correct the work. */
+  lastChanceToFix?: boolean;
   // Standard content flag - marks steps from Standard Project Foundation
   isStandard?: boolean;
   // Allow content editing flag - if true, allows editing content even in standard phases

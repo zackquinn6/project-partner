@@ -143,12 +143,56 @@ export const OutputEditForm: React.FC<OutputEditFormProps> = ({
               </div>
 
               <div>
-                <Label htmlFor="allowances">Allowances</Label>
+                <Label htmlFor="allowances-good">Good allowance</Label>
                 <Textarea
-                  id="allowances"
-                  value={formData.allowances || ''}
-                  onChange={(e) => setFormData(prev => ({ ...prev, allowances: e.target.value }))}
-                  placeholder="Acceptable variations or tolerances..."
+                  id="allowances-good"
+                  value={formData.allowancesByQuality?.good || ''}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      allowancesByQuality: {
+                        good: e.target.value,
+                        great: prev.allowancesByQuality?.great || '',
+                        professional: prev.allowancesByQuality?.professional || '',
+                      },
+                    }))
+                  }
+                  rows={2}
+                />
+              </div>
+              <div>
+                <Label htmlFor="allowances-great">Great allowance</Label>
+                <Textarea
+                  id="allowances-great"
+                  value={formData.allowancesByQuality?.great || ''}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      allowancesByQuality: {
+                        good: prev.allowancesByQuality?.good || '',
+                        great: e.target.value,
+                        professional: prev.allowancesByQuality?.professional || '',
+                      },
+                    }))
+                  }
+                  rows={2}
+                />
+              </div>
+              <div>
+                <Label htmlFor="allowances-professional">Professional allowance</Label>
+                <Textarea
+                  id="allowances-professional"
+                  value={formData.allowancesByQuality?.professional || ''}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      allowancesByQuality: {
+                        good: prev.allowancesByQuality?.good || '',
+                        great: prev.allowancesByQuality?.great || '',
+                        professional: e.target.value,
+                      },
+                    }))
+                  }
                   rows={2}
                 />
               </div>

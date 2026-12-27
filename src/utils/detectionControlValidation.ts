@@ -35,6 +35,17 @@ export function detectionEvidenceForOutput(output: Output | null | undefined): D
   const missing: DetectionEvidenceField[] = [];
 
   for (const field of DETECTION_EVIDENCE_FIELDS) {
+    if (field === 'allowances') {
+      const byQuality = output?.allowancesByQuality;
+      const hasByQuality =
+        !!byQuality &&
+        [byQuality.good, byQuality.great, byQuality.professional].some(
+          (value) => typeof value === 'string' && value.trim() !== '',
+        );
+      if (output && (isPopulated(output.allowances) || hasByQuality)) present.push(field);
+      else missing.push(field);
+      continue;
+    }
     if (output && isPopulated(output[field])) present.push(field);
     else missing.push(field);
   }

@@ -77,6 +77,7 @@ A kitchen (or similar live-in) remodel is a clean stress test. The work is visib
 3. **Execute the critical few under stress** - when dust, fatigue, and living disruption are high, the app still points at what protects the outcome.
 4. **Recover without shame** - when something goes wrong, triage and replan beat abandonment.
 5. **Leave a home that is easier to maintain** - finished work plus records and maintenance continuity after closeout.
+6. **Feel capable and in control** - the job stays hard when the trade is hard. The product makes the chosen finish, the cost of the next rung, the last reversible checkpoint, and the recovery path visible. It does not try to make the work fun or easy, and it does not assign a quality personality.
 
 ### Product capability goals (how we deliver)
 
@@ -87,6 +88,7 @@ A kitchen (or similar live-in) remodel is a clean stress test. The work is visib
 | **Critical-few focus** | Risks, checkpoints, and decisions emphasize what changes outcomes - not encyclopedic tips. |
 | **Risk visibility** | Show what can go wrong and how to prevent or recover - not only what to do when everything goes right. |
 | **Execution system** | Progress, photos, scheduling, and recovery so the plan survives the week, not just the weekend. |
+| **Chosen quality** | Run goal sets the process path. Each space can set the finish that would bother the owner in a year. Allowances, last-chance checks, and close photos follow that chosen standard. |
 | **Home continuity** | Maintenance, tools, and task tracking keep the household running beyond a single project. |
 
 ### Non-goals (for clarity)

@@ -23,6 +23,9 @@ import {
   StepRiskPriorityBadge,
 } from '@/components/StepRiskPriorityBadge';
 import type { StepRiskSummary } from '@/hooks/useRunStepRisk';
+import { StepQualityCheckpointBanner } from '@/components/StepQualityCheckpointBanner';
+import { ProjectCloseComparison } from '@/components/ProjectCloseComparison';
+import type { ProjectRun } from '@/interfaces/ProjectRun';
 
 interface MobileWorkflowViewProps {
   projectName: string;
@@ -79,6 +82,8 @@ interface MobileWorkflowViewProps {
   estimatedFinishDate?: Date | null;
   estimatedFinishDateLoading?: boolean;
   isKickoffComplete?: boolean;
+  projectRun?: ProjectRun | null;
+  stageProgressLabel?: string | null;
 }
 
 export function MobileWorkflowView({
@@ -126,6 +131,8 @@ export function MobileWorkflowView({
   estimatedFinishDate = null,
   estimatedFinishDateLoading = false,
   isKickoffComplete = false,
+  projectRun = null,
+  stageProgressLabel = null,
 }: MobileWorkflowViewProps) {
   const [showMaterials, setShowMaterials] = useState(true);
   const [showTools, setShowTools] = useState(true);
@@ -331,7 +338,27 @@ export function MobileWorkflowView({
               <CardTitle className="text-base sm:text-lg leading-tight mt-2">
                 {currentStep.step}
               </CardTitle>
+              {stageProgressLabel ? (
+                <p className="mt-1 text-[10px] text-muted-foreground sm:text-xs">
+                  {stageProgressLabel}
+                </p>
+              ) : null}
               <StepMustGetRightCallout summary={currentStepRisk} />
+              {currentStepIndex !== totalSteps - 1 ? (
+                <div className="mt-3">
+                  <StepQualityCheckpointBanner
+                    step={currentStep}
+                    projectRunId={projectRunId}
+                    runGoalRaw={projectRun?.initial_quality_goal}
+                    spaceId={currentStep?.spaceId}
+                  />
+                </div>
+              ) : null}
+              {currentStepIndex === totalSteps - 1 && projectRun ? (
+                <div className="mt-3">
+                  <ProjectCloseComparison projectRun={projectRun} />
+                </div>
+              ) : null}
               {(onSomethingWrong || onAskAi || onPhotosClick) && (
                 <div className="flex flex-wrap gap-2 mt-3">
                   {onSomethingWrong ? (

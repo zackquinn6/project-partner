@@ -212,6 +212,8 @@ export default function EditWorkflowView({
               time_estimate_high,
               number_of_workers,
               skill_level,
+              min_quality_goal,
+              last_chance_to_fix,
               allow_content_edit
             `)
             .eq('operation_id', op.id)
@@ -524,6 +526,8 @@ export default function EditWorkflowView({
                 time_estimate_low,
                 time_estimate_med,
                 time_estimate_high,
+                min_quality_goal,
+                last_chance_to_fix,
                 allow_content_edit
               `)
               .eq('operation_id', op.id)
@@ -641,7 +645,12 @@ export default function EditWorkflowView({
                     }
                   },
                   workersNeeded: s.number_of_workers ?? 1,
-                  skillLevel: s.skill_level || 'Intermediate'
+                  skillLevel: s.skill_level || 'Intermediate',
+                  lastChanceToFix: s.last_chance_to_fix === true,
+                  minQualityGoal:
+                    s.min_quality_goal === 'great' || s.min_quality_goal === 'professional'
+                      ? s.min_quality_goal
+                      : null
                 };
               })
             };
@@ -680,6 +689,8 @@ export default function EditWorkflowView({
                 time_estimate_high,
                 number_of_workers,
                 skill_level,
+                min_quality_goal,
+                last_chance_to_fix,
                 allow_content_edit
               `)
               .eq('operation_id', op.id)
@@ -797,7 +808,12 @@ export default function EditWorkflowView({
                     }
                   },
                   workersNeeded: s.number_of_workers ?? 1,
-                  skillLevel: s.skill_level || 'Intermediate'
+                  skillLevel: s.skill_level || 'Intermediate',
+                  lastChanceToFix: s.last_chance_to_fix === true,
+                  minQualityGoal:
+                    s.min_quality_goal === 'great' || s.min_quality_goal === 'professional'
+                      ? s.min_quality_goal
+                      : null
                 };
               })
             };
@@ -867,6 +883,8 @@ export default function EditWorkflowView({
               time_estimate_high,
               number_of_workers,
               skill_level,
+              min_quality_goal,
+              last_chance_to_fix,
               allow_content_edit
             `)
             .eq('operation_id', op.id)
@@ -984,6 +1002,11 @@ export default function EditWorkflowView({
                   },
                   workersNeeded: s.number_of_workers ?? 1,
                   skillLevel: s.skill_level || 'Intermediate',
+                  lastChanceToFix: s.last_chance_to_fix === true,
+                  minQualityGoal:
+                    s.min_quality_goal === 'great' || s.min_quality_goal === 'professional'
+                      ? s.min_quality_goal
+                      : null,
                   allowContentEdit: s.allow_content_edit || false
                 };
               })

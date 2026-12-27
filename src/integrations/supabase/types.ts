@@ -591,6 +591,9 @@ export type Database = {
           phase_id: string | null
           phase_name: string
           project_run_id: string
+          proof_photo_ids: string[]
+          signed_off_at: string | null
+          signed_off_by: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -603,6 +606,9 @@ export type Database = {
           phase_id?: string | null
           phase_name: string
           project_run_id: string
+          proof_photo_ids?: string[]
+          signed_off_at?: string | null
+          signed_off_by?: string | null
           updated_at?: string
         }
         Update: {
@@ -614,6 +620,9 @@ export type Database = {
           phase_id?: string | null
           phase_name?: string
           project_run_id?: string
+          proof_photo_ids?: string[]
+          signed_off_at?: string | null
+          signed_off_by?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -2331,6 +2340,7 @@ export type Database = {
           display_order: number
           flow_type: string | null
           id: string
+          last_chance_to_fix: boolean
           materials: Json | null
           min_quality_goal: string | null
           number_of_workers: number | null
@@ -2357,6 +2367,7 @@ export type Database = {
           display_order?: number
           flow_type?: string | null
           id?: string
+          last_chance_to_fix?: boolean
           materials?: Json | null
           min_quality_goal?: string | null
           number_of_workers?: number | null
@@ -2382,6 +2393,7 @@ export type Database = {
           display_order?: number
           flow_type?: string | null
           id?: string
+          last_chance_to_fix?: boolean
           materials?: Json | null
           min_quality_goal?: string | null
           number_of_workers?: number | null
@@ -4049,6 +4061,7 @@ export type Database = {
           id: string
           operation_name: string | null
           phase_name: string | null
+          photo_role: string | null
           photo_type: string | null
           photo_url: string
           project_run_id: string
@@ -4064,6 +4077,7 @@ export type Database = {
           id?: string
           operation_name?: string | null
           phase_name?: string | null
+          photo_role?: string | null
           photo_type?: string | null
           photo_url: string
           project_run_id: string
@@ -4078,6 +4092,7 @@ export type Database = {
           id?: string
           operation_name?: string | null
           phase_name?: string | null
+          photo_role?: string | null
           photo_type?: string | null
           photo_url?: string
           project_run_id?: string
@@ -4429,6 +4444,7 @@ export type Database = {
           is_from_home: boolean | null
           priority: number | null
           project_run_id: string
+          quality_concern: string | null
           scale_unit: string | null
           scale_value: number | null
           sizing_by_unit: Json | null
@@ -4444,6 +4460,7 @@ export type Database = {
           is_from_home?: boolean | null
           priority?: number | null
           project_run_id: string
+          quality_concern?: string | null
           scale_unit?: string | null
           scale_value?: number | null
           sizing_by_unit?: Json | null
@@ -4458,6 +4475,7 @@ export type Database = {
           is_from_home?: boolean | null
           priority?: number | null
           project_run_id?: string
+          quality_concern?: string | null
           scale_unit?: string | null
           scale_value?: number | null
           sizing_by_unit?: Json | null
@@ -7261,6 +7279,14 @@ export type Database = {
       rebuild_phases_json_from_project_phases_internal: {
         Args: { p_project_id: string }
         Returns: Json
+      }
+      stamp_last_chance_to_fix_on_phases: {
+        Args: { p_phases: Json }
+        Returns: Json
+      }
+      stamp_project_run_last_chance: {
+        Args: { p_run_id: string }
+        Returns: undefined
       }
       record_project_run_guarantee_event: {
         Args: {

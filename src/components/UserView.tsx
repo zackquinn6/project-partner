@@ -23,6 +23,15 @@ import { ProjectRun } from '@/interfaces/ProjectRun';
 import ProjectListing from './ProjectListing';
 import { MobileWorkflowView } from './MobileWorkflowView';
 import { OutputDetailPopup } from './OutputDetailPopup';
+import { hydrateLastChanceOnPhases } from '@/utils/lastChanceHydration';
+import { StepQualityCheckpointBanner } from '@/components/StepQualityCheckpointBanner';
+import { ProjectCloseComparison } from '@/components/ProjectCloseComparison';
+import { stageProgressForStep } from '@/utils/stageProgress';
+import {
+  contractorSignOffBlocksPhaseComplete,
+  loadContractorAssignmentsForRun,
+  previousAssignedPhaseBlocksStep,
+} from '@/utils/contractorPhaseGate';
 import { calculateProjectProgress, getWorkflowStepsCount } from '@/utils/progressCalculation';
 import { useWorkflowMicroDecisions } from '@/hooks/useWorkflowMicroDecisions';
 import {
@@ -866,7 +875,8 @@ export default function UserView({
           return;
         }
         if (!Array.isArray(parsed) || parsed.length === 0) return;
-        const updatedRun = { ...run, phases: parsed };
+        const hydrated = await hydrateLastChanceOnPhases(parsed);
+        const updatedRun = { ...run, phases: hydrated };
         setCurrentProjectRun(updatedRun);
         updateProjectRunsCache(projectRuns.map(r => (r.id === run.id ? updatedRun : r)));
       } finally {
@@ -874,6 +884,39 @@ export default function UserView({
       }
     })();
   }, [currentProjectRun?.id, currentProjectRun?.phases, projectRuns, setCurrentProjectRun, updateProjectRunsCache]);
+
+  const lastHydratedLastChanceRunId = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    const run = currentProjectRun;
+    if (!run?.id || !Array.isArray(run.phases) || run.phases.length === 0) return;
+    const needsHydration = (run.phases as Phase[]).some((phase) =>
+      (phase.operations || []).some((op) =>
+        (op.steps || []).some((step) => typeof step.lastChanceToFix !== 'boolean'),
+      ),
+    );
+    if (!needsHydration) return;
+    if (lastHydratedLastChanceRunId.current === run.id) return;
+    lastHydratedLastChanceRunId.current = run.id;
+    void hydrateLastChanceOnPhases(run.phases as Phase[])
+      .then((hydrated) => {
+        const updatedRun = { ...run, phases: hydrated };
+        setCurrentProjectRun(updatedRun);
+        updateProjectRunsCache?.(
+          projectRuns.map((r) => (r.id === run.id ? updatedRun : r)),
+        );
+      })
+      .catch((error) => {
+        void reportUserFacingError({
+          source: 'project_workflow',
+          operation: 'hydrate_last_chance_to_fix',
+          userId: user?.id,
+          projectRunId: run.id,
+          error,
+          userMessage: 'Could not load last-chance checkpoints for this run.',
+          notificationTitle: 'Last-chance checkpoint load failed',
+        });
+      });
+  }, [currentProjectRun, projectRuns, setCurrentProjectRun, updateProjectRunsCache, user?.id]);
   
   // CRITICAL ARCHITECTURE:
   // - UserView ONLY displays project runs (immutable snapshots)
@@ -2158,7 +2201,40 @@ export default function UserView({
     isCompletingStepRef.current = true;
     
     try {
-      
+      if (currentProjectRun?.id && currentStep.id !== 'celebrate-step') {
+        const currentPhaseForGate = getCurrentPhase();
+        if (currentPhaseForGate) {
+          const assignments = await loadContractorAssignmentsForRun(currentProjectRun.id);
+          const phasesForGate = (
+            Array.isArray(currentProjectRun.phases) ? currentProjectRun.phases : []
+          ) as Phase[];
+          const previousBlock = previousAssignedPhaseBlocksStep({
+            assignments,
+            phases: phasesForGate,
+            currentPhase: currentPhaseForGate,
+          });
+          if (previousBlock) {
+            toast.error(previousBlock);
+            return;
+          }
+          const phaseSteps = getAllStepsInPhase(currentPhaseForGate);
+          const remaining = phaseSteps.filter(
+            (step: { id: string }) =>
+              !isStepCompleted(completedSteps, step.id, (step as { spaceId?: string }).spaceId) &&
+              step.id !== currentStep.id,
+          ).length;
+          const signOffBlock = contractorSignOffBlocksPhaseComplete({
+            assignments,
+            phase: currentPhaseForGate,
+            remainingIncompleteInPhase: remaining + 1,
+          });
+          if (signOffBlock && remaining === 0) {
+            toast.error(signOffBlock);
+            return;
+          }
+        }
+      }
+
       const qc = mergeQualityControlSettings(currentProjectRun?.quality_control_settings);
       const gateBypassed = bypassedGateStepIds.has(currentStep.id);
       const stepOutputsList = currentStep.outputs || [];
@@ -3641,6 +3717,18 @@ export default function UserView({
           estimatedFinishDate={estimatedFinishDate}
           estimatedFinishDateLoading={estimatedFinishDateLoading}
           isKickoffComplete={isKickoffComplete}
+          projectRun={currentProjectRun}
+          stageProgressLabel={(() => {
+            const stage = stageProgressForStep(
+              (Array.isArray(currentProjectRun?.phases)
+                ? currentProjectRun.phases
+                : []) as Phase[],
+              currentStep,
+              completedSteps,
+            );
+            if (!stage) return null;
+            return `${stage.phaseName}: ${stage.phaseCompleted}/${stage.phaseTotal} · ${stage.operationName}: ${stage.operationCompleted}/${stage.operationTotal}`;
+          })()}
         />
       ) : (
         /* Desktop Workflow View - height-capped below fixed Navigation so main scrolls, not the document */
@@ -3728,11 +3816,37 @@ export default function UserView({
                     {currentStep.description}
                   </CardDescription>}
                   <StepMustGetRightCallout summary={currentStepRisk} />
+                  {(() => {
+                    const stage = stageProgressForStep(
+                      (Array.isArray(currentProjectRun?.phases)
+                        ? currentProjectRun.phases
+                        : []) as Phase[],
+                      currentStep,
+                      completedSteps,
+                    );
+                    if (!stage) return null;
+                    return (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {stage.phaseName}: {stage.phaseCompleted}/{stage.phaseTotal}
+                        {' · '}
+                        {stage.operationName}: {stage.operationCompleted}/{stage.operationTotal}
+                      </p>
+                    );
+                  })()}
                 </div>
 
               </div>
             </CardHeader>
           </Card>
+
+              {currentStep && currentStepIndex !== allSteps.length - 1 ? (
+                <StepQualityCheckpointBanner
+                  step={currentStep}
+                  projectRunId={currentProjectRun?.id}
+                  runGoalRaw={currentProjectRun?.initial_quality_goal}
+                  spaceId={(currentStep as { spaceId?: string }).spaceId}
+                />
+              ) : null}
 
               {/* Tools & Materials Section - Show for all steps except ordering; show even when empty */}
               {currentStep &&
@@ -3767,18 +3881,16 @@ export default function UserView({
           </Card>
 
           {/* Photo Gallery - Show in celebration step */}
-          {currentStep && currentStep.id === 'celebrate-step' && currentProjectRun && (
+          {currentStep && currentStepIndex === allSteps.length - 1 && currentProjectRun && (
             <Card className="bg-gradient-to-br from-info/10 to-info/15 border-info/40 shadow-card">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <Camera className="w-5 h-5 text-info" />
-                  Project Photos
+                  Before and after
                 </CardTitle>
               </CardHeader>
-              <CardContent>
-                <p className="text-sm text-muted-foreground mb-4">
-                  View all photos you've captured throughout this project journey.
-                </p>
+              <CardContent className="space-y-4">
+                <ProjectCloseComparison projectRun={currentProjectRun} />
                 <Button 
                   onClick={() => setPhotoGalleryOpen(true)}
                   variant="outline"
@@ -4116,6 +4228,10 @@ export default function UserView({
         <OutputDetailPopup
           output={selectedOutput}
           isOpen={outputPopupOpen}
+          qualityGoal={
+            parseQualityGoalColumn(currentProjectRun?.initial_quality_goal) ??
+            DEFAULT_QUALITY_GOAL
+          }
           onClose={() => {
             setOutputPopupOpen(false);
             setSelectedOutput(null);

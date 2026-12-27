@@ -123,6 +123,8 @@ Read the current state first, then author. Produce a per-step matrix over **all*
 | Failure modes where relevant | `pfmea_requirements` → `pfmea_failure_modes` → effects / causes / controls | 9 |
 | Quality goal levels (3 rows) | `project_quality_levels` | 11 |
 | Quality-gated steps | `operation_steps.min_quality_goal` | 11 |
+| Allowances by quality goal | `operation_steps.outputs[].allowancesByQuality` | 3, 11 |
+| Last-chance QC | `operation_steps.last_chance_to_fix` | 1, 11 |
 
 Project-level components audited once: `project_risks` (Step 4, including component and scores on every row), `projects.description` / `project_challenges` / `project_challenge_items` / `custom_work_examples` (Step 10), `project_quality_levels` (Step 11, all three levels), `scheduling_prerequisites` (§E), catalog header (§D).
 
@@ -167,7 +169,7 @@ Adding rows to the shared `public.tools` and `public.materials` catalogs is **no
 <!-- PLANNING_STANDARD:BEGIN -->
 ## Shared product planning standard (generated)
 
-**Version:** `1.7.0` - **Source of truth:** `src/utils/projectPlanningStandard.ts`
+**Version:** `1.8.0` - **Source of truth:** `src/utils/projectPlanningStandard.ts`
 
 Do not hand-edit this block. Change the TypeScript module, then run `npm run sync:planning-standard`. Authoring/SQL field catalogs remain in §A / §B below.
 
@@ -209,7 +211,7 @@ Do not hand-edit this block. Change the TypeScript module, then run `npm run syn
 | **Great** (`great`) | Strong DIY finish; tighter tolerances and cleaner detailing. | Core path plus standard best-practice steps. Default for new runs. |
 | **Professional** (`professional`) | Near-trade finish; strictest tolerances and presentation. | Great path plus extra prep and finish steps (sanding, leveling systems, seal always, extra QC, etc.). |
 
-- Every catalog template that ships quality goals authors three project_quality_levels rows (kickoff_summary + outcome + process). kickoff_summary is the one-line kickoff Goals blurb for that project and level. Relative vs_lower_summary is required on great and professional. Process differences are real operation_steps (and phase_operations when a whole op is gated) with min_quality_goal, not prose alone. Quality-impact content is authored on the owning project only; adopted or linked phases display their source project rows without copying onto the host. At run create, copy contributing rows into project_run_quality_levels so impact copy stays frozen with the run.
+- Every catalog template that ships quality goals authors three project_quality_levels rows (kickoff_summary + outcome + process). kickoff_summary is the one-line kickoff Goals blurb for that project and level. Relative vs_lower_summary is required on great and professional. Process differences are real operation_steps (and phase_operations when a whole op is gated) with min_quality_goal, not prose alone. Quality-impact content is authored on the owning project only; adopted or linked phases display their source project rows without copying onto the host. At run create, copy contributing rows into project_run_quality_levels so impact copy stays frozen with the run. Outputs with a numeric or visual acceptance bar author allowancesByQuality for good, great, and professional. Industry or code minimums are the floor at every level, including Good. Do not invent finish photo URLs.
 
 ### Quality control placement and methods
 
@@ -334,7 +336,7 @@ Phases & operations = project management. Steps = instructions. Actions = micro 
 | `quality-control` | **Quality Control** - In-process QC nested as quality_control_* steps inside value-add operations, each linked to a Quality Control Methods catalog entry via outputs.qualityChecks; distinct QC ops/phases only for scheduled hold/soak/flood/pressure gates. | 1, 3 |
 | `error-correction` | **Error Correction** - Guidance for common errors and how to correct them (Error-Recovery instruction sections). | 2 |
 | `safety` | **Safety** - Safety guidance upfront and at relevant steps; reasons explained. | 2 |
-| `quality-goals` | **Quality goals** - Good / Great / Professional outcome and process content, plus min_quality_goal on steps that differ by level. | 11 |
+| `quality-goals` | **Quality goals** - Good / Great / Professional outcome and process content, min_quality_goal on steps that differ by level, and allowancesByQuality on outputs with an acceptance bar. | 11 |
 | `assumptions` | **Context** - Every condition the plan depends on is listed as a project assumption: checked by a step output, branched to an operation that handles it, or accepted as outside the plan. | 12 |
 | `rework-paths` | **Rework paths** - Every failure mode a user can cause has a pre-built rework operation (new steps plus loop-backs to existing steps) linked to it, with its own outputs, time, and PFMEA. | 13 |
 
@@ -350,7 +352,8 @@ Phases & operations = project management. Steps = instructions. Actions = micro 
 - **Step instruction sections** (`step-instruction-sections`): Background/Need-to-Know is valuable domain context (why it matters, timing, complexity, how the app helps) - not a restatement of what the step is. Instructions are numbered sequential actions only; do not number explanatory status or completion notes as their own steps - put that in Background or fold it into an adjacent action. Error-Recovery uses full-sentence context so the user can diagnose quickly (e.g. "If your list is missing something, finish your plan").
 - **Owned vs standard and adopted phases** (`owned-vs-adopted-phases`): A project only owns the phases authored on it. Standard foundation phases and phases linked or adopted from another template are read-only inside this project: their phases, operations, steps, instructions, and enrichments are edited in the source template instead. Project content work covers owned phases only; gaps found in a standard or adopted phase get reported to the owner of that template, not patched locally.
 - **Content completeness per step** (`content-completeness`): A project is content complete when every step in every owned phase satisfies the step requirements above: three instruction levels, outputs, tools, materials, process variables, time estimates, quality checks, and failure modes where relevant. Partial coverage is a gap list, not a finished project, so audit every owned step rather than the ones most recently touched.
-- **Quality goals (Good / Great / Professional)** (`quality-goals`): Good, Great, and Professional are both outcome and process. Author three project_quality_levels rows per owning template, including kickoff_summary for the kickoff Goals one-liner. Gate extra process with operation_steps.min_quality_goal and phase_operations.min_quality_goal when a whole operation is quality-gated (null = all levels; great = Great+Professional; professional = Professional only). Do not overload if-necessary for quality gating. Adopted phases keep quality-impact content on the source project; runs snapshot contributing rows into project_run_quality_levels at create. Mid-run goal changes reshape incomplete forward steps and ops only; completed steps stay complete; Quality Control uses the current goal as the expected level.
+- **Quality goals (Good / Great / Professional)** (`quality-goals`): Good, Great, and Professional are both outcome and process. Author three project_quality_levels rows per owning template, including kickoff_summary for the kickoff Goals one-liner. Gate extra process with operation_steps.min_quality_goal and phase_operations.min_quality_goal when a whole operation is quality-gated (null = all levels; great = Great+Professional; professional = Professional only). Do not overload if-necessary for quality gating. Adopted phases keep quality-impact content on the source project; runs snapshot contributing rows into project_run_quality_levels at create. Mid-run goal changes reshape incomplete forward steps and ops only; completed steps stay complete. The run quality goal stays the process path. Per-space quality_concern is the acceptance bar for that space; if a space has no concern, QC uses the run goal. A space cannot claim a tighter bar than the process can deliver. If a space concern is lower, the longer process still runs and that space uses the lower authored allowances. Quality Control uses the current run goal as the process floor and the space concern as the acceptance bar.
+- **Emotional design (capable and in control)** (`emotional-design`): The emotional design goal is capable and in control, not fun or easy. Do not gamify, and do not assign a maximizer or satisficer persona. Quality is per project and per surface, not a personality type. Author allowancesByQuality on outputs with a numeric or visual acceptance bar; industry or code minimums are the floor at every level. Before work starts, show the hours, dollars, and difficulty of the next quality rung from the extra gated steps; missing time, price, or skill data fails visibly. Mark last_chance_to_fix on QC that must happen before irreversible cure or cover. Where the trade allows, the first owned win is reversible (dry layout, measure, chalk) before demo or mortar. Owned demo or strip steps use Background to state that the house looks worse at this stage and name the later step where function returns. Celebration compares before and after photos against the chosen finish examples. Contractor-assigned phases use the same definition of done plus photo proof and homeowner sign-off.
 - **Content axes (instruction, quality, customization)** (`content-axes`): Axes are orthogonal. A beginner can run a Professional quality path (harder process with more scaffolding). Write all three instruction levels on quality-gated steps too.
 - **Professional naming (quality vs skill)** (`professional-naming`): Do not confuse quality goal Professional (finish / process ladder) with catalog or step skill_level Professional (who the work is sized for). Use clear labels: Quality goal vs Skill level.
 - **Context (coverage boundary)** (`assumptions`): List every condition the plan depends on in project_assumptions. Cross-project conditions (structure sound, no natural disaster, utilities available) live once on the Standard Project Foundation; project conditions live on the owning template. Handle each one as checked (a step output verifies it and a branch operation handles a failure), branched (a branch operation already in the template handles it), or accepted (the plan has no response; violation ends success guarantee coverage). Accepted is the honest gap list: convert accepted assumptions into branched ones as the plan grows, rather than deleting them.
@@ -619,7 +622,8 @@ Per step: outputs with `name` (≤50 chars, prefer under 30), `description`, `ty
 | `requirement` | string \| optional | Spec / acceptance |
 | `qualityChecks` | string \| optional | **Required on `quality_control_*` steps:** name the Quality Control Methods catalog entry (visual, dimensional / flatness, sample-frequency, short-functional, hold-soak-pressure) and how to apply it (tool, tolerance, sample rate, hold time). Optional enrichment on non-QC steps. |
 | `keyInputs` | string[] \| optional | Drivers of this output |
-| `potentialEffects`, `photosOfEffects`, `mustGetRight`, `allowances`, `referenceSpecification` | optional | Enrich when known |
+| `allowancesByQuality` | `{ good, great, professional }` \| optional | Required on outputs with a numeric or visual acceptance bar. Each value is the authored allowance for that goal. Industry or code minimums are the floor, including Good. Runtime resolves one display string; authors do not write a single `allowances` value as the source of truth. |
+| `potentialEffects`, `photosOfEffects`, `mustGetRight`, `allowances`, `referenceSpecification` | optional | Enrich when known. `allowances` is the resolved display string after runtime resolution, not the authoring source when `allowancesByQuality` is present. |
 
 ### Step 4 — Project risks (`project_risks`)
 
@@ -808,7 +812,7 @@ If the user is uncomfortable with the listed challenges, they may choose not to 
 | `outcome_summary` | What the finish looks like at this level (tolerances, appearance, serviceability) |
 | `process_summary` | What work this level requires (prep, QC, finish) |
 | `vs_lower_summary` | Required on `great` and `professional`: impact of choosing this instead of the level below. NULL on `good` |
-| `example_image_urls` | jsonb array of URLs; optional placeholders for UI testing. Do not invent production photo pipelines |
+| `example_image_urls` | jsonb array of URLs; optional placeholders for UI testing. Do not invent production photo pipelines. Per-space bother-in-a-year uses these photos; if they are missing or placeholders, the UI shows that they are missing. |
 
 #### `operation_steps.min_quality_goal`
 
@@ -820,9 +824,11 @@ If the user is uncomfortable with the listed challenges, they may choose not to 
 
 - Process differences between levels are **real steps** with `min_quality_goal`, not prose alone. Do **not** overload `flow_type = if-necessary` for quality gating.
 - Optional: same column on `phase_operations` when an entire operation is quality-gated.
-- Snapshot JSON must carry `min_quality_goal` so runs can filter at runtime. Mid-run goal changes reshape **incomplete** forward steps only; completed steps stay complete and visible. Quality Control uses the **current** `project_runs.initial_quality_goal` as the expected level.
+- Snapshot JSON must carry `min_quality_goal` so runs can filter at runtime. Mid-run goal changes reshape **incomplete** forward steps only; completed steps stay complete and visible. The run goal stays the process path. Per-space `project_run_spaces.quality_concern` is the acceptance bar for that space; QC uses the run goal when a space has no concern. A space cannot claim a tighter bar than the run goal.
+- `operation_steps.last_chance_to_fix` marks the last reversible QC before cure or cover. Snapshot JSON carries `lastChanceToFix`.
+- DIY Style Quiz quality answers stay local preference only and must not set `project_runs.initial_quality_goal`.
 
-**Audit:** three level rows present; every non-null `min_quality_goal` is a valid value; gated steps have titles that still exist on owned phases.
+**Audit:** three level rows present; every non-null `min_quality_goal` is a valid value; gated steps have titles that still exist on owned phases; outputs with a numeric or visual bar have `allowancesByQuality` for all three goals; last-chance flags sit on still-reversible QC; quality example photos are real URLs or explicitly missing.
 
 ### Step 12 — Assumptions (`project_assumptions`)
 
@@ -882,7 +888,7 @@ Never invent related-project relationships. Resolve catalog names carefully (§A
 | 8 | `time_estimate_*` |
 | 9 | PFMEA tables |
 | 10 | `projects.description`, `projects.project_challenges`, `projects.project_challenge_items` |
-| 11 | `project_quality_levels` + `operation_steps.min_quality_goal` |
+| 11 | `project_quality_levels` + `operation_steps.min_quality_goal` + `allowancesByQuality` + `last_chance_to_fix` |
 
 Also: **§H build out a project end to end**, §D catalog header, §E schedule prereqs, §F related projects / revisions, **§G home maintenance templates**.
 
@@ -972,6 +978,7 @@ Living changelog for **guide and planning-standard rule changes only**. Append a
 
 | Date | Change | Why |
 | ---- | ------ | --- |
+| 2026-12-27 | Planning standard v1.8.0: emotional design, per-space quality concern, `allowancesByQuality`, last-chance QC, cost of the next quality rung, before/after close, contractor sign-off | Quality is a chosen standard per project and surface; execution needs reversible wins, last-chance checks, and a close against that finish |
 | 2026-12-16 | Step 10 adds `custom_work_examples` jsonb for Scope custom-work starters (`id`/`title`/`detail`/`display_order`); 3-5 non-standard adjacent-work examples per template; not if-necessary ops | Scope step 4 needed project-specific inspiration without turning starters into catalog operations |
 | 2026-12-16 | Master role: shared naming, vocab/presentation, brand reference (Toolio Customer Comms Guide), where-learnings-go protocol; Toolio specialty guide defers here. §H.4 / Step 10 require master naming + brand. Planning standard `shared-diy-audience` | One SoT for tools/projects across PP and Toolio; brand stays on Toolio; specialty keeps rental-only rules |
 | 2026-11-11 | §H.4: tools, materials, project families, and categories are shared items with Toolio (match by `vocab_name_key`, never set `public_key`, never `DELETE`; removal is a two-sided request). Step 5/6 entries carry `library_id` | Project Partner and Toolio link: shared keys, delete guard, and the step entry shape from the phase 3 load |

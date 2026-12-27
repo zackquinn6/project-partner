@@ -76,6 +76,16 @@ import {
 import { SuccessGuaranteePanel } from '@/components/SuccessGuaranteePanel';
 import type { SuccessGuaranteeState } from '@/hooks/useSuccessGuarantee';
 import { meetsGuaranteeQcSettings } from '@/utils/successGuarantee';
+import { QualityGoalImpactPanel } from '@/components/QualityGoalImpactPanel';
+import { SpaceQualityConcernPanel } from '@/components/SpaceQualityConcernPanel';
+import { assertRunGoalMeetsSpaceConcerns } from '@/utils/qualityGoalSaveGuard';
+import {
+  acceptanceGoalForSpace,
+  loadRunSpaceConcerns,
+  type RunSpaceConcern,
+} from '@/utils/spaceQualityConcern';
+import { resolveOutputAllowance } from '@/utils/outputAllowances';
+import type { Output } from '@/interfaces/Project';
 
 /** Hide until Success Guarantee is fully implemented for Quality Control. */
 const SHOW_SUCCESS_GUARANTEE_UI = false;
@@ -98,6 +108,7 @@ type QualityOutputRow = {
   outputName: string;
   outputType: string;
   isComplete: boolean;
+  output: Output;
 };
 
 type QualityControlDocumentEntry = {
@@ -173,6 +184,8 @@ export function QualityCheckWindow({
   const [expectedLevelBundles, setExpectedLevelBundles] = useState<
     ProjectQualityLevelsBundle[]
   >([]);
+  const [spaceConcerns, setSpaceConcerns] = useState<RunSpaceConcern[]>([]);
+  const [spaceConcernError, setSpaceConcernError] = useState<string | null>(null);
 
   useEffect(() => {
     setLocalRequirePhotos(settings.require_photos_per_step);
@@ -202,6 +215,22 @@ export function QualityCheckWindow({
         console.error(e);
         if (!cancelled) setExpectedLevelBundles([]);
       });
+    if (projectRun?.id) {
+      setSpaceConcernError(null);
+      void loadRunSpaceConcerns(projectRun.id)
+        .then((rows) => {
+          if (!cancelled) setSpaceConcerns(rows);
+        })
+        .catch((e) => {
+          console.error(e);
+          if (!cancelled) {
+            setSpaceConcerns([]);
+            setSpaceConcernError(
+              e instanceof Error ? e.message : 'Space finish standards could not be loaded.',
+            );
+          }
+        });
+    }
     return () => {
       cancelled = true;
     };
@@ -291,15 +320,18 @@ export function QualityCheckWindow({
     const previous = localQualityGoal;
     setLocalQualityGoal(value);
     setSavingQualityGoal(true);
-    void updateProjectRun({
-      ...projectRun,
-      initial_quality_goal: value,
-      updatedAt: new Date(),
-    })
+    void assertRunGoalMeetsSpaceConcerns(projectRun.id, value)
+      .then(() =>
+        updateProjectRun({
+          ...projectRun,
+          initial_quality_goal: value,
+          updatedAt: new Date(),
+        }),
+      )
       .catch((e) => {
         console.error(e);
         setLocalQualityGoal(previous);
-        toast.error('Failed to save quality goal');
+        toast.error(e instanceof Error ? e.message : 'Failed to save quality goal');
       })
       .finally(() => {
         setSavingQualityGoal(false);
@@ -338,6 +370,7 @@ export function QualityCheckWindow({
           outputId: output.id,
           outputName: output.name,
           outputType: output.type,
+          output,
           isComplete
         });
       }
@@ -687,6 +720,26 @@ export function QualityCheckWindow({
                       </RadioGroup>
                     </div>
 
+                    <QualityGoalImpactPanel
+                      draftGoal={localQualityGoal}
+                      hostProjectId={projectRun?.projectId}
+                      projectRunId={projectRun?.id}
+                      phases={
+                        (Array.isArray(projectRun?.phases) ? projectRun.phases : []) as Phase[]
+                      }
+                    />
+
+                    {projectRun?.id ? (
+                      <SpaceQualityConcernPanel
+                        projectRunId={projectRun.id}
+                        hostProjectId={projectRun.projectId}
+                        phases={
+                          (Array.isArray(projectRun.phases) ? projectRun.phases : []) as Phase[]
+                        }
+                        runGoal={localQualityGoal}
+                      />
+                    ) : null}
+
                     <div className="flex items-start gap-3 rounded-md border bg-muted/30 p-3">
                       <Checkbox
                         id="qc-require-photos"
@@ -771,6 +824,10 @@ export function QualityCheckWindow({
                       </Button>
                     </div>
 
+                    {spaceConcernError ? (
+                      <p className="text-sm text-destructive">{spaceConcernError}</p>
+                    ) : null}
+
                     {visibleRows.length === 0 ? (
                       <div className="p-6 text-center text-sm text-muted-foreground border rounded-lg">
                         {outputRows.length === 0
@@ -798,7 +855,32 @@ export function QualityCheckWindow({
                                     {row.operationStepName}
                                   </div>
                                 </TableCell>
-                                <TableCell className="align-top text-sm font-medium">{row.outputName}</TableCell>
+                                <TableCell className="align-top text-sm font-medium">
+                                  <div>{row.outputName}</div>
+                                  {(() => {
+                                    const space = spaceConcerns.find((s) => s.id === row.spaceId);
+                                    const goal = acceptanceGoalForSpace(
+                                      localQualityGoal,
+                                      space?.quality_concern,
+                                    );
+                                    const resolved = resolveOutputAllowance(row.output, goal, {
+                                      requireByQuality: Boolean(row.output.allowancesByQuality),
+                                    });
+                                    if (resolved.status === 'missing') {
+                                      return (
+                                        <p className="mt-1 text-xs text-destructive">{resolved.error}</p>
+                                      );
+                                    }
+                                    if (resolved.status === 'resolved' || resolved.status === 'legacy') {
+                                      return (
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                          {resolved.text}
+                                        </p>
+                                      );
+                                    }
+                                    return null;
+                                  })()}
+                                </TableCell>
                                 <TableCell className="align-top">
                                   <Badge variant="outline" className="text-[10px] capitalize">
                                     {row.outputType.replace(/-/g, ' ')}

@@ -135,6 +135,7 @@ import {
   type QualityGoal,
 } from '@/utils/qualityGoal';
 import { QualityGoalImpactPanel } from '@/components/QualityGoalImpactPanel';
+import { assertRunGoalMeetsSpaceConcerns } from '@/utils/qualityGoalSaveGuard';
 import type { Phase } from '@/interfaces/Project';
 import type { ProjectRun } from '@/interfaces/ProjectRun';
 import { format } from 'date-fns';
@@ -1011,6 +1012,7 @@ function RiskFocusDashboard({
     if (!projectRun) return;
     setGoalActionBusy(true);
     try {
+      await assertRunGoalMeetsSpaceConcerns(projectRun.id, draftQualityGoal);
       await updateProjectRun({
         ...projectRun,
         initial_quality_goal: draftQualityGoal,
@@ -1018,7 +1020,9 @@ function RiskFocusDashboard({
       });
       toast.success('Quality goal saved.');
     } catch (error) {
-      toast.error('Could not save the quality goal.');
+      toast.error(
+        error instanceof Error ? error.message : 'Could not save the quality goal.',
+      );
       console.error(error);
     } finally {
       setGoalActionBusy(false);

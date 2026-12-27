@@ -33,6 +33,9 @@ import {
   type InstructionLevelPreference,
 } from '@/utils/instructionLevelFromProfile';
 import { ProjectVariationRiskFields } from '@/components/ProjectVariationRiskFields';
+import { QualityGoalImpactPanel } from '@/components/QualityGoalImpactPanel';
+import { assertRunGoalMeetsSpaceConcerns } from '@/utils/qualityGoalSaveGuard';
+import type { Phase } from '@/interfaces/Project';
 
 const DEFAULT_INSTRUCTION_LEVEL: InstructionLevelPreference = 'intermediate';
 
@@ -584,6 +587,10 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
       
       // STEP 3B: NOW save ALL fields to project_runs (including initial_sizing)
       // CRITICAL: Space tables are saved first, so the database trigger can find them
+      await assertRunGoalMeetsSpaceConcerns(
+        currentProjectRun.id,
+        projectForm.initialQualityGoal,
+      );
       const mainUpdateData: any = {
         custom_project_name: projectForm.customProjectName.trim(),
         initial_timeline: projectForm.initialTimeline || null,
@@ -1073,6 +1080,16 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                 })}
               </ul>
             ) : null}
+            <QualityGoalImpactPanel
+              draftGoal={projectForm.initialQualityGoal}
+              hostProjectId={currentProjectRun?.projectId}
+              projectRunId={currentProjectRun?.id}
+              phases={
+                (Array.isArray(currentProjectRun?.phases)
+                  ? currentProjectRun.phases
+                  : []) as Phase[]
+              }
+            />
           </div>
 
           {user?.id && currentProjectRun?.id && (
