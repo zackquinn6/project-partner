@@ -1,199 +1,209 @@
 /**
- * Material quantity math: step qty × scope scale × (1+waste) → packages.
- * Uses fields when present on step materials; otherwise sensible fallbacks.
+ * Material quantity math for shopping and budget lines.
+ * Coverage, waste, and pack size come from stored material data. Missing values
+ * stay missing: quantities are not invented from text, names, or default rates.
  */
-
-export type MaterialQtyInput = {
-  quantity?: number | string | null;
-  unit?: string | null;
-  unit_size?: string | null;
-  /** Coverage area/length per package unit (e.g. sq ft per gallon, lf per box) */
-  coveragePerUnit?: number | string | null;
-  coverage_per_unit?: number | string | null;
-  /** Waste fraction 0–1 (e.g. 0.1 = 10%). */
-  wasteFactor?: number | string | null;
-  waste_factor?: number | string | null;
-  /** Units per package / pack size for rounding up. */
-  packSize?: number | string | null;
-  pack_size?: number | string | null;
-};
 
 export type MaterialRiskLevel = 'basics-only' | 'balanced' | 'contingency-on-everything';
 
-const RISK_WASTE: Record<MaterialRiskLevel, number> = {
-  'basics-only': 0.05,
-  balanced: 0.1,
-  'contingency-on-everything': 0.2,
+export type MaterialMeasurementData = {
+  unit: string | null;
+  /** Scope units covered by one library sales unit. Null when the item does not scale. */
+  coveragePerUnit: number | null;
+  /** Sizing key that coverage applies to, matching project_run_spaces.sizing_by_unit. */
+  coverageUnit: string | null;
+  /** Waste fraction 0-1 stored on the material. Null when the item has no waste allowance. */
+  wasteFactor: number | null;
+  /** Sales units per package. Null when the sales unit is already the purchase unit. */
+  packSize: number | null;
 };
 
-function toPositiveNumber(value: unknown, fallback: number): number {
+export type ComputedMaterialQuantity = {
+  /** Sum of authored line quantities before scope. */
+  baseQuantity: number | null;
+  /** Amount in the material's own unit before package rounding. */
+  neededQuantity: number;
+  /** Packages or sales units to buy. */
+  buyQuantity: number;
+  packSize: number | null;
+  wasteFactor: number | null;
+  scopeAmount: number | null;
+  coverageUnit: string | null;
+  explanation: string;
+};
+
+function positiveOrNull(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value;
-  if (typeof value === 'string' && value.trim()) {
-    const n = parseFloat(value.replace(/[^0-9.]/g, ''));
-    if (Number.isFinite(n) && n > 0) return n;
-  }
-  return fallback;
+  return null;
 }
 
-/** Parse pack size from unit_size strings like "1 gal", "50 sq ft", "box of 12". */
-export function parsePackSizeFromUnitSize(unitSize: string | null | undefined): number | null {
-  if (!unitSize || !unitSize.trim()) return null;
-  const boxMatch = unitSize.match(/(?:box|pack|case)\s*(?:of\s*)?(\d+(?:\.\d+)?)/i);
-  if (boxMatch) return parseFloat(boxMatch[1]);
-  const leading = unitSize.match(/^(\d+(?:\.\d+)?)/);
-  if (leading) return parseFloat(leading[1]);
+function normalizeCoverageUnit(unit: string): string {
+  const trimmed = unit.trim();
+  return trimmed.startsWith('per ') ? trimmed.slice(4).trim() : trimmed;
+}
+
+function measurementForCoverageUnit(
+  sizingByUnit: Record<string, number>,
+  coverageUnit: string
+): number | null {
+  const direct = sizingByUnit[coverageUnit];
+  if (typeof direct === 'number' && Number.isFinite(direct) && direct > 0) return direct;
+  const wanted = normalizeCoverageUnit(coverageUnit);
+  const matches = Object.entries(sizingByUnit).filter(
+    ([unit, value]) =>
+      normalizeCoverageUnit(unit) === wanted && typeof value === 'number' && Number.isFinite(value) && value > 0
+  );
+  if (matches.length === 1) return matches[0][1];
+  if (matches.length > 1) {
+    throw new Error(`Measurement "${coverageUnit}" is stored under more than one unit key.`);
+  }
   return null;
+}
+
+function wasteOrNull(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null;
+  return value > 1 ? value / 100 : value;
 }
 
 /**
  * Project scope scale relative to template typical size.
- * Example: typical 100 sq ft, user sized 250 → scale 2.5 for coverage-based materials.
+ * Used by authored template budget lines. Shopping quantities use stored measurements.
  */
 export function resolveScopeScale(params: {
   initialSizing?: string | number | null;
   typicalProjectSize?: number | string | null;
   spaceSizingTotal?: number | null;
 }): number {
-  const typical = toPositiveNumber(params.typicalProjectSize, 0);
-  const fromSpaces = toPositiveNumber(params.spaceSizingTotal, 0);
+  const typical =
+    typeof params.typicalProjectSize === 'number' && params.typicalProjectSize > 0
+      ? params.typicalProjectSize
+      : typeof params.typicalProjectSize === 'string'
+        ? Number.parseFloat(params.typicalProjectSize)
+        : NaN;
+  const fromSpaces =
+    typeof params.spaceSizingTotal === 'number' && params.spaceSizingTotal > 0 ? params.spaceSizingTotal : NaN;
   const fromInitial =
     typeof params.initialSizing === 'number'
       ? params.initialSizing
-      : toPositiveNumber(params.initialSizing, 0);
-
-  const scope = fromSpaces > 0 ? fromSpaces : fromInitial;
-  if (scope <= 0) return 1;
-  if (typical <= 0) return 1;
+      : typeof params.initialSizing === 'string'
+        ? Number.parseFloat(params.initialSizing)
+        : NaN;
+  const scope = Number.isFinite(fromSpaces) ? fromSpaces : fromInitial;
+  if (!Number.isFinite(scope) || scope <= 0 || !Number.isFinite(typical) || typical <= 0) {
+    throw new Error('Project size and typical size are required to scale template quantities.');
+  }
   return scope / typical;
 }
 
-export function wasteFactorForRisk(
-  risk: MaterialRiskLevel | string | null | undefined,
-  materialWaste?: number | string | null
-): number {
-  const explicit = materialWaste != null && materialWaste !== ''
-    ? toPositiveNumber(materialWaste, NaN)
-    : NaN;
-  if (Number.isFinite(explicit)) {
-    return explicit > 1 ? explicit / 100 : explicit;
-  }
-  if (risk && risk in RISK_WASTE) {
-    return RISK_WASTE[risk as MaterialRiskLevel];
-  }
-  return RISK_WASTE.balanced;
+export function isMaterialRiskLevel(value: unknown): value is MaterialRiskLevel {
+  return value === 'basics-only' || value === 'balanced' || value === 'contingency-on-everything';
 }
 
-export type ComputedMaterialQty = {
-  /** Raw step quantity contribution before scaling */
-  baseQuantity: number;
-  /** After scope scale */
-  scaledQuantity: number;
-  /** After waste */
-  withWaste: number;
-  /** Final buy quantity (rounded up to packs) */
-  buyQuantity: number;
-  packSize: number;
-  wasteFactor: number;
-  scopeScale: number;
-  explanation: string;
-};
-
 /**
- * Compute buy quantity for one material line.
- * - If coveragePerUnit is set: needed = scopeAmount / coverage, then waste + packs
- * - Else: needed = baseQty * scopeScale (when material looks area/length scaled), else baseQty
+ * Waste used for a scalable material. Only a stored library or step waste applies.
+ * Missing waste means no waste allowance, not a risk-level substitute.
  */
-export function computeMaterialBuyQuantity(
-  material: MaterialQtyInput,
-  options: {
-    scopeScale?: number;
-    /** Absolute scope amount in scaling units (sq ft, lf, etc.) when known */
-    scopeAmount?: number | null;
-    riskLevel?: MaterialRiskLevel | string | null;
-  } = {}
-): ComputedMaterialQty {
-  const baseQuantity = toPositiveNumber(material.quantity, 1);
-  const scopeScale = options.scopeScale && options.scopeScale > 0 ? options.scopeScale : 1;
-  const wasteFactor = wasteFactorForRisk(
-    options.riskLevel,
-    material.wasteFactor ?? material.waste_factor
-  );
-  const coverage = toPositiveNumber(
-    material.coveragePerUnit ?? material.coverage_per_unit,
-    0
-  );
-  const packFromField = toPositiveNumber(material.packSize ?? material.pack_size, 0);
-  const packFromUnit = parsePackSizeFromUnitSize(material.unit_size) || 0;
-  const packSize = packFromField > 0 ? packFromField : packFromUnit > 0 ? packFromUnit : 1;
+export function wasteFactorForMaterial(materialWaste: number | null): number | null {
+  return wasteOrNull(materialWaste);
+}
 
-  let scaledQuantity: number;
+/** Waste for template budget lines that store a material waste. */
+export function wasteFactorForRisk(
+  risk: MaterialRiskLevel | string | null | undefined,
+  materialWaste?: number | string | null,
+): number {
+  void risk;
+  const explicit =
+    typeof materialWaste === 'number'
+      ? wasteOrNull(materialWaste)
+      : typeof materialWaste === 'string' && materialWaste.trim()
+        ? wasteOrNull(Number.parseFloat(materialWaste))
+        : null;
+  if (explicit != null) return explicit;
+  throw new Error('Waste factor needs a stored material waste.');
+}
+
+export function computeMaterialQuantity(params: {
+  materialName: string;
+  lineQuantities: Array<number | null>;
+  material: MaterialMeasurementData;
+  materialRiskLevel: MaterialRiskLevel | null;
+  sizingByUnit: Record<string, number>;
+}): ComputedMaterialQuantity {
+  const coverage = positiveOrNull(params.material.coveragePerUnit);
+  const packSize = positiveOrNull(params.material.packSize);
+  const coverageUnit =
+    typeof params.material.coverageUnit === 'string' && params.material.coverageUnit.trim()
+      ? params.material.coverageUnit
+      : null;
+
+  let needed: number;
+  let baseQuantity: number | null = null;
+  let scopeAmount: number | null = null;
+  let wasteFactor: number | null = null;
   let mode: string;
 
-  if (coverage > 0 && options.scopeAmount && options.scopeAmount > 0) {
-    scaledQuantity = options.scopeAmount / coverage;
-    mode = `scope ${options.scopeAmount} ÷ coverage ${coverage}`;
-  } else if (coverage > 0 && scopeScale !== 1) {
-    // Template qty assumed sized for typical project; scale with scope
-    scaledQuantity = baseQuantity * scopeScale;
-    mode = `base ${baseQuantity} × scope scale ${scopeScale.toFixed(2)}`;
-  } else if (scopeScale !== 1 && looksScalableUnit(material.unit)) {
-    scaledQuantity = baseQuantity * scopeScale;
-    mode = `base ${baseQuantity} × scope scale ${scopeScale.toFixed(2)} (${material.unit || 'unit'})`;
+  if (coverage != null) {
+    if (!coverageUnit) {
+      throw new Error(`Coverage unit is missing for ${params.materialName}.`);
+    }
+    const measured = measurementForCoverageUnit(params.sizingByUnit, coverageUnit);
+    if (measured == null) {
+      throw new Error(`Measurement "${coverageUnit}" is missing for ${params.materialName}.`);
+    }
+    scopeAmount = measured;
+    const storedWaste = wasteFactorForMaterial(params.material.wasteFactor);
+    wasteFactor = storedWaste;
+    needed = storedWaste != null ? (scopeAmount / coverage) * (1 + storedWaste) : scopeAmount / coverage;
+    mode = `scope ${scopeAmount} ${coverageUnit} / coverage ${coverage}`;
   } else {
-    scaledQuantity = baseQuantity;
-    mode = `base ${baseQuantity}`;
+    if (params.lineQuantities.length === 0) {
+      throw new Error(`No quantities were recorded for ${params.materialName}.`);
+    }
+    let sum = 0;
+    for (const quantity of params.lineQuantities) {
+      if (quantity == null || !Number.isFinite(quantity) || quantity <= 0) {
+        throw new Error(`Quantity is missing for ${params.materialName}.`);
+      }
+      sum += quantity;
+    }
+    baseQuantity = sum;
+    needed = sum;
+    mode = `stated quantity ${sum}`;
   }
 
-  const withWaste = scaledQuantity * (1 + wasteFactor);
-  const packSizeSafe = packSize > 0 ? packSize : 1;
-  const packs = Math.max(1, Math.ceil(withWaste / packSizeSafe));
-  const buy = packs;
+  const buyQuantity = packSize != null ? Math.ceil(needed / packSize) : needed;
+  if (buyQuantity <= 0) {
+    throw new Error(`Calculated quantity for ${params.materialName} is not positive.`);
+  }
 
   const explanation = [
     mode,
-    `+${Math.round(wasteFactor * 100)}% waste → ${withWaste.toFixed(2)}`,
-    packSizeSafe > 1 ? `÷ pack ${packSizeSafe} → ${buy} pack(s)` : `→ ${buy} unit(s)`,
+    wasteFactor != null ? `+${Math.round(wasteFactor * 100)}% waste -> ${needed.toFixed(2)}` : `-> ${needed.toFixed(2)}`,
+    packSize != null ? `/ pack ${packSize} -> ${buyQuantity}` : `-> ${buyQuantity}`,
   ].join('; ');
 
   return {
     baseQuantity,
-    scaledQuantity,
-    withWaste,
-    buyQuantity: buy,
-    packSize: packSizeSafe,
+    neededQuantity: needed,
+    buyQuantity,
+    packSize,
     wasteFactor,
-    scopeScale,
+    scopeAmount,
+    coverageUnit,
     explanation,
   };
 }
 
-function looksScalableUnit(unit: string | null | undefined): boolean {
-  if (!unit) return false;
-  const u = unit.toLowerCase();
-  return (
-    u.includes('sq') ||
-    u.includes('ft') ||
-    u.includes('lf') ||
-    u.includes('linear') ||
-    u.includes('gallon') ||
-    u.includes('gal') ||
-    u.includes('bag') ||
-    u.includes('box') ||
-    u.includes('sheet') ||
-    u.includes('roll')
-  );
+/** @deprecated Use computeMaterialQuantity. Kept so older imports fail loudly if still called. */
+export function computeMaterialBuyQuantity(): never {
+  throw new Error('computeMaterialBuyQuantity was replaced by computeMaterialQuantity.');
 }
 
-/** Aggregate one material occurrence into a running total (sum of buy qtys). */
-export function addMaterialOccurrence(
-  existingTotal: number,
-  material: MaterialQtyInput,
-  options: {
-    scopeScale?: number;
-    scopeAmount?: number | null;
-    riskLevel?: MaterialRiskLevel | string | null;
-  }
-): { total: number; last: ComputedMaterialQty } {
-  const last = computeMaterialBuyQuantity(material, options);
-  return { total: existingTotal + last.buyQuantity, last };
+export function addMaterialOccurrence(): never {
+  throw new Error('addMaterialOccurrence was replaced by aggregated shopping quantities.');
+}
+
+export function parsePackSizeFromUnitSize(): never {
+  throw new Error('Pack size must come from stored material data, not unit text.');
 }

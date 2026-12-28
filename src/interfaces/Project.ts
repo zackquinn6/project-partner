@@ -20,14 +20,17 @@ export interface Material {
   unit?: string;
   item?: string;
   unit_size?: string;
-  /** Optional step quantity (defaults to 1 when absent). */
   quantity?: number;
   /** Coverage per package unit for scope-based math (e.g. sq ft per gallon). */
   coveragePerUnit?: number;
-  /** Waste fraction 0–1 (e.g. 0.1 = 10%). */
+  /** Waste fraction 0-1 (e.g. 0.1 = 10%). */
   wasteFactor?: number;
   /** Units per package for rounding. */
   packSize?: number;
+  /** Sizing key that coveragePerUnit applies to. */
+  coverageUnit?: string;
+  /** Substitute row: id of the primary material or tool this row can replace. */
+  parentId?: string;
   linkedContentSectionIds?: string[];
   /** Shared library row (materials or tools) this entry uses. */
   library_id?: string;
@@ -42,6 +45,9 @@ export interface Tool {
   category: 'Hardware' | 'Software' | 'Hand Tool' | 'Power Tool' | 'Other' | 'PPE';
   alternates: string[];
   item?: string;
+  quantity?: number;
+  /** Substitute row: id of the primary tool this row can replace. */
+  parentId?: string;
   /** When set and non-empty, tool is shown only if at least one linked instruction section is visible. When omitted or empty, applies to all sections on the step. */
   linkedContentSectionIds?: string[];
   /** Shared library row (tools or materials) this entry uses. */

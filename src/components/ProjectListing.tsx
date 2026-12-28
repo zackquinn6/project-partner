@@ -20,6 +20,7 @@ import { CommunityPostsWindow } from '@/components/CommunityPostsWindow';
 import { ManualProjectDialog } from '@/components/ManualProjectDialog';
 import { ManualProjectEditDialog } from '@/components/ManualProjectEditDialog';
 import { calculateProjectProgress } from '@/utils/progressCalculation';
+import { finishDateFromScheduleEvents } from '@/utils/estimatedFinishDate';
 import {
   dashboardStatusBadgeClassName,
   dashboardStatusBadgeLabel,
@@ -288,8 +289,34 @@ export default function ProjectListing({ onProjectSelect }: ProjectListingProps)
                       </TableCell>
                       <TableCell>
                         <div className="text-xs leading-tight">
-                          <div className="font-medium">{formatDate(projectRun.planEndDate).monthDay}</div>
-                          <div className="text-muted-foreground">{formatDate(projectRun.planEndDate).year}</div>
+                          {(() => {
+                            const events = projectRun.schedule_events?.events;
+                            const legacySchedule =
+                              Array.isArray(events) &&
+                              events.length > 0 &&
+                              events.every((event) => !event.endTime && /^\d{4}-\d{2}-\d{2}$/.test(event.date));
+                            const scheduledFinish = finishDateFromScheduleEvents(projectRun);
+                            let displayed = scheduledFinish ?? projectRun.planEndDate;
+                            if (!scheduledFinish && legacySchedule) {
+                              const legacyEnd = Math.max(
+                                ...events.map((event) => {
+                                  const d = new Date(event.date);
+                                  if (typeof event.duration === 'number') d.setMinutes(d.getMinutes() + event.duration);
+                                  return d.getTime();
+                                })
+                              );
+                              if (new Date(projectRun.planEndDate).getTime() === legacyEnd) {
+                                const corrected = finishDateFromScheduleEvents(projectRun);
+                                if (corrected) displayed = corrected;
+                              }
+                            }
+                            return (
+                              <>
+                                <div className="font-medium">{formatDate(displayed).monthDay}</div>
+                                <div className="text-muted-foreground">{formatDate(displayed).year}</div>
+                              </>
+                            );
+                          })()}
                         </div>
                       </TableCell>
                       <TableCell className="w-32">

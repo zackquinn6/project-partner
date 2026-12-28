@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Dialog, DialogHeader, DialogTitle, DialogPortal } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import {
   belowAppHeaderCenteredWindowClasses,
@@ -52,9 +52,12 @@ import type { Database } from '@/integrations/supabase/types';
 import {
   BUDGET_MATERIAL_TIER_OPTIONS,
   assessQualityAlignment,
+  budgetLinesHaveMissingPrices,
+  budgetSourceLabel,
   buildBudgetPerformanceTotals,
   buildCostReductionOptions,
   calculateLineAmount,
+  catalogEstimateAmount,
   clampUnitCost,
   formatCostReductionMessage,
   isBudgetMaterialTier,
@@ -62,14 +65,16 @@ import {
   unitCostForTier,
   type BudgetLineCategory,
   type BudgetMaterialTier,
-  DEFAULT_BUDGET_MATERIAL_TIER,
 } from '@/utils/projectBudget';
 import {
   applyShoppingQualityTierToBudgetLines,
   buildHydrateContextFromRun,
   loadRunBudgetLines,
+  persistShoppingUnitPrice,
   refreshBudgetLineQuantities,
+  syncProfileContingencyBudgetLine,
   syncRiskContingencyBudgetLine,
+  syncShoppingBudgetForRun,
 } from '@/utils/projectBudgetSync';
 
 type RunBudgetLine = Database['public']['Tables']['project_run_budget_lines']['Row'];
@@ -111,7 +116,10 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
   const [budgetGoal, setBudgetGoal] = useState<string | number | null>(null);
   const [projectBudgetDraft, setProjectBudgetDraft] = useState('');
   const [projectMaterialTier, setProjectMaterialTier] =
-    useState<BudgetMaterialTier>(DEFAULT_BUDGET_MATERIAL_TIER);
+    useState<BudgetMaterialTier | null>(null);
+  const [contingencyAmountDraft, setContingencyAmountDraft] = useState('');
+  const [contingencyPercentDraft, setContingencyPercentDraft] = useState('');
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [qualityMismatchDismissed, setQualityMismatchDismissed] = useState(false);
   const [budgetingAccordionValue, setBudgetingAccordionValue] =
     useState<string>('plan-overview');
@@ -201,7 +209,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
       | undefined;
     const tier = isBudgetMaterialTier(shopping?.qualityTierPreference)
       ? shopping.qualityTierPreference
-      : DEFAULT_BUDGET_MATERIAL_TIER;
+      : null;
     setProjectMaterialTier(tier);
     setQualityMismatchDismissed(false);
 
@@ -266,14 +274,14 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
         line_title: l.line_title,
         category: l.category,
         selected_quality_tier: l.selected_quality_tier,
-        selected_unit_cost: Number(l.selected_unit_cost),
+        selected_unit_cost: l.selected_unit_cost,
         quantity: Number(l.quantity),
-        calculated_amount: Number(l.calculated_amount),
-        unit_cost_min: Number(l.unit_cost_min),
-        unit_cost_max: Number(l.unit_cost_max),
-        unit_cost_economy: Number(l.unit_cost_economy),
-        unit_cost_mid: Number(l.unit_cost_mid),
-        unit_cost_premium: Number(l.unit_cost_premium),
+        calculated_amount: l.calculated_amount,
+        unit_cost_min: l.unit_cost_min,
+        unit_cost_max: l.unit_cost_max,
+        unit_cost_economy: l.unit_cost_economy,
+        unit_cost_mid: l.unit_cost_mid,
+        unit_cost_premium: l.unit_cost_premium,
         source_kind: l.source_kind,
       })),
       overGoalBy: totals.overGoalBy,
@@ -283,11 +291,21 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
 
   const qualityAlignment = useMemo(
     () =>
-      assessQualityAlignment({
-        initialQualityGoal: currentProjectRun?.initial_quality_goal,
-        materialTier: projectMaterialTier,
-      }),
+      projectMaterialTier
+        ? assessQualityAlignment({
+            initialQualityGoal: currentProjectRun?.initial_quality_goal,
+            materialTier: projectMaterialTier,
+          })
+        : null,
     [currentProjectRun?.initial_quality_goal, projectMaterialTier]
+  );
+  const missingPrices = budgetLinesHaveMissingPrices(runLines);
+  const catalogEstimateTotal = runLines.reduce((sum, line) => {
+    const amount = catalogEstimateAmount(line.catalog_unit_cost, line.quantity);
+    return amount == null ? sum : sum + amount;
+  }, 0);
+  const contingencyLine = runLines.find(
+    (line) => line.source_kind === 'risk_contingency' || line.source_kind === 'profile_contingency'
   );
 
   const saveActualEntries = async (entries: ActualEntry[]) => {
@@ -357,6 +375,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
       await applyShoppingQualityTierToBudgetLines(currentProjectRun.id, tier, {
         respectOverrides: true,
       });
+      await syncShoppingBudgetForRun(currentProjectRun.id);
       await reloadRunLines();
       toast({ title: 'Material grade updated' });
     } catch (error) {
@@ -372,7 +391,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
   };
 
   const matchMaterialsToInstallGoal = async () => {
-    if (!qualityAlignment.installGoal || !qualityAlignment.typicalTier) return;
+    if (!qualityAlignment?.installGoal || !qualityAlignment.typicalTier) return;
     await handleProjectMaterialTierChange(qualityAlignment.typicalTier);
   };
 
@@ -516,16 +535,16 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
     const unit = clampUnitCost(
       unitCostForTier(
         {
-          unit_cost_min: Number(line.unit_cost_min),
-          unit_cost_max: Number(line.unit_cost_max),
-          unit_cost_economy: Number(line.unit_cost_economy),
-          unit_cost_mid: Number(line.unit_cost_mid),
-          unit_cost_premium: Number(line.unit_cost_premium),
+          unit_cost_min: line.unit_cost_min,
+          unit_cost_max: line.unit_cost_max,
+          unit_cost_economy: line.unit_cost_economy,
+          unit_cost_mid: line.unit_cost_mid,
+          unit_cost_premium: line.unit_cost_premium,
         },
         tier
       ),
-      Number(line.unit_cost_min),
-      Number(line.unit_cost_max)
+      line.unit_cost_min,
+      line.unit_cost_max
     );
     try {
       await updateRunLine(line.id, {
@@ -670,9 +689,14 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
         const ctx = await buildHydrateContextFromRun(currentProjectRun.id);
         if (cancelled) return;
         await refreshBudgetLineQuantities(currentProjectRun.id, ctx);
-        await syncRiskContingencyBudgetLine(currentProjectRun.id, {
-          contingencyPercent: ctx.contingencyPercent,
-        });
+        await syncShoppingBudgetForRun(currentProjectRun.id);
+        if (ctx.contingencyPercent != null && ctx.contingencyPercent > 0) {
+          await syncProfileContingencyBudgetLine(currentProjectRun.id, ctx.contingencyPercent);
+        } else {
+          await syncRiskContingencyBudgetLine(currentProjectRun.id, {
+            contingencyPercent: null,
+          });
+        }
         if (!cancelled) await reloadRunLines();
       } catch {
         if (!cancelled) await reloadRunLines();
@@ -686,9 +710,83 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
   if (!currentProjectRun) return null;
 
   const showMismatch =
+    qualityAlignment != null &&
     !qualityAlignment.aligned &&
     qualityAlignment.installGoal != null &&
     !qualityMismatchDismissed;
+
+  const saveLineUnitPrice = async (line: RunBudgetLine, rawValue: string) => {
+    const trimmed = rawValue.trim();
+    const parsed = trimmed ? Number.parseFloat(trimmed) : null;
+    if (trimmed && (!Number.isFinite(parsed) || (parsed as number) < 0)) {
+      toast({
+        title: 'Invalid price',
+        description: 'Enter a unit price of 0 or greater.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    try {
+      if (line.shopping_item_key && currentProjectRun?.id) {
+        await persistShoppingUnitPrice(currentProjectRun.id, line.shopping_item_key, parsed);
+      } else {
+        await updateRunLine(line.id, {
+          selected_unit_cost: parsed,
+          calculated_amount: calculateLineAmount(parsed, Number(line.quantity)),
+          tier_overridden: true,
+        });
+      }
+      await reloadRunLines();
+    } catch (error) {
+      await reportUserFacingError({
+        source: 'project_budgeting',
+        operation: 'save_line_unit_price',
+        projectRunId: currentProjectRun?.id,
+        error,
+        userMessage: 'Could not save the unit price.',
+        notificationTitle: 'Budget price save failed',
+      });
+    }
+  };
+
+  const saveHomeownerContingency = async (mode: 'amount' | 'percent') => {
+    if (!currentProjectRun?.id) return;
+    try {
+      if (mode === 'amount') {
+        const amount = Number.parseFloat(contingencyAmountDraft);
+        if (!Number.isFinite(amount) || amount < 0) {
+          toast({
+            title: 'Invalid amount',
+            description: 'Enter a contingency amount of 0 or greater.',
+            variant: 'destructive',
+          });
+          return;
+        }
+        await syncRiskContingencyBudgetLine(currentProjectRun.id, { amount });
+      } else {
+        const percent = Number.parseFloat(contingencyPercentDraft);
+        if (!Number.isFinite(percent) || percent < 0) {
+          toast({
+            title: 'Invalid percentage',
+            description: 'Enter a contingency percentage of 0 or greater.',
+            variant: 'destructive',
+          });
+          return;
+        }
+        await syncRiskContingencyBudgetLine(currentProjectRun.id, { contingencyPercent: percent });
+      }
+      await reloadRunLines();
+    } catch (error) {
+      await reportUserFacingError({
+        source: 'project_budgeting',
+        operation: 'save_contingency',
+        projectRunId: currentProjectRun.id,
+        error,
+        userMessage: 'Could not save contingency.',
+        notificationTitle: 'Contingency save failed',
+      });
+    }
+  };
 
   return (
     <Dialog
@@ -698,45 +796,30 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
       }}
       modal={false}
     >
-      <DialogPortal>
-        {open && (
-          <div
-            className={cn(
-              'bg-black/60 backdrop-blur-md fixed inset-0 z-[90] transition-opacity duration-200',
-              belowAppHeaderOverlayClasses
-            )}
-            style={{
-              opacity: open ? 1 : 0,
-              pointerEvents: open ? 'auto' : 'none',
-            }}
-            aria-hidden="true"
-          />
-        )}
-        <div
-          {...({ 'data-dialog-content': true } as any)}
-          onClick={(e) => e.stopPropagation()}
+      <DialogContent
+          overlayClassName={cn(
+            'bg-black/60 backdrop-blur-md z-[90]',
+            belowAppHeaderOverlayClasses
+          )}
           className={cn(
-            'fixed inset-0 z-[91] md:fixed',
+            'fixed inset-0 z-[91] left-0 top-0 max-w-none max-h-none translate-x-0 translate-y-0 md:fixed',
             belowAppHeaderCenteredWindowClasses,
-            'bg-background md:border md:rounded-lg shadow-lg',
+            'bg-background md:border md:rounded-lg shadow-lg p-0 gap-0',
             'flex flex-col overflow-hidden'
           )}
-          style={{ pointerEvents: 'auto' }}
-          {...({
-            onPointerDownOutside: (e: any) => {
-              if (performanceWindowOpen) {
-                e.preventDefault();
-                return;
-              }
-              const target = e.target as HTMLElement;
-              if (
-                target.closest('[data-dialog-content]') &&
-                target.closest('[data-dialog-content]') !== e.currentTarget
-              ) {
-                e.preventDefault();
-              }
-            },
-          } as any)}
+          onPointerDownOutside={(e) => {
+            if (performanceWindowOpen) {
+              e.preventDefault();
+              return;
+            }
+            const target = e.target as HTMLElement;
+            if (
+              target.closest('[data-dialog-content]') &&
+              target.closest('[data-dialog-content]') !== e.currentTarget
+            ) {
+              e.preventDefault();
+            }
+          }}
         >
           <DialogHeader
             className={cn(PLANNING_TOOL_WINDOW_HEADER_CLASSNAME, 'flex-shrink-0')}
@@ -802,7 +885,15 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                     Plan target
                   </div>
                   <div className="text-xl font-bold md:text-2xl">
-                    ${totals.target.toFixed(2)}
+                    {missingPrices ? 'Incomplete' : `$${totals.target.toFixed(2)}`}
+                  </div>
+                  {missingPrices ? (
+                    <div className="text-xs text-muted-foreground">
+                      Known prices ${totals.target.toFixed(2)}
+                    </div>
+                  ) : null}
+                  <div className="text-xs text-muted-foreground">
+                    Catalog estimate ${catalogEstimateTotal.toFixed(2)}
                   </div>
                 </div>
                 <div>
@@ -852,13 +943,13 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
               <div className="text-sm">
                 <span className="text-muted-foreground">Install quality: </span>
                 <span className="font-medium">
-                  {qualityAlignment.installLabel ?? 'Not set'}
+                  {qualityAlignment?.installLabel ?? 'Not set'}
                 </span>
               </div>
               <div className="flex items-center gap-2">
                 <Label className="text-sm text-muted-foreground">Materials</Label>
                 <Select
-                  value={projectMaterialTier}
+                  value={projectMaterialTier ?? undefined}
                   onValueChange={(v) => {
                     if (isBudgetMaterialTier(v)) void handleProjectMaterialTierChange(v);
                   }}
@@ -877,11 +968,48 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
               </div>
             </div>
 
-            {showMismatch && qualityAlignment.typicalTier && (
+            {!contingencyLine ? (
+              <div className="mb-4 grid grid-cols-1 gap-3 rounded-lg border p-3 md:grid-cols-2">
+                <div>
+                  <Label htmlFor="contingency-amount">Contingency amount</Label>
+                  <div className="mt-1 flex gap-2">
+                    <Input
+                      id="contingency-amount"
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={contingencyAmountDraft}
+                      onChange={(e) => setContingencyAmountDraft(e.target.value)}
+                    />
+                    <Button size="sm" onClick={() => void saveHomeownerContingency('amount')}>
+                      Save
+                    </Button>
+                  </div>
+                </div>
+                <div>
+                  <Label htmlFor="contingency-percent">Contingency percent</Label>
+                  <div className="mt-1 flex gap-2">
+                    <Input
+                      id="contingency-percent"
+                      type="number"
+                      min={0}
+                      step="0.1"
+                      value={contingencyPercentDraft}
+                      onChange={(e) => setContingencyPercentDraft(e.target.value)}
+                    />
+                    <Button size="sm" onClick={() => void saveHomeownerContingency('percent')}>
+                      Save
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+
+            {showMismatch && qualityAlignment?.typicalTier && (
               <Alert className="mb-4">
                 <AlertTitle>
-                  {qualityAlignment.installLabel} install with{' '}
-                  {qualityAlignment.materialLabel} materials
+                  {qualityAlignment?.installLabel} install with{' '}
+                  {qualityAlignment?.materialLabel} materials
                 </AlertTitle>
                 <AlertDescription className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <span>
@@ -892,7 +1020,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                       size="sm"
                       onClick={() => void matchMaterialsToInstallGoal()}
                     >
-                      Match materials to {qualityAlignment.installLabel}
+                      Match materials to {qualityAlignment?.installLabel}
                     </Button>
                     <Button
                       size="sm"
@@ -977,16 +1105,13 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                           <div>
                             <div className="font-medium">{line.line_title}</div>
                             <div className="text-xs text-muted-foreground">
-                              {line.category}
+                              {budgetSourceLabel(line.source_kind)}
                               {line.section_label ? ` · ${line.section_label}` : ''}
-                              {line.tier_overridden ? ' · overridden' : ''}
-                              {line.source_kind !== 'template' && line.source_kind !== 'user'
-                                ? ` · ${line.source_kind}`
-                                : ''}
+                              {line.tier_overridden || line.quantity_overridden ? ' · overridden' : ''}
                             </div>
                           </div>
                           <div className="text-right font-semibold">
-                            ${Number(line.calculated_amount).toFixed(2)}
+                            {line.calculated_amount == null ? 'Price needed' : `$${Number(line.calculated_amount).toFixed(2)}`}
                           </div>
                         </div>
                         {line.source_kind !== 'risk_contingency' &&
@@ -996,7 +1121,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                                 value={
                                   isBudgetMaterialTier(line.selected_quality_tier)
                                     ? line.selected_quality_tier
-                                    : DEFAULT_BUDGET_MATERIAL_TIER
+                                    : undefined
                                 }
                                 onValueChange={(v) => {
                                   if (isBudgetMaterialTier(v)) void setLineTier(line, v);
@@ -1013,10 +1138,29 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                                   ))}
                                 </SelectContent>
                               </Select>
+                              <Input
+                                className="h-9 w-28"
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                value={
+                                  priceDrafts[line.id] ??
+                                  (line.selected_unit_cost != null ? String(line.selected_unit_cost) : '')
+                                }
+                                placeholder={line.selected_unit_cost == null ? 'Price needed' : undefined}
+                                onChange={(e) =>
+                                  setPriceDrafts((prev) => ({ ...prev, [line.id]: e.target.value }))
+                                }
+                                onBlur={(e) => void saveLineUnitPrice(line, e.target.value)}
+                              />
                               <Badge variant="outline">
-                                ${Number(line.selected_unit_cost).toFixed(2)} ×{' '}
-                                {Number(line.quantity).toFixed(2)}
+                                × {Number(line.quantity).toFixed(2)}
                               </Badge>
+                              {line.catalog_unit_cost != null ? (
+                                <Badge variant="secondary">
+                                  Catalog ${Number(line.catalog_unit_cost).toFixed(2)}
+                                </Badge>
+                              ) : null}
                               {!line.template_budget_line_id &&
                                 line.source_kind === 'user' && (
                                   <Button
@@ -1297,8 +1441,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
               </AccordionItem>
             </Accordion>
           </div>
-        </div>
-      </DialogPortal>
+      </DialogContent>
     </Dialog>
   );
 };

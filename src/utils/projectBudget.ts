@@ -7,7 +7,6 @@
 import {
   type MaterialRiskLevel,
   resolveScopeScale,
-  wasteFactorForRisk,
 } from '@/utils/materialQuantity';
 import {
   type QualityGoal,
@@ -67,11 +66,11 @@ export function parseKickoffBudgetGoal(
 }
 
 export type BudgetLineCostSnapshot = {
-  unit_cost_min: number;
-  unit_cost_max: number;
-  unit_cost_economy: number;
-  unit_cost_mid: number;
-  unit_cost_premium: number;
+  unit_cost_min: number | null;
+  unit_cost_max: number | null;
+  unit_cost_economy: number | null;
+  unit_cost_mid: number | null;
+  unit_cost_premium: number | null;
 };
 
 export type ProjectBudgetLineLike = BudgetLineCostSnapshot & {
@@ -79,7 +78,7 @@ export type ProjectBudgetLineLike = BudgetLineCostSnapshot & {
   line_title: string;
   category: BudgetLineCategory | string;
   selected_quality_tier: BudgetMaterialTier | string;
-  selected_unit_cost: number;
+  selected_unit_cost: number | null;
   quantity: number;
   calculated_amount?: number | null;
   tier_overridden?: boolean | null;
@@ -93,29 +92,43 @@ export type ProjectBudgetLineLike = BudgetLineCostSnapshot & {
 export function unitCostForTier(
   line: BudgetLineCostSnapshot,
   tier: BudgetMaterialTier
-): number {
+): number | null {
   if (tier === 'economy') return line.unit_cost_economy;
   if (tier === 'premium') return line.unit_cost_premium;
   return line.unit_cost_mid;
 }
 
 export function clampUnitCost(
-  cost: number,
-  min: number,
-  max: number
-): number {
-  if (!Number.isFinite(cost)) return min;
+  cost: number | null,
+  min: number | null,
+  max: number | null
+): number | null {
+  if (cost == null || !Number.isFinite(cost)) return null;
+  if (min == null || max == null) return cost;
   if (max < min) return cost;
   return Math.min(max, Math.max(min, cost));
 }
 
 export function calculateLineAmount(
-  unitCost: number,
-  quantity: number
-): number {
-  const u = Number.isFinite(unitCost) ? unitCost : 0;
-  const q = Number.isFinite(quantity) ? quantity : 0;
-  return Math.round(u * q * 100) / 100;
+  unitCost: number | null,
+  quantity: number | null
+): number | null {
+  if (unitCost == null || quantity == null) return null;
+  if (!Number.isFinite(unitCost) || !Number.isFinite(quantity)) return null;
+  return Math.round(unitCost * quantity * 100) / 100;
+}
+
+export function budgetLinesHaveMissingPrices(
+  lines: ReadonlyArray<Pick<ProjectBudgetLineLike, 'calculated_amount' | 'selected_unit_cost' | 'quantity'>>
+): boolean {
+  return lines.some((line) => {
+    if (line.selected_unit_cost == null) return true;
+    const amount =
+      typeof line.calculated_amount === 'number' && Number.isFinite(line.calculated_amount)
+        ? line.calculated_amount
+        : calculateLineAmount(line.selected_unit_cost, line.quantity);
+    return amount == null;
+  });
 }
 
 export function sumCalculatedTarget(
@@ -125,8 +138,27 @@ export function sumCalculatedTarget(
     if (typeof line.calculated_amount === 'number' && Number.isFinite(line.calculated_amount)) {
       return sum + line.calculated_amount;
     }
-    return sum + calculateLineAmount(line.selected_unit_cost, line.quantity);
+    const amount = calculateLineAmount(line.selected_unit_cost, line.quantity);
+    if (amount == null) return sum;
+    return sum + amount;
   }, 0);
+}
+
+export function budgetSourceLabel(sourceKind: string | null | undefined): string {
+  if (sourceKind === 'template') return 'Catalog';
+  if (sourceKind === 'user') return 'Added by you';
+  if (sourceKind === 'shopping') return 'Shopping list';
+  if (sourceKind === 'risk_contingency') return 'Contingency';
+  if (sourceKind === 'profile_contingency') return 'Profile contingency';
+  throw new Error(`Unknown budget source: ${String(sourceKind)}`);
+}
+
+export function catalogEstimateAmount(
+  catalogUnitCost: number | null | undefined,
+  quantity: number | null | undefined
+): number | null {
+  if (catalogUnitCost == null || quantity == null) return null;
+  return calculateLineAmount(catalogUnitCost, quantity);
 }
 
 export function sumActualSpend(
@@ -230,11 +262,6 @@ export function resolveBudgetLineQuantity(params: {
         ? params.baseQuantity
         : 1;
 
-  if (params.applyWaste !== false) {
-    const waste = wasteFactorForRisk(params.riskLevel);
-    qty = qty * (1 + waste);
-  }
-
   return Math.round(qty * 1000) / 1000;
 }
 
@@ -270,9 +297,8 @@ export function buildCostReductionOptions(params: {
 
   for (const line of params.lines) {
     if (line.source_kind === 'risk_contingency') continue;
-    const tier = isBudgetMaterialTier(line.selected_quality_tier)
-      ? line.selected_quality_tier
-      : DEFAULT_BUDGET_MATERIAL_TIER;
+    if (!isBudgetMaterialTier(line.selected_quality_tier)) continue;
+    const tier = line.selected_quality_tier;
     const lowerTier = nextLowerTier(tier);
     let lowerUnitCost: number;
     let nextTier: BudgetMaterialTier | null = lowerTier;
@@ -291,6 +317,7 @@ export function buildCostReductionOptions(params: {
       line.unit_cost_max
     );
     const current = line.selected_unit_cost;
+    if (current == null || lowerUnitCost == null) continue;
     const unitSavings = current - lowerUnitCost;
     if (unitSavings <= 0.001) continue;
 
@@ -421,13 +448,15 @@ export function applyTierToLineFields(
     line.unit_cost_min,
     line.unit_cost_max
   );
+  const calculated_amount = calculateLineAmount(selected_unit_cost, quantity);
+  if (selected_unit_cost == null || calculated_amount == null) return null;
   return {
     selected_quality_tier: tier,
     selected_unit_cost,
-    calculated_amount: calculateLineAmount(selected_unit_cost, quantity),
+    calculated_amount,
     quantity,
   };
 }
 
-export { resolveScopeScale, wasteFactorForRisk };
+export { resolveScopeScale };
 export type { MaterialRiskLevel };

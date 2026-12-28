@@ -1720,7 +1720,27 @@ export function CommunicationPlanWindow({
                   >
                     {!plan?.enabled ? (
                       <p className="text-sm text-muted-foreground">{PLAN_DISABLED_HINT}</p>
-                    ) : obligations.length === 0 ? null : (
+                    ) : obligations.length === 0 ? (
+                      stakeholders.length === 0 ? (
+                        <div className="space-y-2">
+                          <p className="text-sm text-muted-foreground">
+                            No people are receiving updates for this project.
+                          </p>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openNewStakeholder('keep_informed')}
+                          >
+                            Add person
+                          </Button>
+                        </div>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          No updates are due this week.
+                        </p>
+                      )
+                    ) : (
                       <div className="space-y-3">{obligations.map(renderObligation)}</div>
                     )}
                   </SectionCard>

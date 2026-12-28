@@ -48,6 +48,16 @@ import { parseCustomizationDecisions } from '@/utils/customizationDecisions';
 import { parseProjectCustomWorkExamples } from '@/utils/projectCustomWorkExamples';
 import { cn } from '@/lib/utils';
 import { useSteppedAutoAdvance } from '@/hooks/useSteppedAutoAdvance';
+import { fetchMeasurementSpaces, useScopeMeasurements } from '@/hooks/useScopeMeasurements';
+import {
+  deriveScopeMeasurements,
+  findMissingScopeMeasurements,
+  normalizeMeasurementUnit,
+  scopeMeasurementInputId,
+  selectSpaceOperations,
+  type ScopeMeasurement,
+  type ScopeMeasurementTarget,
+} from '@/utils/scopeMeasurements';
 
 interface ProjectCustomizerProps {
   open: boolean;
@@ -58,6 +68,7 @@ interface ProjectCustomizerProps {
   fromPlanningWizard?: boolean;
   /** Called after a successful Save and Close when Scope is fully complete (Planning Studio checkoff). */
   onPlanningWizardComplete?: () => void;
+  initialMeasurementTarget?: ScopeMeasurementTarget | null;
 }
 
 interface ProjectSpace {
@@ -94,6 +105,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
   mode = 'initial-plan',
   fromPlanningWizard = false,
   onPlanningWizardComplete,
+  initialMeasurementTarget = null,
 }) => {
   const { projects, updateProjectRun } = useProject();
   const { user } = useAuth();
@@ -124,6 +136,9 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
   });
   const [showSpacesWindow, setShowSpacesWindow] = useState(false);
   const [focusSpaceId, setFocusSpaceId] = useState<string | null>(null);
+  const [measurementFocus, setMeasurementFocus] = useState<ScopeMeasurementTarget | null>(
+    initialMeasurementTarget
+  );
   const [homeName, setHomeName] = useState<string>('');
   const [showKickoffEdit, setShowKickoffEdit] = useState(false);
   const [showHomeManager, setShowHomeManager] = useState(false);
@@ -140,10 +155,19 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
   useEffect(() => {
     if (open) {
       skipScopeStepScrollRef.current = true;
-      setActiveStep(mode === 'unplanned-work' ? 'step-4' : 'step-1');
+      setActiveStep(
+        initialMeasurementTarget
+          ? initialMeasurementTarget.spaceId
+            ? 'step-3'
+            : 'step-2'
+          : mode === 'unplanned-work'
+            ? 'step-4'
+            : 'step-1'
+      );
+      setMeasurementFocus(initialMeasurementTarget);
       setOpenBuiltInPhaseKey('');
     }
-  }, [open, mode]);
+  }, [open, mode, initialMeasurementTarget]);
 
   // When advancing Scope accordions, pin the active step to the top of the scroll area.
   useEffect(() => {
@@ -248,6 +272,104 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
     templatePhasesForDecisions,
     templateWorkflowDecisionFieldsByOpId,
   ]);
+
+  const measurementProjectUnit = templateProject?.scalingUnit
+    ? normalizeMeasurementUnit(templateProject.scalingUnit)
+    : currentProjectRun?.scalingUnit
+      ? normalizeMeasurementUnit(currentProjectRun.scalingUnit)
+      : null;
+
+  const measurementPhases = useMemo(() => {
+    const base = projectRunForDecisions?.phases ?? [];
+    const result = [...base];
+    for (const phase of [
+      ...customizationState.customPlannedWork,
+      ...customizationState.customUnplannedWork,
+    ]) {
+      if (!result.some((p) => p.id === phase.id)) result.push(phase);
+    }
+    return result;
+  }, [
+    projectRunForDecisions?.phases,
+    customizationState.customPlannedWork,
+    customizationState.customUnplannedWork,
+  ]);
+
+  const measurements = useScopeMeasurements({
+    projectRunId: currentProjectRun?.id,
+    enabled: open,
+    phases: measurementPhases,
+    projectUnit: measurementProjectUnit,
+    spaceIds: customizationState.spaces.map((s) => s.id).join(','),
+  });
+
+  const measurementDerivation = useMemo(() => {
+    const bySpace: Record<string, ScopeMeasurement[]> = {};
+    try {
+      for (const space of customizationState.spaces) {
+        const selected = selectSpaceOperations(
+          measurementPhases,
+          customizationState.spaceDecisions[space.id],
+          {
+            standardDecisions: customizationState.standardDecisions,
+            ifNecessaryWork: customizationState.ifNecessaryWork,
+          }
+        );
+        bySpace[space.id] = deriveScopeMeasurements(
+          selected,
+          measurementProjectUnit,
+          measurements.labels
+        );
+      }
+      return { bySpace, error: null as string | null };
+    } catch (e) {
+      return {
+        bySpace: Object.fromEntries(customizationState.spaces.map((s) => [s.id, [] as ScopeMeasurement[]])),
+        error: e instanceof Error ? e.message : String(e),
+      };
+    }
+  }, [
+    measurementPhases,
+    measurementProjectUnit,
+    measurements.labels,
+    customizationState.spaces,
+    customizationState.spaceDecisions,
+    customizationState.standardDecisions,
+    customizationState.ifNecessaryWork,
+  ]);
+  const measurementsBySpace = measurementDerivation.bySpace;
+
+  useEffect(() => {
+    if (!open || !measurementFocus || measurements.loading) return;
+    if (!measurementFocus.spaceId || !measurementFocus.unit) return;
+    const id = scopeMeasurementInputId(measurementFocus.spaceId, measurementFocus.unit);
+    let attempts = 0;
+    let timer = 0;
+    const focus = () => {
+      const input = document.getElementById(id) as HTMLInputElement | null;
+      if (input && !input.disabled) {
+        input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        input.focus({ preventScroll: true });
+        setMeasurementFocus(null);
+        return;
+      }
+      attempts += 1;
+      if (attempts < 20) timer = window.setTimeout(focus, 100);
+    };
+    timer = window.setTimeout(focus, 250);
+    return () => window.clearTimeout(timer);
+  }, [open, measurementFocus, measurements.loading, measurementsBySpace]);
+
+  const handlePrimaryMeasurementSaved = (spaceId: string, unit: string, value: number | null) => {
+    setCustomizationState((prev) => ({
+      ...prev,
+      spaces: prev.spaces.map((s) =>
+        s.id === spaceId
+          ? { ...s, scaleValue: value === null ? undefined : value, scaleUnit: unit }
+          : s
+      ),
+    }));
+  };
 
   const filteredGeneralProjectDecisions = useMemo(
     () =>
@@ -1048,6 +1170,45 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
             customizationState.spaceDecisions
           )
         );
+      if (measurementDerivation.error) {
+        throw new Error(measurementDerivation.error);
+      }
+      await measurements.flush();
+      const storedMeasurementSpaces = await fetchMeasurementSpaces(currentProjectRun.id);
+      const selectedMeasurementSpaces = customizationState.spaces.map((space) => {
+        const stored = storedMeasurementSpaces.find((s) => s.id === space.id);
+        if (stored) return stored;
+        return {
+          id: space.id,
+          space_name: space.space_name,
+          scale_value: null,
+          scale_unit: null,
+          sizing_by_unit: null,
+        };
+      });
+      const missingMeasurements =
+        selectedMeasurementSpaces.length > 0
+          ? findMissingScopeMeasurements(
+              selectedMeasurementSpaces,
+              (spaceId) => measurementsBySpace[spaceId]
+            )
+          : [];
+      if (missingMeasurements.length > 0) {
+        const first = missingMeasurements[0];
+        toast({
+          title: 'Measurements needed',
+          description: missingMeasurements
+            .map((m) => `${m.spaceName}: ${m.label} (${m.unit})`)
+            .join('; '),
+          variant: 'destructive',
+        });
+        if (first.spaceId && first.unit) {
+          setActiveStep('step-3');
+          setMeasurementFocus({ spaceId: first.spaceId, unit: first.unit });
+        }
+        return;
+      }
+
       const customizerFullyComplete =
         homeSelected && spacesSelected && requiredDecisionsComplete;
 
@@ -1200,10 +1361,30 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         onOpenChange={(nextOpen) => {
           if (!nextOpen && currentProjectRun) {
             const existingDecisions = parseCustomizationDecisions(currentProjectRun.customization_decisions);
+            const dismissMissing =
+              customizationState.spaces.length > 0 &&
+              !measurements.loading &&
+              findMissingScopeMeasurements(
+                customizationState.spaces.map((space) => {
+                  const stored = measurements.spaces.find((s) => s.id === space.id);
+                  return stored
+                    ? stored
+                    : { id: space.id, space_name: space.space_name };
+                }),
+                (spaceId) => measurementsBySpace[spaceId]
+              ).length > 0;
+            const previousCompleted = existingDecisions.planning_wizard_completed_tools;
             void updateProjectRun({
               ...currentProjectRun,
               customization_decisions: {
                 ...existingDecisions,
+                ...(dismissMissing && Array.isArray(previousCompleted)
+                  ? {
+                      planning_wizard_completed_tools: previousCompleted.filter(
+                        (id) => id !== 'scope'
+                      ),
+                    }
+                  : {}),
                 spaces: customizationState.spaces,
                 spaceDecisions: customizationState.spaceDecisions,
                 standardDecisions: customizationState.standardDecisions,
@@ -1458,12 +1639,21 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
                       </CardContent>
                     </Card>
                   ) : null}
+                  {measurementDerivation.error && (
+                    <p role="alert" className="mb-3 text-sm text-destructive">
+                      {measurementDerivation.error}
+                    </p>
+                  )}
                   <SpaceDecisionFlow
                     spaces={customizationState.spaces}
                     projectRun={projectRunForDecisions || currentProjectRun}
                     spaceDecisions={customizationState.spaceDecisions}
                     onSpaceDecision={handleSpaceDecision}
                     onEditSpace={(spaceId) => openSpacesEditor(spaceId)}
+                    measurements={measurements}
+                    measurementsBySpace={measurementsBySpace}
+                    projectUnit={measurementProjectUnit}
+                    onPrimarySaved={handlePrimaryMeasurementSaved}
                   />
                 </AccordionContent>
               </AccordionItem>
@@ -1709,6 +1899,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         onOpenChange={(nextOpen) => {
           setShowSpacesWindow(nextOpen);
           if (!nextOpen) {
+            void measurements.reload();
             setFocusSpaceId(null);
             if (
               activeStepRef.current === 'step-2' &&
@@ -1728,6 +1919,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
                 size="sm" 
                 onClick={() => {
                   setShowSpacesWindow(false);
+                  void measurements.reload();
                   setFocusSpaceId(null);
                   if (
                     activeStepRef.current === 'step-2' &&
@@ -1750,9 +1942,10 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
               onSpacesChange={handleSpacesChange}
               projectScaleUnit={scalingUnit?.replace('per ', '') || 'item'}
               currentProjectName={templateProject?.name || currentProjectRun.name || 'Current Project'}
-              phases={currentProjectRun.phases || []}
               initialSizing={currentProjectRun.initial_sizing}
               focusSpaceId={focusSpaceId}
+              measurements={measurements}
+              measurementsBySpace={measurementsBySpace}
             />
           </div>
         </DialogContent>

@@ -1,11 +1,12 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { WorkflowDecisionEngine } from './WorkflowDecisionEngine';
 import { ProjectRun } from '../../interfaces/ProjectRun';
 import { CheckCircle2, Edit2 } from 'lucide-react';
-import { supabase } from '@/integrations/supabase/client';
-import { useProject } from '@/contexts/ProjectContext';
+import type { ScopeMeasurementsController } from '@/hooks/useScopeMeasurements';
+import { readSpaceMeasurement, type ScopeMeasurement } from '@/utils/scopeMeasurements';
+import { ScopeMeasurementInputs } from './ScopeMeasurementInputs';
 import { Button } from '../ui/button';
 
 interface ProjectSpace {
@@ -32,6 +33,10 @@ interface SpaceDecisionFlowProps {
     decisions: string[]
   ) => void;
   onEditSpace?: (spaceId: string) => void;
+  measurements: ScopeMeasurementsController;
+  measurementsBySpace: Record<string, ScopeMeasurement[]>;
+  projectUnit: string | null;
+  onPrimarySaved?: (spaceId: string, unit: string, value: number | null) => void;
 }
 
 /** True when every required alternate decision for the space has been answered. */
@@ -72,69 +77,12 @@ export const SpaceDecisionFlow: React.FC<SpaceDecisionFlowProps> = ({
   projectRun,
   spaceDecisions,
   onSpaceDecision,
-  onEditSpace
+  onEditSpace,
+  measurements,
+  measurementsBySpace,
+  projectUnit,
+  onPrimarySaved
 }) => {
-  const { projects } = useProject();
-  const [spaceSizingData, setSpaceSizingData] = useState<Map<string, Record<string, number>>>(new Map());
-
-  // Get template project to access scaling unit and name
-  const templateProject = projectRun?.projectId
-    ? projects.find(p => p.id === projectRun.projectId)
-    : null;
-  const projectScaleUnit = templateProject?.scalingUnit?.replace('per ', '') || projectRun?.scalingUnit?.replace('per ', '') || 'item';
-  const currentProjectName = templateProject?.name || projectRun.name || 'Current Project';
-
-  // Extract unique incorporated phases with their scaling units
-  const incorporatedPhases = useMemo(() => {
-    const uniquePhases = new Map<string, { projectName: string; scalingUnit: string }>();
-    
-    projectRun.phases?.forEach((phase: any) => {
-      if (phase.isLinked && phase.sourceProjectName && phase.sourceScalingUnit) {
-        // Only add if not already in map (unique by project name)
-        if (!uniquePhases.has(phase.sourceProjectName)) {
-          // Normalize scaling unit (remove "per " prefix if present)
-          const normalizedUnit = phase.sourceScalingUnit.startsWith('per ') 
-            ? phase.sourceScalingUnit.replace('per ', '')
-            : phase.sourceScalingUnit;
-          
-          uniquePhases.set(phase.sourceProjectName, {
-            projectName: phase.sourceProjectName,
-            scalingUnit: normalizedUnit
-          });
-        }
-      }
-    });
-    
-    return Array.from(uniquePhases.values());
-  }, [projectRun.phases]);
-
-  // Load sizing data for all spaces from project_run_spaces.sizing_by_unit
-  useEffect(() => {
-    const loadSizingData = async () => {
-      if (spaces.length === 0) return;
-
-      const spaceIds = spaces.map(s => s.id);
-      const { data, error } = await supabase
-        .from('project_run_spaces')
-        .select('id, sizing_by_unit')
-        .in('id', spaceIds);
-
-      if (error) {
-        console.error('Error loading sizing data:', error);
-        return;
-      }
-
-      const sizingMap = new Map<string, Record<string, number>>();
-      (data || []).forEach((row: any) => {
-        const byUnit = row.sizing_by_unit && typeof row.sizing_by_unit === 'object' ? row.sizing_by_unit : {};
-        sizingMap.set(row.id, byUnit as Record<string, number>);
-      });
-
-      setSpaceSizingData(sizingMap);
-    };
-
-    loadSizingData();
-  }, [spaces.map(s => s.id).join(',')]);
   const handleStandardDecision = (spaceId: string) => (phaseId: string, alternatives: string[]) => {
     onSpaceDecision(spaceId, phaseId, 'standard', alternatives);
   };
@@ -150,8 +98,15 @@ export const SpaceDecisionFlow: React.FC<SpaceDecisionFlowProps> = ({
     };
   };
 
-  const isSpaceComplete = (spaceId: string) =>
-    areSpaceRequiredDecisionsComplete(projectRun, spaceId, spaceDecisions);
+  const isSpaceComplete = (spaceId: string) => {
+    const stored = measurements.spaces.find((s) => s.id === spaceId);
+    return (
+      areSpaceRequiredDecisionsComplete(projectRun, spaceId, spaceDecisions) &&
+      (measurementsBySpace[spaceId].length === 0 ||
+        (stored !== undefined &&
+          measurementsBySpace[spaceId].every((m) => readSpaceMeasurement(stored, m.unit) !== null)))
+    );
+  };
 
   // Note: This component should always receive at least one space (default "Space 1")
   // The check below is kept as a safety fallback but should rarely be needed
@@ -196,27 +151,19 @@ export const SpaceDecisionFlow: React.FC<SpaceDecisionFlowProps> = ({
                 </Badge>
               )}
             </CardTitle>
-            {(() => {
-              const parts: string[] = [];
-              const mainVal =
-                space.scaleValue ??
-                spaceSizingData.get(space.id)?.[projectScaleUnit] ??
-                0;
-              parts.push(`${currentProjectName} ${mainVal} ${projectScaleUnit}`);
-              incorporatedPhases.forEach((phase) => {
-                const spaceSizing = spaceSizingData.get(space.id) || {};
-                const currentValue = spaceSizing[phase.scalingUnit];
-                if (currentValue !== undefined && currentValue !== 0) {
-                  parts.push(`${phase.projectName} ${currentValue} ${phase.scalingUnit}`);
-                }
-              });
-              return (
-                <p className="mt-2 border-t pt-2 text-left text-xs leading-snug text-muted-foreground">
-                  <span className="font-medium text-foreground">Sizing — </span>
-                  {parts.join(' · ')}
-                </p>
-              );
-            })()}
+            {measurementsBySpace[space.id].length > 0 && (
+              <div className="mt-2 border-t pt-3 text-left">
+                <ScopeMeasurementInputs
+                  spaceId={space.id}
+                  spaceName={space.space_name}
+                  measurements={measurementsBySpace[space.id]}
+                  controller={measurements}
+                  projectUnit={projectUnit}
+                  location="scope"
+                  onPrimarySaved={onPrimarySaved}
+                />
+              </div>
+            )}
           </CardHeader>
           <CardContent>
             <WorkflowDecisionEngine

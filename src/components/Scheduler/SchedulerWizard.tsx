@@ -869,20 +869,9 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
         </Collapsible>
       </Card>
 
-      {/* Generate Schedule — always visible (not collapsible) */}
+      {/* Generate Schedule - always visible (not collapsible) */}
       <Card>
         <CardContent className="p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-medium">Generate Schedule</h3>
-            <button
-              type="button"
-              aria-label="Open scheduling algorithm explanation"
-              className="inline-flex shrink-0 items-center justify-center rounded-full p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              onClick={() => setSchedulingAlgorithmHelpOpen(true)}
-            >
-              <Info className="h-3.5 w-3.5" />
-            </button>
-          </div>
           <div className="space-y-3 pt-1">
             {!hasAvailabilitySelected ? (
               <button
@@ -898,6 +887,7 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
               </button>
             ) : null}
 
+            <div className="flex items-center gap-2">
             <Button
               onClick={onGenerateSchedule}
               className={cn('h-9 w-full text-sm', PLANNING_TOOL_PRIMARY_CTA_CLASSNAME)}
@@ -925,6 +915,15 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
                 </>
               )}
             </Button>
+            <button
+              type="button"
+              aria-label="Open scheduling algorithm explanation"
+              className="inline-flex shrink-0 items-center justify-center rounded-full p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              onClick={() => setSchedulingAlgorithmHelpOpen(true)}
+            >
+              <Info className="h-3.5 w-3.5" />
+            </button>
+            </div>
           </div>
         </CardContent>
       </Card>

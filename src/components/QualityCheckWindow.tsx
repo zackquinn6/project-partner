@@ -98,6 +98,13 @@ type StepInstance = WorkflowStep & {
   spaceId?: string;
 };
 
+const OUTPUT_TYPE_LABELS: Record<Output['type'], string> = {
+  none: 'Unclassified',
+  'major-aesthetics': 'Appearance',
+  'performance-durability': 'Strength and durability',
+  safety: 'Safety',
+};
+
 type QualityOutputRow = {
   key: string;
   phaseName: string;
@@ -389,24 +396,60 @@ export function QualityCheckWindow({
     return rows;
   }, [steps, completedSteps, checkedOutputs, projectRun?.quality_control_settings]);
 
+  const displayRows = useMemo(
+    () =>
+      outputRows.map((r) => {
+        const space = spaceConcerns.find((s) => s.id === r.spaceId);
+        const goal = acceptanceGoalForSpace(localQualityGoal, space?.quality_concern);
+        const resolved = resolveOutputAllowance(r.output, goal, {
+          requireByQuality: Boolean(r.output.allowancesByQuality),
+        });
+        const typeLabel = OUTPUT_TYPE_LABELS[r.output.type];
+        return {
+          ...r,
+          outputTypeLabel: typeLabel,
+          description: r.output.description,
+          requirement:
+            r.output.requirement && r.output.requirement !== r.output.description
+              ? r.output.requirement
+              : undefined,
+          qualityChecks: r.output.qualityChecks,
+          allowance:
+            resolved.status === 'resolved' || resolved.status === 'legacy'
+              ? resolved.text
+              : undefined,
+          allowanceError: resolved.status === 'missing' ? resolved.error : undefined,
+          referenceSpecification: r.output.referenceSpecification,
+        };
+      }),
+    [outputRows, spaceConcerns, localQualityGoal]
+  );
+
   const visibleRows = useMemo(
-    () => (showOnlyIncomplete ? outputRows.filter((r) => !r.isComplete) : outputRows),
-    [outputRows, showOnlyIncomplete]
+    () => (showOnlyIncomplete ? displayRows.filter((r) => !r.isComplete) : displayRows),
+    [displayRows, showOnlyIncomplete]
   );
 
   const incompleteCount = outputRows.filter((r) => !r.isComplete).length;
 
   const pdfRows = useMemo<QualityControlPdfRow[]>(
     () =>
-      outputRows.map((r) => ({
+      displayRows.map((r) => ({
         key: r.key,
         phaseName: r.phaseName,
         operationStepName: r.operationStepName,
         outputName: r.outputName,
         outputType: r.outputType,
+        outputTypeLabel: r.outputTypeLabel,
+        description: r.description,
+        requirement: r.requirement,
+        qualityChecks: r.qualityChecks,
+        allowance: r.allowance,
+        allowanceError: r.allowanceError,
+        referenceSpecification: r.referenceSpecification,
         isComplete: r.isComplete
       })),
-    [outputRows]
+    [displayRows]
   );
 
   const projectDisplayName = projectRun
@@ -766,7 +809,7 @@ export function QualityCheckWindow({
                           <p className="text-xs text-muted-foreground">
                             {localRequireAllOutputs
                               ? 'All outputs on each step must be checked off before the step can be completed.'
-                              : 'Only critical outputs (non–“none” types: aesthetics, performance, safety) are required.'}
+                              : 'Only critical outputs (non-“none” types: aesthetics, performance, safety) are required.'}
                           </p>
                         </div>
                         <div className="flex flex-col items-end gap-1 shrink-0">
@@ -832,7 +875,7 @@ export function QualityCheckWindow({
                       <div className="p-6 text-center text-sm text-muted-foreground border rounded-lg">
                         {outputRows.length === 0
                           ? 'No outputs match the current scope (try requiring all outputs in settings).'
-                          : 'No incomplete outputs — turn off “Show only incomplete” to see every row.'}
+                          : 'No incomplete outputs - turn off “Show only incomplete” to see every row.'}
                       </div>
                     ) : (
                       <div className="rounded-lg border overflow-hidden overflow-x-auto">
@@ -850,40 +893,44 @@ export function QualityCheckWindow({
                             {visibleRows.map((row) => (
                               <TableRow key={row.key}>
                                 <TableCell className="align-top">
-                                  <div className="text-sm font-medium leading-snug">{row.phaseName || '—'}</div>
+                                  <div className="text-sm font-medium leading-snug">{row.phaseName || '-'}</div>
                                   <div className="text-xs text-muted-foreground leading-snug mt-0.5">
                                     {row.operationStepName}
                                   </div>
                                 </TableCell>
-                                <TableCell className="align-top text-sm font-medium">
+                                <TableCell className="align-top text-sm font-medium min-w-[16rem]">
                                   <div>{row.outputName}</div>
-                                  {(() => {
-                                    const space = spaceConcerns.find((s) => s.id === row.spaceId);
-                                    const goal = acceptanceGoalForSpace(
-                                      localQualityGoal,
-                                      space?.quality_concern,
-                                    );
-                                    const resolved = resolveOutputAllowance(row.output, goal, {
-                                      requireByQuality: Boolean(row.output.allowancesByQuality),
-                                    });
-                                    if (resolved.status === 'missing') {
-                                      return (
-                                        <p className="mt-1 text-xs text-destructive">{resolved.error}</p>
-                                      );
-                                    }
-                                    if (resolved.status === 'resolved' || resolved.status === 'legacy') {
-                                      return (
-                                        <p className="mt-1 text-xs text-muted-foreground">
-                                          {resolved.text}
-                                        </p>
-                                      );
-                                    }
-                                    return null;
-                                  })()}
+                                  {row.description ? (
+                                    <p className="mt-1 text-xs font-normal text-muted-foreground">{row.description}</p>
+                                  ) : null}
+                                  {row.requirement ? (
+                                    <p className="mt-1 text-xs font-normal text-muted-foreground">{row.requirement}</p>
+                                  ) : null}
+                                  {row.qualityChecks ? (
+                                    <p className="mt-1 text-xs font-normal">
+                                      <span className="font-medium">How to check: </span>
+                                      {row.qualityChecks}
+                                    </p>
+                                  ) : null}
+                                  {row.allowanceError ? (
+                                    <p className="mt-1 text-xs text-destructive">{row.allowanceError}</p>
+                                  ) : null}
+                                  {row.allowance ? (
+                                    <p className="mt-1 text-xs font-normal text-muted-foreground">
+                                      <span className="font-medium">Acceptance: </span>
+                                      {row.allowance}
+                                    </p>
+                                  ) : null}
+                                  {row.referenceSpecification ? (
+                                    <details className="mt-1 text-xs font-normal text-muted-foreground">
+                                      <summary className="cursor-pointer">Optional reference</summary>
+                                      <p className="mt-1">{row.referenceSpecification}</p>
+                                    </details>
+                                  ) : null}
                                 </TableCell>
                                 <TableCell className="align-top">
-                                  <Badge variant="outline" className="text-[10px] capitalize">
-                                    {row.outputType.replace(/-/g, ' ')}
+                                  <Badge variant="outline" className="text-[10px]">
+                                    {row.outputTypeLabel}
                                   </Badge>
                                 </TableCell>
                                 <TableCell className="align-top">
@@ -931,7 +978,7 @@ export function QualityCheckWindow({
                                       </Button>
                                     </div>
                                   ) : (
-                                    <span className="text-xs text-muted-foreground">—</span>
+                                    <span className="text-xs text-muted-foreground">-</span>
                                   )}
                                 </TableCell>
                               </TableRow>

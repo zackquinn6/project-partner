@@ -34,6 +34,7 @@ import { RequestRemovalDialog } from '@/components/RequestRemovalDialog';
 import { PlanningGuideWindow, type PlanningGuideTab } from '@/components/PlanningGuideWindow';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { calculateProjectTimeEstimate, formatScalingUnit } from '@/utils/projectTimeEstimation';
+import { loadBrokenRiskReferences } from '@/utils/riskReferenceValidation';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 
@@ -861,6 +862,16 @@ export function UnifiedProjectManagement({
           projectName: projectToValidate.name
         });
         
+        return;
+      }
+
+      const brokenReferences = await loadBrokenRiskReferences(projectToValidate.id);
+      if (brokenReferences.length > 0) {
+        const details = brokenReferences
+          .map((ref) => `${ref.step_title}: ${ref.item_kind} ${ref.item_id}`)
+          .join('\n');
+        alert(`Cannot publish. These risk references do not match the current step items:\n\n${details}`);
+        toast.error('Cannot publish until every risk points at an item on its step.');
         return;
       }
 

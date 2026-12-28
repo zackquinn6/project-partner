@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Label } from '@/components/ui/label';
+import { toast } from '@/hooks/use-toast';
 import { Progress } from '@/components/ui/progress';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
@@ -17,7 +16,7 @@ interface TutorialStep {
 interface WorkflowTutorialProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Persisted to profile when user checked "Don't show again" and closes or finishes */
+  /** Persisted to profile when the user closes or finishes the tutorial */
   onPermanentOptOut: () => Promise<void>;
 }
 
@@ -161,12 +160,10 @@ export function WorkflowTutorial({ open, onOpenChange, onPermanentOptOut }: Work
   const [targetElement, setTargetElement] = useState<HTMLElement | null>(null);
   const [tooltipPosition, setTooltipPosition] = useState<TooltipPosition | null>(null);
   const [highlightPosition, setHighlightPosition] = useState<DOMRect | null>(null);
-  const [dontShowAgain, setDontShowAgain] = useState(false);
   const tooltipRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) {
-      setDontShowAgain(false);
       setCurrentStep(0);
     }
   }, [open]);
@@ -334,14 +331,18 @@ export function WorkflowTutorial({ open, onOpenChange, onPermanentOptOut }: Work
 
   const dismiss = async () => {
     document.querySelectorAll('.tutorial-highlight-circle').forEach(el => el.remove());
-    if (dontShowAgain) {
-      try {
-        await onPermanentOptOut();
-      } catch (e) {
-        console.error('Workflow tutorial: failed to save opt-out', e);
-      }
-    }
+    const saved = onPermanentOptOut();
     onOpenChange(false);
+    try {
+      await saved;
+    } catch (e) {
+      console.error('Workflow tutorial: failed to save opt-out', e);
+      toast({
+        title: 'Could not save tutorial dismissal',
+        description: 'The tutorial may open automatically again when you reload.',
+        variant: 'destructive',
+      });
+    }
   };
 
   const handleNext = () => {
@@ -450,21 +451,6 @@ export function WorkflowTutorial({ open, onOpenChange, onPermanentOptOut }: Work
         </div>
 
         <div className="shrink-0 pt-2 border-t space-y-3">
-          <div className="flex items-start gap-2">
-            <Checkbox
-              id="workflow-tutorial-dont-show"
-              checked={dontShowAgain}
-              onCheckedChange={(checked) => setDontShowAgain(checked === true)}
-              className="mt-0.5"
-            />
-            <Label
-              htmlFor="workflow-tutorial-dont-show"
-              className="text-xs font-normal leading-snug cursor-pointer"
-            >
-              Don&apos;t show this tutorial again
-            </Label>
-          </div>
-
           <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2">
             <Button
               type="button"

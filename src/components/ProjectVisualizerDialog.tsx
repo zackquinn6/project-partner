@@ -22,6 +22,8 @@ interface ProjectVisualizerDialogProps {
   phases: unknown;
   typicalProjectSize: number | null;
   scalingUnit: string | null;
+  projectRunId?: string | null;
+  runScoped?: boolean;
   /**
    * When true: ~90% viewport + blurred backdrop (project workflow / planning tools).
    * When false: full-bleed visualizer (e.g. kickoff, admin).
@@ -37,6 +39,8 @@ export function ProjectVisualizerDialog({
   phases,
   typicalProjectSize,
   scalingUnit,
+  projectRunId = null,
+  runScoped = false,
   planningWorkflowPresentation = false,
 }: ProjectVisualizerDialogProps) {
   const mainContents = (
@@ -63,6 +67,8 @@ export function ProjectVisualizerDialog({
             phases={phases}
             typicalProjectSize={typicalProjectSize}
             scalingUnit={scalingUnit}
+            projectRunId={projectRunId}
+            runScoped={runScoped}
           />
         </div>
       ) : null}

@@ -145,6 +145,15 @@ import {
   type PlanningToolId,
 } from '@/components/KickoffSteps/ProjectToolsStep';
 import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
+import { finishDateFromScheduleEventsBlob } from '@/utils/estimatedFinishDate';
+import {
+  formatRiskPossibleExpense,
+  groupRisksByPhase,
+  indexRunPhaseSteps,
+  mergeAuthoredDuplicateRisks,
+  resolveCurrentRiskRadarPhaseId,
+  riskBudgetImpactForRanking,
+} from '@/utils/riskRadarGrouping';
 
 const RISK_FOCUS_PROGRESS_STOPS = [0, 25, 50, 75, 100] as const;
 
@@ -209,26 +218,8 @@ function selectedPlanningToolIds(projectRun: ProjectRun): string[] {
 
 /** Latest end from schedule_events when the Schedule tool has produced a plan. */
 function riskRadarPlannedScheduleLabel(projectRun: ProjectRun): string | null {
-  const events = projectRun.schedule_events?.events;
-  if (!Array.isArray(events) || events.length === 0) return null;
-
-  const endDates = events
-    .map((event: { date?: string; duration?: number; endTime?: string }) => {
-      if (event.date) {
-        const d = new Date(event.date);
-        if (typeof event.duration === 'number' && !Number.isNaN(event.duration)) {
-          d.setMinutes(d.getMinutes() + event.duration);
-        }
-        return d;
-      }
-      if (event.endTime) return new Date(event.endTime);
-      return null;
-    })
-    .filter((d): d is Date => d !== null && !Number.isNaN(d.getTime()));
-
-  if (endDates.length === 0) return null;
-  const latest = endDates.reduce((acc, d) => (d > acc ? d : acc));
-  return format(latest, 'MMM d, yyyy');
+  const latest = finishDateFromScheduleEventsBlob(projectRun.schedule_events);
+  return latest ? format(latest, 'MMM d, yyyy') : null;
 }
 
 /** Sum of budget line items when the Budget tool has produced a plan. */
@@ -272,7 +263,13 @@ interface Risk {
   budget_impact_high?: number | null; // Database field
   mitigation: string | null; // Legacy text field
   mitigation_strategy?: string | null; // Database field
-  mitigation_actions?: { action: string; benefit?: string | null; completed?: boolean }[] | null;
+  mitigation_actions?: {
+    action: string;
+    benefit?: string | null;
+    completed?: boolean;
+    sourceRiskId?: string;
+    sourceActionIndex?: number;
+  }[] | null;
   /** Template + run: effort to implement mitigation; admin sets on template, copied to runs. */
   mitigation_effort_level?: MitigationEffortLevel | null;
   notes?: string | null;
@@ -316,14 +313,11 @@ interface Risk {
 
 function scheduleBudgetParts(risk: Risk): { schedule: string | null; budget: string | null } {
   const s = risk.schedule_impact_days;
-  const b = risk.budget_impact_dollars;
   const schedule =
     s != null && Number(s) > 0
       ? `${s} day${Number(s) === 1 ? '' : 's'} delay`
       : null;
-  const budget =
-    b != null && Number(b) > 0 ? `$${Number(b).toLocaleString()} budget impact` : null;
-  return { schedule, budget };
+  return { schedule, budget: formatRiskPossibleExpense(risk) };
 }
 
 function ImpactIfItDoesContent({ risk }: { risk: Risk }) {
@@ -448,7 +442,7 @@ function riskRegisterRowHasFullColumnData(risk: Risk): boolean {
   const hasImpact =
     (typeof risk.benefit === 'string' && risk.benefit.trim().length > 0) ||
     (risk.schedule_impact_days != null && Number(risk.schedule_impact_days) > 0) ||
-    (risk.budget_impact_dollars != null && Number(risk.budget_impact_dollars) > 0);
+    formatRiskPossibleExpense(risk) != null;
   const hasMitigation =
     (Array.isArray(risk.mitigation_actions) &&
       risk.mitigation_actions.some((a) => String(a.action ?? '').trim().length > 0)) ||
@@ -1841,6 +1835,9 @@ export function RiskManagementWindow({
 
   const [planningRiskStep, setPlanningRiskStep] = useState<PlanningRiskStepValue>('');
   const [rulesEditorOpen, setRulesEditorOpen] = useState(false);
+  const [duplicateFailureModeIdByTemplateRiskId, setDuplicateFailureModeIdByTemplateRiskId] =
+    useState<Map<string, string>>(new Map());
+  const [runPhases, setRunPhases] = useState<unknown>(null);
 
   useEffect(() => {
     if (!open) {
@@ -2073,6 +2070,52 @@ export function RiskManagementWindow({
     riskRadarRegisterPrimarySort,
   ]);
 
+  const radarDisplayRisks = useMemo(() => {
+    if (!(variant === 'risk-focus' && mode === 'run')) return displayRisks;
+    return mergeAuthoredDuplicateRisks(displayRisks, duplicateFailureModeIdByTemplateRiskId);
+  }, [variant, mode, displayRisks, duplicateFailureModeIdByTemplateRiskId]);
+
+  const radarPhaseGroups = useMemo(() => {
+    if (!(variant === 'risk-focus' && mode === 'run')) return undefined;
+    const rawPhases =
+      runPhases != null ? runPhases : riskFocusRunForProgress?.phases;
+    if (rawPhases == null) {
+      if (radarDisplayRisks.length === 0) return [];
+      throw new Error('This run has no phases, so risks cannot be grouped.');
+    }
+    if (!riskFocusRunForProgress) {
+      if (radarDisplayRisks.length === 0) return [];
+      throw new Error('This run is not loaded, so risks cannot be grouped by phase.');
+    }
+    const indexed = indexRunPhaseSteps(rawPhases);
+    const currentPhaseId = resolveCurrentRiskRadarPhaseId({
+      phases: indexed.phases,
+      phaseIdByStepId: indexed.phaseIdByStepId,
+      currentPhaseId:
+        riskFocusRunForProgress.currentPhaseId != null
+          ? riskFocusRunForProgress.currentPhaseId
+          : null,
+      currentStepId:
+        riskFocusRunForProgress.currentStepId != null
+          ? riskFocusRunForProgress.currentStepId
+          : null,
+      completedSteps: riskFocusRunForProgress.completedSteps,
+      rawPhases,
+    });
+    return groupRisksByPhase(
+      radarDisplayRisks,
+      indexed.phases,
+      indexed.phaseIdByStepId,
+      currentPhaseId
+    );
+  }, [
+    variant,
+    mode,
+    radarDisplayRisks,
+    runPhases,
+    riskFocusRunForProgress,
+  ]);
+
   const planningRiskCounts = useMemo(() => {
     const counts = { high: 0, medium: 0, low: 0 };
     for (const risk of displayRisks) {
@@ -2210,7 +2253,7 @@ export function RiskManagementWindow({
           schedule_impact_days: risk.schedule_impact_high_days || risk.schedule_impact_low_days || null,
           schedule_impact_low_days: risk.schedule_impact_low_days,
           schedule_impact_high_days: risk.schedule_impact_high_days,
-          budget_impact_dollars: risk.budget_impact_high || risk.budget_impact_low || null,
+          budget_impact_dollars: riskBudgetImpactForRanking(risk),
           budget_impact_low: risk.budget_impact_low,
           budget_impact_high: risk.budget_impact_high,
           mitigation: risk.mitigation_strategy || null,
@@ -2257,7 +2300,7 @@ export function RiskManagementWindow({
           schedule_impact_days: risk.schedule_impact_high_days || risk.schedule_impact_low_days || null,
           schedule_impact_low_days: risk.schedule_impact_low_days,
           schedule_impact_high_days: risk.schedule_impact_high_days,
-          budget_impact_dollars: risk.budget_impact_high || risk.budget_impact_low || null,
+          budget_impact_dollars: riskBudgetImpactForRanking(risk),
           budget_impact_low: risk.budget_impact_low,
           budget_impact_high: risk.budget_impact_high,
           mitigation: risk.mitigation_strategy || null,
@@ -2268,7 +2311,10 @@ export function RiskManagementWindow({
           benefit: typeof risk.benefit === 'string' ? risk.benefit : null,
           status: risk.status || 'open',
           is_template_risk: !!risk.template_risk_id,
-          template_risk_id: risk.template_risk_id,
+          template_risk_id:
+            risk.source === 'pfmea' && typeof risk.source_template_id === 'string'
+              ? risk.source_template_id
+              : risk.template_risk_id,
           display_order: risk.display_order,
           impact: risk.impact,
           hidden_from_register: risk.hidden_from_register === true,
@@ -2283,7 +2329,44 @@ export function RiskManagementWindow({
           source: risk.source === 'pfmea' || risk.source === 'register' ? risk.source : null,
           excluded_by_customization: risk.excluded_by_customization === true,
         }));
-        
+
+        const registerTemplateIds = mappedRisks
+          .filter((risk) => risk.source !== 'pfmea' && typeof risk.template_risk_id === 'string')
+          .map((risk) => risk.template_risk_id as string);
+        const duplicateMap = new Map<string, string>();
+        if (registerTemplateIds.length > 0) {
+          const { data: linkRows, error: linkError } = await supabase
+            .from('project_risks')
+            .select('id, duplicate_of_pfmea_failure_mode_id')
+            .in('id', registerTemplateIds);
+          if (linkError) throw linkError;
+          for (const row of linkRows ?? []) {
+            if (
+              typeof row.duplicate_of_pfmea_failure_mode_id === 'string' &&
+              row.duplicate_of_pfmea_failure_mode_id.length > 0
+            ) {
+              duplicateMap.set(row.id, row.duplicate_of_pfmea_failure_mode_id);
+            }
+          }
+        }
+        setDuplicateFailureModeIdByTemplateRiskId(duplicateMap);
+
+        const runFromContext =
+          riskFocusRunForProgress ??
+          (currentProjectRun?.id === projectRunId ? currentProjectRun : null);
+        if (runFromContext?.phases) {
+          setRunPhases(runFromContext.phases);
+        } else {
+          const { data: runRow, error: runError } = await supabase
+            .from('project_runs')
+            .select('phases, completed_steps, current_phase_id, current_step_id')
+            .eq('id', projectRunId)
+            .maybeSingle();
+          if (runError) throw runError;
+          if (!runRow) throw new Error('Project run not found while loading risks.');
+          setRunPhases(runRow.phases);
+        }
+
         setRisks(mappedRisks);
       }
     } catch (error: any) {
@@ -2618,30 +2701,41 @@ export function RiskManagementWindow({
     }
   };
 
+  const resolveMitigationTarget = (risk: Risk, actionIndex: number) => {
+    const displayed = risk.mitigation_actions?.[actionIndex];
+    if (!displayed) {
+      throw new Error(`Risk ${risk.id} has no handling step at index ${actionIndex}.`);
+    }
+    const sourceRiskId =
+      typeof displayed.sourceRiskId === 'string' ? displayed.sourceRiskId : risk.id;
+    const sourceActionIndex =
+      typeof displayed.sourceActionIndex === 'number' ? displayed.sourceActionIndex : actionIndex;
+    const sourceRisk = risks.find((row) => row.id === sourceRiskId);
+    if (!sourceRisk) {
+      throw new Error(
+        `Handling step ${actionIndex} on risk ${risk.id} points at missing run risk ${sourceRiskId}.`
+      );
+    }
+    return { sourceRisk, sourceActionIndex };
+  };
+
   const handleMitigationActionCompletedToggle = async (risk: Risk, actionIndex: number) => {
     if (mode !== 'run' || !projectRunId || variant !== 'risk-focus' || readOnly) return;
-    const actions = parseMitigationActionsFromDb(risk.mitigation_actions);
-    if (actionIndex < 0 || actionIndex >= actions.length) return;
-    const next = actions.map((a, i) =>
-      i === actionIndex ? { ...a, completed: !a.completed } : a
-    );
     try {
+      const { sourceRisk, sourceActionIndex } = resolveMitigationTarget(risk, actionIndex);
+      const actions = parseMitigationActionsFromDb(sourceRisk.mitigation_actions);
+      if (sourceActionIndex < 0 || sourceActionIndex >= actions.length) return;
+      const next = actions.map((a, i) =>
+        i === sourceActionIndex ? { ...a, completed: !a.completed } : a
+      );
       const { error } = await supabase
         .from('project_run_risks')
         .update({
           mitigation_actions: next.length > 0 ? next : null,
         })
-        .eq('id', risk.id);
+        .eq('id', sourceRisk.id);
       if (error) throw error;
-      patchRunRiskMitigationActions(risk.id, next, risk.severity);
-      setDetailsRisk((prev) =>
-        prev?.id === risk.id
-          ? {
-              ...prev,
-              mitigation_actions: next.length > 0 ? next.map((a) => ({ ...a })) : null,
-            }
-          : prev
-      );
+      patchRunRiskMitigationActions(sourceRisk.id, next, sourceRisk.severity);
       window.dispatchEvent(new CustomEvent('risks-updated'));
     } catch (error) {
       console.error('Error updating mitigation action:', error);
@@ -2651,15 +2745,20 @@ export function RiskManagementWindow({
 
   const handleAppendMitigationAction = async (risk: Risk) => {
     if (mode !== 'run' || !projectRunId || variant !== 'risk-focus' || readOnly) return;
-    const actions = parseMitigationActionsFromDb(risk.mitigation_actions);
+    const sourceRisk = risks.find((row) => row.id === risk.id);
+    if (!sourceRisk) {
+      toast.error('Failed to add mitigation');
+      return;
+    }
+    const actions = parseMitigationActionsFromDb(sourceRisk.mitigation_actions);
     const next = [...actions, { action: '', benefit: '', completed: false }];
     try {
       const { error } = await supabase
         .from('project_run_risks')
         .update({ mitigation_actions: next })
-        .eq('id', risk.id);
+        .eq('id', sourceRisk.id);
       if (error) throw error;
-      patchRunRiskMitigationActions(risk.id, next);
+      patchRunRiskMitigationActions(sourceRisk.id, next);
       window.dispatchEvent(new CustomEvent('risks-updated'));
     } catch (error) {
       console.error('Error adding mitigation action:', error);
@@ -2669,24 +2768,25 @@ export function RiskManagementWindow({
 
   const handleMitigationActionTextBlur = async (risk: Risk, actionIndex: number, raw: string) => {
     if (mode !== 'run' || !projectRunId || variant !== 'risk-focus' || readOnly) return;
-    const actions = parseMitigationActionsFromDb(risk.mitigation_actions);
-    if (actionIndex < 0 || actionIndex >= actions.length) return;
-    const trimmed = raw.trim();
-    const prev = (actions[actionIndex].action || '').trim();
-    if (trimmed === prev) return;
-    let next: { action: string; benefit?: string | null; completed?: boolean }[];
-    if (!trimmed) {
-      next = actions.filter((_, i) => i !== actionIndex);
-    } else {
-      next = actions.map((a, i) => (i === actionIndex ? { ...a, action: trimmed } : a));
-    }
     try {
+      const { sourceRisk, sourceActionIndex } = resolveMitigationTarget(risk, actionIndex);
+      const actions = parseMitigationActionsFromDb(sourceRisk.mitigation_actions);
+      if (sourceActionIndex < 0 || sourceActionIndex >= actions.length) return;
+      const trimmed = raw.trim();
+      const prev = (actions[sourceActionIndex].action || '').trim();
+      if (trimmed === prev) return;
+      let next: { action: string; benefit?: string | null; completed?: boolean }[];
+      if (!trimmed) {
+        next = actions.filter((_, i) => i !== sourceActionIndex);
+      } else {
+        next = actions.map((a, i) => (i === sourceActionIndex ? { ...a, action: trimmed } : a));
+      }
       const { error } = await supabase
         .from('project_run_risks')
         .update({ mitigation_actions: next.length > 0 ? next : null })
-        .eq('id', risk.id);
+        .eq('id', sourceRisk.id);
       if (error) throw error;
-      patchRunRiskMitigationActions(risk.id, next.length > 0 ? next : null);
+      patchRunRiskMitigationActions(sourceRisk.id, next.length > 0 ? next : null);
       window.dispatchEvent(new CustomEvent('risks-updated'));
     } catch (error) {
       console.error('Error updating mitigation text:', error);
@@ -2697,10 +2797,10 @@ export function RiskManagementWindow({
   useEffect(() => {
     setDetailsRisk((prev) => {
       if (!prev) return prev;
-      const next = risks.find((r) => r.id === prev.id);
+      const next = radarDisplayRisks.find((r) => r.id === prev.id);
       return next ?? null;
     });
-  }, [risks]);
+  }, [radarDisplayRisks]);
 
   const handleSetRiskHiddenFromRegister = async (risk: Risk, hidden: boolean) => {
     if (mode !== 'run' || !projectRunId || variant !== 'risk-focus') return;
@@ -2708,11 +2808,24 @@ export function RiskManagementWindow({
       toast.error('Only predefined risks can be hidden. Use delete for risks you added.');
       return;
     }
+    const hiddenIds = [risk.id];
+    if (typeof risk.template_risk_id === 'string' && risk.operation_step_id) {
+      const failureModeId = duplicateFailureModeIdByTemplateRiskId.get(risk.template_risk_id);
+      if (failureModeId) {
+        const paired = risks.find(
+          (row) =>
+            row.source === 'pfmea' &&
+            row.template_risk_id === failureModeId &&
+            row.operation_step_id === risk.operation_step_id
+        );
+        if (paired) hiddenIds.push(paired.id);
+      }
+    }
     try {
       const { error } = await supabase
         .from('project_run_risks')
         .update({ hidden_from_register: hidden })
-        .eq('id', risk.id);
+        .in('id', hiddenIds);
       if (error) throw error;
             fetchRisks();
       setDetailsRisk((prev) => (prev?.id === risk.id ? { ...prev, hidden_from_register: hidden } : prev));
@@ -2843,7 +2956,7 @@ export function RiskManagementWindow({
 
         {variant === 'risk-focus' && mode === 'run' ? (
           <RiskFocusDashboard
-            risks={displayRisks}
+            risks={radarDisplayRisks}
             projectRunId={projectRunId}
             projectDisplayName={
               riskFocusRunForProgress
@@ -2864,7 +2977,7 @@ export function RiskManagementWindow({
           />
         ) : workflowTemplateRiskRadar ? (
           <RiskFocusDashboard
-            risks={displayRisks}
+            risks={radarDisplayRisks}
             projectDisplayName={templateProjectDisplayName?.trim() || null}
           />
         ) : null}
@@ -3027,130 +3140,68 @@ export function RiskManagementWindow({
                       : 'Add risks specific to this project'}
                   </p>
                 </div>
-              ) : usePlanningToolShell ? (
-                <Accordion
-                  type="single"
-                  collapsible
-                  value={planningRiskStep}
-                  onValueChange={(value) => {
-                    if (value === 'high' || value === 'medium' || value === 'low') {
-                      setPlanningRiskStep(value);
-                    } else {
-                      setPlanningRiskStep('');
+              ) : riskFocusRun ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  {usePlanningToolShell ? (
+                    <div className="mb-2 flex shrink-0 flex-wrap items-center gap-2">
+                      <RiskRadarEditVisibilityMenu
+                        showHiddenToggle={showRiskFocusHiddenToggle}
+                        isRiskFocusRun={riskFocusRun}
+                        showHiddenRisks={showHiddenRisks}
+                        onShowHiddenChange={setShowHiddenRisks}
+                        hideStandardRisks={hideStandardRisks}
+                        onHideStandardChange={setHideStandardRisks}
+                        triggerClassName="h-7 px-2.5 text-xs"
+                      />
+                      {showAddRiskRow ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setEditingRisk(null);
+                            setFormData(EMPTY_RISK_FORM);
+                            setShowAddForm(true);
+                          }}
+                          className="ml-auto h-7 gap-1 px-3 text-xs font-medium"
+                        >
+                          <Plus className="h-3.5 w-3.5 shrink-0" />
+                          Add new
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <RiskRegisterList
+                    risksToShow={radarDisplayRisks}
+                    risksTotalCount={
+                      mode === 'run'
+                        ? risks.filter((r) => r.excluded_by_customization !== true).length
+                        : risks.length
                     }
-                  }}
-                  className="flex min-h-0 w-full flex-1 flex-col items-stretch gap-3"
-                >
-                  {PLANNING_RISK_STEPS.map((step, index) => (
-                    <AccordionItem
-                      key={step.key}
-                      value={step.key}
-                      className={cn(
-                        'w-full min-w-0 shrink-0 self-stretch rounded-lg border bg-card px-4',
-                        // Open pane fills leftover height; header stays content-sized at the top.
-                        'data-[state=open]:flex data-[state=open]:min-h-0 data-[state=open]:flex-1 data-[state=open]:flex-col data-[state=open]:justify-start data-[state=open]:overflow-hidden',
-                        '[&[data-state=open]>h3]:!flex-none [&[data-state=open]>h3]:!grow-0 [&[data-state=open]>h3]:!shrink-0 [&[data-state=open]>h3]:!basis-auto',
-                        '[&[data-state=open]>[role=region]]:flex [&[data-state=open]>[role=region]]:min-h-0 [&[data-state=open]>[role=region]]:flex-1 [&[data-state=open]>[role=region]]:flex-col [&[data-state=open]>[role=region]]:overflow-hidden [&[data-state=open]>[role=region]]:animate-none [&[data-state=open]>[role=region]]:!h-auto',
-                        '[&[data-state=open]>[role=region]>div]:flex [&[data-state=open]>[role=region]>div]:h-full [&[data-state=open]>[role=region]>div]:min-h-0 [&[data-state=open]>[role=region]>div]:flex-1 [&[data-state=open]>[role=region]>div]:flex-col [&[data-state=open]>[role=region]>div]:overflow-hidden [&[data-state=open]>[role=region]>div]:pb-3 [&[data-state=open]>[role=region]>div]:pt-0'
-                      )}
-                    >
-                      <AccordionTrigger className="group/risk-triage shrink-0 items-center justify-between gap-3 py-3 hover:no-underline [&>svg]:hidden">
-                        <div className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                            {index + 1}
-                          </div>
-                          <div className="min-w-0 flex-1 overflow-hidden">
-                            <div className="truncate whitespace-nowrap text-sm font-semibold leading-snug sm:text-base">
-                              {step.title}
-                            </div>
-                            {planningRiskStep === step.key ? (
-                              <div className="text-xs text-muted-foreground">
-                                {planningRiskCounts[step.key]} risk
-                                {planningRiskCounts[step.key] === 1 ? '' : 's'}
-                              </div>
-                            ) : null}
-                          </div>
-                        </div>
-                        <ChevronDown
-                          className="h-5 w-5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]/risk-triage:rotate-180"
-                          aria-hidden
-                        />
-                      </AccordionTrigger>
-                      <AccordionContent className="!pb-0 !pt-0">
-                        {planningRiskStep === step.key ? (
-                          <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-                            <div className="mb-2 flex shrink-0 flex-wrap items-center gap-2">
-                              {risks.length > 0 ? (
-                                <RiskRadarRegisterPrimarySortMenu
-                                  value={riskRadarRegisterPrimarySort}
-                                  onValueChange={setRiskRadarRegisterPrimarySort}
-                                  align="start"
-                                  triggerClassName="h-7"
-                                />
-                              ) : null}
-                              <RiskRadarEditVisibilityMenu
-                                showHiddenToggle={showRiskFocusHiddenToggle}
-                                isRiskFocusRun={riskFocusRun}
-                                showHiddenRisks={showHiddenRisks}
-                                onShowHiddenChange={setShowHiddenRisks}
-                                hideStandardRisks={hideStandardRisks}
-                                onHideStandardChange={setHideStandardRisks}
-                                triggerClassName="h-7 px-2.5 text-xs"
-                              />
-                              {showAddRiskRow ? (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => {
-                                    setEditingRisk(null);
-                                    setFormData(EMPTY_RISK_FORM);
-                                    setShowAddForm(true);
-                                  }}
-                                  className="ml-auto h-7 gap-1 px-3 text-xs font-medium"
-                                >
-                                  <Plus className="h-3.5 w-3.5 shrink-0" />
-                                  Add new
-                                </Button>
-                              ) : null}
-                            </div>
-                            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                              <RiskRegisterList
-                                risksToShow={listRisks}
-                                risksTotalCount={
-                                  mode === 'run'
-                                    ? risks.filter((r) => r.excluded_by_customization !== true).length
-                                    : risks.length
-                                }
-                                hideStandardRisks={hideStandardRisks}
-                                usePlanningToolShell={usePlanningToolShell}
-                                planningStepEmptyMessage={step.empty}
-                                riskFocusRun={riskFocusRun}
-                                riskFocusEasyMode={riskFocusEasyMode}
-                                readOnly={readOnly}
-                                mode={mode}
-                                variant={variant}
-                                friendlyRiskRadarRegisterUi={friendlyRiskRadarRegisterUi}
-                                advancedMode={advancedMode}
-                                wfTableAdvanced={wfTableAdvanced}
-                                wfTableFriendly={wfTableFriendly}
-                                getRiskLevelColor={getRiskLevelColor}
-                                getStatusColor={getStatusColor}
-                                onOpenDetails={setDetailsRisk}
-                                onEditRisk={handleEditRisk}
-                                onDeleteRisk={handleDeleteRisk}
-                                onUpdateStatus={handleUpdateStatus}
-                                onMitigationActionCompletedToggle={handleMitigationActionCompletedToggle}
-                                onMitigationActionTextBlur={handleMitigationActionTextBlur}
-                                onAppendMitigationAction={handleAppendMitigationAction}
-                                onUpdateCurrentRiskLevel={handleUpdateCurrentRiskLevel}
-                              />
-                            </div>
-                          </div>
-                        ) : null}
-                      </AccordionContent>
-                    </AccordionItem>
-                  ))}
-                </Accordion>
+                    hideStandardRisks={hideStandardRisks}
+                    usePlanningToolShell={usePlanningToolShell}
+                    planningStepEmptyMessage="No risks in this group."
+                    riskFocusRun={riskFocusRun}
+                    riskFocusEasyMode={riskFocusEasyMode}
+                    readOnly={readOnly}
+                    mode={mode}
+                    variant={variant}
+                    friendlyRiskRadarRegisterUi={friendlyRiskRadarRegisterUi}
+                    advancedMode={advancedMode}
+                    wfTableAdvanced={wfTableAdvanced}
+                    wfTableFriendly={wfTableFriendly}
+                    getRiskLevelColor={getRiskLevelColor}
+                    getStatusColor={getStatusColor}
+                    onOpenDetails={setDetailsRisk}
+                    onEditRisk={handleEditRisk}
+                    onDeleteRisk={handleDeleteRisk}
+                    onUpdateStatus={handleUpdateStatus}
+                    onMitigationActionCompletedToggle={handleMitigationActionCompletedToggle}
+                    onMitigationActionTextBlur={handleMitigationActionTextBlur}
+                    onAppendMitigationAction={handleAppendMitigationAction}
+                    onUpdateCurrentRiskLevel={handleUpdateCurrentRiskLevel}
+                    phaseGroups={radarPhaseGroups}
+                  />
+                </div>
               ) : (
                 <RiskRegisterList
                   risksToShow={displayRisks}
@@ -3299,7 +3350,7 @@ export function RiskManagementWindow({
                 <div>
                   <Label htmlFor="severity">
                     {variant === 'risk-focus' && mode === 'run'
-                      ? `Whats the new status?`
+                      ? 'Current risk level'
                       : 'Severity'}
                   </Label>
                   <Select

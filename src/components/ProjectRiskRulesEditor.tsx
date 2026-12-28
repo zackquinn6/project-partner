@@ -434,7 +434,11 @@ export const ProjectRiskRulesEditor: React.FC<ProjectRiskRulesEditorProps> = ({
                       setDraft({ ...draft, conditions: next });
                     }}
                     placeholder={
-                      RISK_SIGNALS[condition.signal].valueType === 'number' ? '3' : 'newbie, confident'
+                      RISK_SIGNALS[condition.signal].valueType === 'number'
+                        ? '3'
+                        : RISK_SIGNALS[condition.signal].valueType === 'id_set'
+                          ? 'step-id, step-id'
+                          : 'newbie, confident'
                     }
                   />
 

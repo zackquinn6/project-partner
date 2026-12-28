@@ -1,4 +1,4 @@
-import { CheckCircle, Settings, Sparkles, Calendar, MessageCircle, Key, FileText, Image, BarChart3, Wrench, ChevronDown, ChevronLeft, Shield, DollarSign, ShoppingCart, ClipboardCheck, ClipboardList, Handshake, Crosshair, Trash2, Eye, Video } from "lucide-react";
+import { CheckCircle, Settings, Sparkles, Calendar, MessageCircle, Key, FileText, Image, BarChart3, Wrench, ChevronDown, ChevronLeft, Shield, DollarSign, ShoppingCart, ClipboardCheck, ClipboardList, Handshake, Crosshair, Trash2, Eye, Video, HelpCircle } from "lucide-react";
 import * as LucideIcons from 'lucide-react';
 import { LucideIcon } from 'lucide-react';
 import { AppReference } from '@/interfaces/Project';
@@ -16,6 +16,7 @@ import { ProgressReportingStyleDialog } from './ProgressReportingStyleDialog';
 import { ProjectRun } from '@/interfaces/ProjectRun';
 import { useProject } from '@/contexts/ProjectContext';
 import { formatEstimatedFinishDate, goalFinishDateFromProjectRun, formatGoalFinishDate } from '@/utils/estimatedFinishDate';
+import { parseCalendarDate } from '@/utils/calendarDate';
 import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 import { useUserRole } from '@/hooks/useUserRole';
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -23,6 +24,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { useState, useEffect, useMemo } from "react";
+const dismissedWorkflowTutorials = new Set<string>();
+
 interface WorkflowSidebarProps {
   allSteps: any[];
   currentStep: any;
@@ -148,6 +151,8 @@ export function WorkflowSidebar({
       if (typeof window === 'undefined') return;
       if (!projectRunId || !isKickoffComplete || projectPlanningWizardOpen) return;
       if (!user?.id) return;
+      const userId = user.id;
+      if (dismissedWorkflowTutorials.has(userId)) return;
 
       try {
         const { data: profile, error } = await supabase
@@ -160,7 +165,7 @@ export function WorkflowSidebar({
         if (profile?.do_not_show_workflow_tutorial === true) return;
 
         timer = setTimeout(() => {
-          if (!cancelled) setShowTutorial(true);
+          if (!cancelled && !dismissedWorkflowTutorials.has(userId)) setShowTutorial(true);
         }, 1000);
       } catch (err) {
         console.error('Failed to read workflow tutorial preference from profile:', err);
@@ -176,14 +181,19 @@ export function WorkflowSidebar({
   }, [projectRunId, isKickoffComplete, projectPlanningWizardOpen, user?.id]);
 
   const handleTutorialPermanentOptOut = async () => {
-    if (!user?.id) return;
-    const { error } = await supabase
+    if (!user?.id) throw new Error('Cannot save workflow tutorial dismissal without a signed-in user.');
+    dismissedWorkflowTutorials.add(user.id);
+    const { data, error } = await supabase
       .from('user_profiles')
       .update({ do_not_show_workflow_tutorial: true })
-      .eq('user_id', user.id);
+      .eq('user_id', user.id)
+      .select('user_id');
     if (error) {
       console.error('Failed to persist workflow tutorial opt-out to profile:', error);
       throw error;
+    }
+    if (!data || data.length === 0) {
+      throw new Error('Workflow tutorial dismissal was not saved: user profile not found.');
     }
   };
 
@@ -582,7 +592,7 @@ export function WorkflowSidebar({
                     <Progress value={progress} className="h-2" />
                   </div>
 
-                  {/* Original scheduled finish + latest estimate (open Project Scheduler) */}
+                  {/* Kickoff goal + latest estimate (open Project Scheduler) */}
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-1.5 text-muted-foreground">
@@ -597,6 +607,21 @@ export function WorkflowSidebar({
                         {goalFinishLabel}
                       </button>
                     </div>
+                    {projectRun?.latest_acceptable_date ? (
+                      <div className="flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-1.5 text-muted-foreground">
+                          <Calendar className="h-3 w-3" />
+                          <span>Latest Acceptable</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={onViewScheduleClick}
+                          className="text-[10px] font-medium text-primary underline-offset-2 hover:underline"
+                        >
+                          {formatGoalFinishDate(parseCalendarDate(projectRun.latest_acceptable_date))}
+                        </button>
+                      </div>
+                    ) : null}
                     <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-1.5 text-muted-foreground">
                         <Calendar className="h-3 w-3" />
@@ -811,6 +836,14 @@ export function WorkflowSidebar({
                         >
                           <ShoppingCart className="h-3.5 w-3.5 shrink-0" />
                           Shopping
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator className="bg-category-6/30" />
+                        <DropdownMenuItem
+                          className="text-xs gap-2 cursor-pointer"
+                          onClick={() => setShowTutorial(true)}
+                        >
+                          <HelpCircle className="h-3.5 w-3.5 shrink-0" />
+                          Workflow Tutorial
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>

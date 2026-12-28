@@ -37,6 +37,8 @@ import { AIProjectGenerator } from '@/components/AIProjectGenerator';
 import { useAiFeatureSettings } from '@/hooks/useAiFeatureSettings';
 import { WorkflowVideosDialog } from '@/components/WorkflowVideosDialog';
 import { loadAllWorkflowVideos, type WorkflowVideoItem } from '@/utils/workflowVideos';
+import { preserveOneToOneStepItemIds } from '@/utils/stepItemIdentity';
+import { loadStepRiskItemRefs } from '@/utils/riskReferenceValidation';
 import { ArrowLeft, Eye, Edit, Package, Wrench, FileOutput, X, Settings, Save, ChevronLeft, ChevronRight, ChevronDown, FileText, List, Upload, Trash2, Brain, Sparkles, RefreshCw, Lock, Shield, Menu, Info, Crosshair, Clock, Video, DollarSign } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -106,6 +108,48 @@ function viewOrderedMaterialRows(materials: StepMaterial[]): { material: StepMat
 
 interface EditWorkflowViewProps {
   onBackToAdmin: () => void;
+}
+
+async function preserveReferencedStepItemIds(step: {
+  id: string;
+  tools?: unknown;
+  materials?: unknown;
+  outputs?: unknown;
+  inputs?: unknown;
+}): Promise<{ tools: unknown; materials: unknown; outputs: unknown; processVariables: unknown } | null> {
+  const { data: previous, error } = await supabase
+    .from('operation_steps')
+    .select('tools, materials, outputs, process_variables')
+    .eq('id', step.id)
+    .single();
+  if (error) throw new Error(`Could not load the saved step items: ${error.message}`);
+  const referenced = await loadStepRiskItemRefs(step.id);
+  const preserved = preserveOneToOneStepItemIds({
+    previous: {
+      tool: previous.tools,
+      material: previous.materials,
+      output: previous.outputs,
+      process_variable: previous.process_variables,
+    },
+    next: {
+      tool: step.tools ?? [],
+      material: step.materials ?? [],
+      output: step.outputs ?? [],
+      process_variable: step.inputs ?? [],
+    },
+    referenced,
+  });
+  if (preserved.unresolved.length > 0) {
+    const details = preserved.unresolved.map((ref) => `${ref.kind} ${ref.id}`).join(', ');
+    toast.error(`Map these risk items before saving: ${details}`);
+    return null;
+  }
+  return {
+    tools: preserved.next.tool,
+    materials: preserved.next.material,
+    outputs: preserved.next.output,
+    processVariables: preserved.next.process_variable,
+  };
 }
 
 export default function EditWorkflowView({
@@ -1728,16 +1772,20 @@ export default function EditWorkflowView({
       try {
         // Ensure apps is properly formatted - handle both array and ensure it's not undefined
         const appsToSave = Array.isArray(editingStep.apps) ? editingStep.apps : (editingStep.apps ? [editingStep.apps] : []);
+        const preservedItems = await preserveReferencedStepItemIds(editingStep);
+        if (!preservedItems) {
+          return;
+        }
         
         const updateData: any = {
           step_title: editingStep.step,
           description: editingStep.description,
           step_type: editingStep.stepType || 'scaled',
           flow_type: editingStep.flowType || 'prime',
-          materials: editingStep.materials || [] as any,
-          tools: editingStep.tools || [] as any,
-          outputs: editingStep.outputs || [] as any,
-          process_variables: editingStep.inputs || [] as any,
+          materials: preservedItems.materials,
+          tools: preservedItems.tools,
+          outputs: preservedItems.outputs,
+          process_variables: preservedItems.processVariables,
           apps: appsToSave,
           time_estimate_low: editingStep.timeEstimation?.variableTime?.low || 0,
           time_estimate_med: editingStep.timeEstimation?.variableTime?.medium || 0,
@@ -1779,16 +1827,20 @@ export default function EditWorkflowView({
       if (isCustomStep || isEditableStandardStep) {
         try {
           const appsToSave = Array.isArray(editingStep.apps) ? editingStep.apps : (editingStep.apps ? [editingStep.apps] : []);
+          const preservedItems = await preserveReferencedStepItemIds(editingStep);
+          if (!preservedItems) {
+            return;
+          }
           
           // Editable standard steps (allow_content_edit): flow/decision structure stays managed elsewhere; step type, time, and workers are admin-editable in the workflow editor
           const updateData: any = isEditableStandardStep ? {
             step_title: editingStep.step,
             description: editingStep.description,
             step_type: editingStep.stepType || 'scaled',
-            materials: editingStep.materials || [] as any,
-            tools: editingStep.tools || [] as any,
-            outputs: editingStep.outputs || [] as any,
-            process_variables: editingStep.inputs || [] as any,
+            materials: preservedItems.materials,
+            tools: preservedItems.tools,
+            outputs: preservedItems.outputs,
+            process_variables: preservedItems.processVariables,
             apps: appsToSave,
             time_estimate_low: editingStep.timeEstimation?.variableTime?.low || 0,
             time_estimate_med: editingStep.timeEstimation?.variableTime?.medium || 0,
@@ -1802,10 +1854,10 @@ export default function EditWorkflowView({
             description: editingStep.description,
             step_type: editingStep.stepType || 'scaled',
             flow_type: editingStep.flowType || 'prime',
-            materials: editingStep.materials || [] as any,
-            tools: editingStep.tools || [] as any,
-            outputs: editingStep.outputs || [] as any,
-            process_variables: editingStep.inputs || [] as any,
+            materials: preservedItems.materials,
+            tools: preservedItems.tools,
+            outputs: preservedItems.outputs,
+            process_variables: preservedItems.processVariables,
             apps: appsToSave,
             time_estimate_low: editingStep.timeEstimation?.variableTime?.low || 0,
             time_estimate_med: editingStep.timeEstimation?.variableTime?.medium || 0,

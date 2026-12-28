@@ -410,6 +410,8 @@ export async function autoRegenerateSchedule(
       events: confirmedTasks.map(task => ({
         id: task.taskId,
         date: format(task.startTime, 'yyyy-MM-dd'),
+        startTime: task.startTime.toISOString(),
+        endTime: task.endTime.toISOString(),
         phaseId: sortedTasks.find(t => t.id === task.taskId)?.phaseId || '',
         operationId: sortedTasks.find(t => t.id === task.taskId)?.operationId || '',
         duration: Math.round((task.endTime.getTime() - task.startTime.getTime()) / 60000),
@@ -424,48 +426,22 @@ export async function autoRegenerateSchedule(
     };
 
     const finishAt = finishDateFromScheduleEventsBlob(regeneratedScheduleEvents);
-    const firstScheduleFinishAt =
-      projectRun.firstScheduleFinishAt ?? finishAt ?? undefined;
+    const firstScheduleFinishAt = projectRun.planningCompletedAt
+      ? (projectRun.firstScheduleFinishAt ?? finishAt ?? undefined)
+      : (finishAt ?? projectRun.firstScheduleFinishAt ?? undefined);
 
-    const updatedProjectRun = {
-      ...projectRun,
-      schedule_events: regeneratedScheduleEvents,
-      firstScheduleFinishAt,
-      calendar_integration: {
-        scheduledDays: confirmedTasks.reduce((acc, task) => {
-          const dateKey = format(task.startTime, 'yyyy-MM-dd');
-          if (!acc[dateKey]) {
-            acc[dateKey] = {
-              date: dateKey,
-              timeSlots: []
-            };
-          }
-          acc[dateKey].timeSlots.push({
-            startTime: format(task.startTime, 'HH:mm'),
-            endTime: format(task.endTime, 'HH:mm'),
-            phaseId: sortedTasks.find(t => t.id === task.taskId)?.phaseId,
-            operationId: sortedTasks.find(t => t.id === task.taskId)?.operationId
-          });
-          return acc;
-        }, {} as Record<string, any>),
-        preferences: {
-          preferredStartTime: '09:00',
-          maxHoursPerDay: 8,
-          preferredDays: [1, 2, 3, 4, 5, 6, 0]
-        }
-      }
-    };
-    
     // Update project run in database
     const updatePayload: {
       schedule_events: typeof regeneratedScheduleEvents;
-      calendar_integration: typeof updatedProjectRun.calendar_integration;
       first_schedule_finish_at?: string;
+      plan_end_date?: string;
     } = {
-      schedule_events: updatedProjectRun.schedule_events,
-      calendar_integration: updatedProjectRun.calendar_integration,
+      schedule_events: regeneratedScheduleEvents,
     };
-    if (!projectRun.firstScheduleFinishAt && firstScheduleFinishAt) {
+    if (finishAt) {
+      updatePayload.plan_end_date = finishAt.toISOString();
+    }
+    if (firstScheduleFinishAt && (!projectRun.planningCompletedAt || !projectRun.firstScheduleFinishAt)) {
       updatePayload.first_schedule_finish_at = firstScheduleFinishAt.toISOString();
     }
 

@@ -3,6 +3,7 @@ import { SchedulingInputs, Task, Worker } from '@/interfaces/Scheduling';
 import { ProjectRun } from '@/interfaces/ProjectRun';
 import { Phase, WorkflowStep } from '@/interfaces/Project';
 import { format, addDays } from 'date-fns';
+import { parseCalendarDate } from '@/utils/calendarDate';
 
 /**
  * Calculates estimated finish date for a project run based on remaining steps
@@ -250,19 +251,50 @@ export function finishDateFromScheduleEventsBlob(
     | null
     | undefined,
 ): Date | null {
-  const events = (scheduleEvents as { events?: unknown } | null | undefined)?.events;
+  const blob = scheduleEvents as {
+    events?: unknown;
+    teamMembers?: Array<{ id?: string; name?: string; workingHours?: { start?: string } }>;
+  } | null | undefined;
+  const events = blob?.events;
   if (!Array.isArray(events) || events.length === 0) return null;
 
   const endDates = events
-    .map((event: { date?: string; duration?: number; endTime?: string }) => {
+    .map((event: { date?: string; duration?: number; startTime?: string; endTime?: string; assignedTo?: string }) => {
+      if (event.endTime) return new Date(event.endTime);
       if (event.date) {
+        if (event.startTime) {
+          const d = new Date(event.startTime);
+          if (typeof event.duration === 'number' && !Number.isNaN(event.duration)) {
+            d.setMinutes(d.getMinutes() + event.duration);
+          }
+          return d;
+        }
+        if (/^\d{4}-\d{2}-\d{2}$/.test(event.date)) {
+          const d = parseCalendarDate(event.date);
+          if (typeof event.duration === 'number' && !Number.isNaN(event.duration)) {
+            // Older schedules stored only the start day. Use the saved team hours
+            // to place work that can extend across calendar days.
+            const team = Array.isArray(blob?.teamMembers) ? blob.teamMembers : [];
+            const worker = event.assignedTo
+              ? team.find((member) => member.id === event.assignedTo || member.name === event.assignedTo)
+              : team.length === 1
+                ? team[0]
+                : undefined;
+            const start = worker?.workingHours?.start;
+            if (start) {
+              const [hours, minutes] = start.split(':').map(Number);
+              d.setHours(hours, minutes, 0, 0);
+            }
+            d.setMinutes(d.getMinutes() + event.duration);
+          }
+          return d;
+        }
         const d = new Date(event.date);
         if (typeof event.duration === 'number' && !Number.isNaN(event.duration)) {
           d.setMinutes(d.getMinutes() + event.duration);
         }
         return d;
       }
-      if (event.endTime) return new Date(event.endTime);
       return null;
     })
     .filter((d): d is Date => d !== null && !Number.isNaN(d.getTime()));
@@ -278,20 +310,12 @@ export function finishDateFromScheduleEvents(
   return finishDateFromScheduleEventsBlob(projectRun?.schedule_events);
 }
 
-/**
- * Goal Finish for workflow chrome: original scheduled finish from the first
- * Project Scheduler revision (`firstScheduleFinishAt`). Not the kickoff Goals
- * timeline. Est. Finish uses the latest schedule / remaining-work estimate.
- */
+/** Goal Finish for workflow chrome: the completion date chosen at kickoff. */
 export function goalFinishDateFromProjectRun(
   projectRun: ProjectRun | null | undefined,
 ): Date | null {
-  if (!projectRun?.firstScheduleFinishAt) return null;
-  const d =
-    projectRun.firstScheduleFinishAt instanceof Date
-      ? projectRun.firstScheduleFinishAt
-      : new Date(projectRun.firstScheduleFinishAt);
-  return Number.isNaN(d.getTime()) ? null : d;
+  if (!projectRun?.initial_timeline) return null;
+  return parseCalendarDate(projectRun.initial_timeline);
 }
 
 /** Compact calendar label for Goal Finish (no relative phrasing). */

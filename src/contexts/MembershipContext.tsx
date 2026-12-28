@@ -246,7 +246,9 @@ export const MembershipProvider: React.FC<{ children: ReactNode }> = ({ children
     // Periodic refresh must stay silent so membership UI does not flash loading every 5 minutes.
     const interval = setInterval(() => void checkSubscription({ silent: true }), 5 * 60 * 1000);
     return () => clearInterval(interval);
-  }, [user]);
+    // Refresh only when the signed-in account changes, not on session token updates.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
 
   useEffect(() => {
     if (!user || !inTrial || !trialEndDate || loading) return;

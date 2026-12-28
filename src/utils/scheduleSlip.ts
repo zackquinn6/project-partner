@@ -2,7 +2,7 @@ import { addDays } from 'date-fns';
 import { ProjectRun } from '@/interfaces/ProjectRun';
 import { Project, Phase } from '@/interfaces/Project';
 import { autoRegenerateSchedule } from '@/utils/autoScheduleRegeneration';
-import { formatEstimatedFinishDate } from '@/utils/estimatedFinishDate';
+import { finishDateFromScheduleEventsBlob, formatEstimatedFinishDate } from '@/utils/estimatedFinishDate';
 import { supabase } from '@/integrations/supabase/client';
 
 export type ScheduleDelta = {
@@ -16,18 +16,7 @@ export type ScheduleDelta = {
 };
 
 function latestFinishFromEvents(scheduleEvents: unknown): Date | null {
-  const events = (scheduleEvents as { events?: Array<{ date?: string; duration?: number }> } | null)
-    ?.events;
-  if (!events?.length) return null;
-  let latest: Date | null = null;
-  for (const event of events) {
-    if (!event.date) continue;
-    const start = new Date(`${event.date}T00:00:00`);
-    if (Number.isNaN(start.getTime())) continue;
-    const end = new Date(start.getTime() + (event.duration || 0) * 60 * 1000);
-    if (!latest || end > latest) latest = end;
-  }
-  return latest;
+  return finishDateFromScheduleEventsBlob(scheduleEvents as Record<string, unknown> | null);
 }
 
 /**

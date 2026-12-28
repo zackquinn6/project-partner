@@ -1,5 +1,5 @@
 import { ProjectRun } from '@/interfaces/ProjectRun';
-import { addMaterialOccurrence, resolveScopeScale } from '@/utils/materialQuantity';
+import { buildShoppingRollup, readShoppingPreferences } from '@/utils/shoppingRollup';
 // Removed deprecated addStandardPhasesToProjectRun import - project runs already have standard phases
 
 interface NeedDate {
@@ -239,14 +239,14 @@ export function isShoppingNeededAfterReplan(
   // Check if any new materials are needed
   const newMaterials = currentRequirements.materials.filter(currentMaterial => 
     !previousToolsAndMaterials.materials.some(prevMaterial => 
-      prevMaterial.name === currentMaterial.name
+      prevMaterial.id === currentMaterial.id
     )
   );
 
   // Check if any new tools are needed
   const newTools = currentRequirements.tools.filter(currentTool => 
     !previousToolsAndMaterials.tools.some(prevTool => 
-      prevTool.name === currentTool.name
+      prevTool.id === currentTool.id
     )
   );
 
@@ -258,102 +258,44 @@ export function isShoppingNeededAfterReplan(
  */
 export function extractProjectToolsAndMaterials(
   projectRun: ProjectRun,
-  options?: { riskLevel?: string | null }
+  options?: { riskLevel?: string | null; sizingByUnit?: Record<string, number> }
 ) {
-  // Project runs already have standard phases from the database, no need to add them
-  const processedPhases = projectRun.phases || [];
-  
-  const scopeScale = resolveScopeScale({
-    initialSizing: projectRun.initial_sizing,
-    typicalProjectSize: (projectRun as { typical_project_size?: number }).typical_project_size,
+  const rollup = buildShoppingRollup({
+    run: projectRun,
+    measurements: { sizingByUnit: options?.sizingByUnit ?? {}, missingUnits: [] },
+    materialLibrary: new Map(),
+    toolPrices: new Map(),
+    preferences: {
+      ...readShoppingPreferences(projectRun.shopping_checklist_data),
+      materialRiskLevel:
+        options?.riskLevel === 'basics-only' ||
+        options?.riskLevel === 'balanced' ||
+        options?.riskLevel === 'contingency-on-everything'
+          ? options.riskLevel
+          : readShoppingPreferences(projectRun.shopping_checklist_data).materialRiskLevel,
+    },
   });
-  const parsedScopeAmount =
-    typeof projectRun.initial_sizing === 'number'
-      ? projectRun.initial_sizing
-      : typeof projectRun.initial_sizing === 'string'
-        ? Number.parseFloat(projectRun.initial_sizing)
-        : NaN;
-  const scopeAmount = Number.isFinite(parsedScopeAmount) && parsedScopeAmount > 0 ? parsedScopeAmount : null;
-  const riskLevel = options?.riskLevel || 'balanced';
-  
-  const materialsMap = new Map<string, any>();
-  const toolsMap = new Map<string, any>();
-  
-  processedPhases.forEach((phase, phaseIndex) => {
-    if (!phase.operations || !Array.isArray(phase.operations)) {
-      return;
-    }
-    
-    phase.operations.forEach((operation, opIndex) => {
-      if (!operation.steps || !Array.isArray(operation.steps)) {
-        return;
-      }
-      
-      operation.steps.forEach((step, stepIndex) => {
-        // Process materials - scope × waste × pack math
-        if (step.materials && Array.isArray(step.materials) && step.materials.length > 0) {
-          step.materials.forEach((material, materialIndex) => {
-            const key = material.id || material.name || `material-${materialIndex}-${Date.now()}`;
-            const prior = materialsMap.has(key) ? materialsMap.get(key).totalQuantity || 0 : 0;
-            const { total, last } = addMaterialOccurrence(
-              prior,
-              {
-                quantity: (material as { quantity?: number }).quantity,
-                unit: material.unit,
-                unit_size: material.unit_size,
-                coveragePerUnit: (material as { coveragePerUnit?: number }).coveragePerUnit,
-                wasteFactor: (material as { wasteFactor?: number }).wasteFactor,
-                packSize: (material as { packSize?: number }).packSize,
-              },
-              { scopeScale, scopeAmount, riskLevel }
-            );
-            if (materialsMap.has(key)) {
-              const existing = materialsMap.get(key);
-              existing.totalQuantity = total;
-              existing.qtyExplanation = last.explanation;
-            } else {
-              materialsMap.set(key, {
-                id: material.id || key,
-                name: material.name,
-                description: material.description || '',
-                category: typeof material.category === 'string' ? material.category : '',
-                alternates: material.alternates || [],
-                totalQuantity: total,
-                qtyExplanation: last.explanation,
-              });
-            }
-          });
-        }
 
-        // Process tools - track max quantity needed in any single step (tools are reused)
-        if (step.tools && Array.isArray(step.tools) && step.tools.length > 0) {
-          step.tools.forEach((tool, toolIndex) => {
-            const key = tool.id || tool.name || `tool-${toolIndex}-${Date.now()}`;
-            const toolQuantity = 1; // Default quantity per step
-            
-            if (toolsMap.has(key)) {
-              const existing = toolsMap.get(key);
-              existing.maxQuantity = Math.max(existing.maxQuantity || 1, toolQuantity);
-            } else {
-              const newTool = {
-                id: tool.id || key,
-                name: tool.name,
-                description: tool.description || '',
-                category: tool.category || 'Other',
-                alternates: tool.alternates || [],
-                maxQuantity: toolQuantity,
-              };
-              toolsMap.set(key, newTool);
-            }
-          });
-        }
-      });
-    });
-  });
-  
   return {
-    materials: Array.from(materialsMap.values()),
-    tools: Array.from(toolsMap.values())
+    materials: rollup.materials.map((row) => ({
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      category: row.category,
+      alternates: row.alternatives.map((alternative) => alternative.name),
+      totalQuantity: row.quantity,
+      qtyExplanation: row.quantityDetail?.explanation ?? row.quantityError,
+      originalItemIds: row.originalItemIds,
+    })),
+    tools: rollup.tools.map((row) => ({
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      category: row.category,
+      alternates: row.alternatives.map((alternative) => alternative.name),
+      maxQuantity: row.quantity,
+      originalItemIds: row.originalItemIds,
+    })),
   };
 }
 

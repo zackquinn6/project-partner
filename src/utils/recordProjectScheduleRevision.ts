@@ -45,7 +45,19 @@ export async function recordProjectScheduleRevision(params: {
   const existingFirst = parseExistingFirst(params.currentFirstScheduleFinishAt);
   const events = (params.scheduleEvents as { events?: Array<{ duration?: number }> } | null | undefined)?.events;
   const hasPlacedWork = Array.isArray(events) && events.some((event) => typeof event.duration === 'number' && event.duration > 0);
-  const firstScheduleFinishAt = existingFirst ?? (hasPlacedWork ? finishAt : null);
+  let planningCompletedAt = params.planningCompletedAt;
+  if (planningCompletedAt === undefined && !isGuestProjectRunId(params.projectRunId)) {
+    const { data: runRow } = await supabase
+      .from('project_runs')
+      .select('planning_completed_at')
+      .eq('id', params.projectRunId)
+      .maybeSingle();
+    planningCompletedAt = runRow?.planning_completed_at ?? null;
+  }
+  const planningLocked = Boolean(planningCompletedAt);
+  const firstScheduleFinishAt = planningLocked
+    ? (existingFirst ?? (hasPlacedWork ? finishAt : null))
+    : (hasPlacedWork ? finishAt : existingFirst);
 
   if (!finishAt || !params.scheduleEvents || !hasPlacedWork) {
     return { finishAt: hasPlacedWork ? finishAt : null, firstScheduleFinishAt: existingFirst };
@@ -69,12 +81,11 @@ export async function recordProjectScheduleRevision(params: {
     return { finishAt, firstScheduleFinishAt: existingFirst ?? finishAt };
   }
 
-  if (!existingFirst) {
+  if (!planningLocked || !existingFirst) {
     const { error: updateError } = await supabase
       .from('project_runs')
       .update({ first_schedule_finish_at: finishAt.toISOString() })
-      .eq('id', params.projectRunId)
-      .is('first_schedule_finish_at', null);
+      .eq('id', params.projectRunId);
 
     if (updateError) {
       console.error('Error setting first_schedule_finish_at:', updateError);
@@ -85,16 +96,6 @@ export async function recordProjectScheduleRevision(params: {
   if (!userId) {
     const { data } = await supabase.auth.getUser();
     userId = data.user?.id ?? null;
-  }
-
-  let planningCompletedAt = params.planningCompletedAt;
-  if (planningCompletedAt === undefined) {
-    const { data: runRow } = await supabase
-      .from('project_runs')
-      .select('planning_completed_at')
-      .eq('id', params.projectRunId)
-      .maybeSingle();
-    planningCompletedAt = runRow?.planning_completed_at ?? null;
   }
 
   await appendSinglePlanningChangeEvent({

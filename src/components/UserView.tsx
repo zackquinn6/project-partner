@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
+import { finishDateFromScheduleEventsBlob } from "@/utils/estimatedFinishDate";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -73,6 +74,7 @@ import { KickoffWorkflow } from './KickoffWorkflow';
 import type { KickoffCompletePayload } from './KickoffWorkflow';
 import { ProjectWorkflowOverviewPage } from './ProjectWorkflowOverviewPage';
 import { ProjectVisualizerDialog } from './ProjectVisualizerDialog';
+import type { ScopeMeasurementTarget } from '@/utils/scopeMeasurements';
 import { WorkflowVideosDialog } from './WorkflowVideosDialog';
 import { loadAllWorkflowVideos, type WorkflowVideoItem } from '@/utils/workflowVideos';
 import { ProjectPlanningWizard } from './ProjectPlanningWizard';
@@ -127,6 +129,7 @@ import { useMembership } from '@/contexts/MembershipContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { UpgradePrompt } from './UpgradePrompt';
 import { markOrderingStepIncompleteIfNeeded, extractProjectToolsAndMaterials } from '@/utils/shoppingUtils';
+import { shoppingPlanSeed } from '@/utils/shoppingPlan';
 import { loadUserOwnedTools, OwnedToolRecord } from '@/utils/ownedToolsMatching';
 import { applyScheduleSlip } from '@/utils/scheduleSlip';
 import { ProjectCompletionHandler } from './ProjectCompletionHandler';
@@ -380,6 +383,7 @@ export default function UserView({
   const [decisionRollupMode, setDecisionRollupMode] = useState<'initial-plan' | 'final-plan' | 'unplanned-work'>('initial-plan');
   const [keyCharacteristicsOpen, setKeyCharacteristicsOpen] = useState(false);
   const [projectCustomizerOpen, setProjectCustomizerOpen] = useState(false);
+  const [scopeMeasurementTarget, setScopeMeasurementTarget] = useState<ScopeMeasurementTarget | null>(null);
   const [projectCustomizerMode, setProjectCustomizerMode] = useState<'initial-plan' | 'final-plan' | 'unplanned-work' | 'replan'>('replan');
   const [projectCustomizerFromPlanningWizard, setProjectCustomizerFromPlanningWizard] = useState(false);
   const [projectSchedulerOpen, setProjectSchedulerOpen] = useState(false);
@@ -387,6 +391,7 @@ export default function UserView({
   const [projectPlanningWizardOpen, setProjectPlanningWizardOpen] = useState(false);
   /** Re-open Kickoff from Planning Studio even after kickoff steps are already complete. */
   const [forceShowKickoff, setForceShowKickoff] = useState(false);
+  const [kickoffReviewRunId, setKickoffReviewRunId] = useState<string | null>(null);
   const [materialsSelectionOpen, setMaterialsSelectionOpen] = useState(false);
   const [shoppingChecklistExpandSettingsAccordion, setShoppingChecklistExpandSettingsAccordion] = useState(false);
   const [shoppingChecklistCollapseAllOnOpen, setShoppingChecklistCollapseAllOnOpen] = useState(false);
@@ -680,6 +685,12 @@ export default function UserView({
       }
       setShoppingChecklistExpandSettingsAccordion(false);
       setShoppingChecklistCollapseAllOnOpen(detail?.fromPlanningWizard === true);
+      if (currentProjectRun && !currentProjectRun.shopping_checklist_data) {
+        void updateProjectRun({
+          ...currentProjectRun,
+          shopping_checklist_data: shoppingPlanSeed(),
+        });
+      }
       setOrderingWindowOpen(true);
     };
     const handleOpenOrderingWindow = (event?: Event) => {
@@ -1172,6 +1183,57 @@ export default function UserView({
     }
   }, [allSteps, currentProjectRun?.id]);
 
+  const [workflowVideosAvailability, setWorkflowVideosAvailability] = useState<{
+    key: string;
+    available: boolean;
+  } | null>(null);
+  const workflowVideosStepKey = useMemo(
+    () => [...new Set(allSteps.map((s) => s.id))].join(','),
+    [allSteps]
+  );
+  const workflowVideosKey = `${currentProjectRun?.id ?? 'template'}:${workflowVideosStepKey}`;
+  const workflowVideosStepsRef = useRef(allSteps);
+  workflowVideosStepsRef.current = allSteps;
+  const workflowVideosRunId = currentProjectRun?.id;
+
+  useEffect(() => {
+    if (!isKickoffComplete || !workflowVideosStepKey) return;
+    let cancelled = false;
+    const options =
+      workflowVideosRunId != null
+        ? ({ mode: 'run' as const, projectRunId: workflowVideosRunId })
+        : ({ mode: 'template' as const });
+    loadAllWorkflowVideos(
+      workflowVideosStepsRef.current.map((s) => ({
+        id: s.id,
+        step: s.step,
+        phaseName: s.phaseName,
+        operationName: s.operationName,
+        contentSections: s.contentSections,
+        content: s.content,
+      })),
+      options
+    )
+      .then((items) => {
+        if (!cancelled) {
+          setWorkflowVideosAvailability({ key: workflowVideosKey, available: items.length > 0 });
+        }
+      })
+      .catch((err) => {
+        console.error('Could not check project videos', err);
+        if (!cancelled) {
+          setWorkflowVideosAvailability({ key: workflowVideosKey, available: false });
+          toast.error('Could not load project videos');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isKickoffComplete, workflowVideosStepKey, workflowVideosKey, workflowVideosRunId]);
+
+  const hasWorkflowVideos =
+    workflowVideosAvailability?.key === workflowVideosKey && workflowVideosAvailability.available;
+
   const persistedCompletedStepsSignature = useMemo(() => {
     const arr = currentProjectRun?.completedSteps;
     if (!Array.isArray(arr)) return '';
@@ -1645,29 +1707,8 @@ export default function UserView({
       if (scheduleEvents.events && scheduleEvents.events.length > 0) {
         // Find the latest event end date
         // Events have date field (YYYY-MM-DD) and duration (in minutes)
-        const eventEndDates = scheduleEvents.events
-          .map((event: any) => {
-            if (event.date) {
-              const eventDate = new Date(event.date);
-              // Add duration (in minutes) to get end date/time
-              if (event.duration) {
-                eventDate.setMinutes(eventDate.getMinutes() + event.duration);
-              }
-              return eventDate;
-            }
-            // If event has endTime directly, use it
-            if (event.endTime) {
-              return new Date(event.endTime);
-            }
-            return null;
-          })
-          .filter((date: Date | null) => date !== null) as Date[];
-        
-        if (eventEndDates.length > 0) {
-          // Get the latest end date from all scheduled events
-          const latestEndDate = eventEndDates.reduce((latest, date) => {
-            return date > latest ? date : latest;
-          });
+        const latestEndDate = finishDateFromScheduleEventsBlob(scheduleEvents);
+        if (latestEndDate) {
           setEstimatedFinishDate(latestEndDate);
           setLastFinishDateRefresh(new Date());
           return;
@@ -2183,6 +2224,12 @@ export default function UserView({
 
   const handleWorkflowFullyComplete = async (tools: PlanningToolId[]) => {
     if (!currentProjectRun) return;
+    if (currentProjectRun.planningCompletedAt) {
+      clearPlanningStudioPending(currentProjectRun.id);
+      setProjectPlanningWizardOpen(false);
+      openWorkflowAtFirstIncompleteStep(currentProjectRun.completedSteps);
+      return;
+    }
     clearPlanningStudioPending(currentProjectRun.id);
     try {
       const runAssumptions = await fetchRunAssumptions(currentProjectRun.id);
@@ -2375,7 +2422,9 @@ export default function UserView({
           const phaseSteps = getAllStepsInPhase(currentPhase);
           
           const newCompletedStepsSet = new Set(newCompletedSteps);
-          const isPhaseComplete = phaseSteps.every(step => newCompletedStepsSet.has(step.id));
+          const isPhaseComplete = phaseSteps.every((step) =>
+            isStepCompleted(newCompletedStepsSet, step.id, (step as { spaceId?: string }).spaceId)
+          );
           
           // Phase completion check
           
@@ -2433,7 +2482,10 @@ export default function UserView({
         }
         
         // Check if all steps are now complete
-        const allStepsComplete = allSteps.every(step => newCompletedSteps.includes(step.id));
+        const completedAfterStep = new Set(newCompletedSteps);
+        const allStepsComplete = allSteps.every((step) =>
+          isStepCompleted(completedAfterStep, step.id, (step as { spaceId?: string }).spaceId)
+        );
         
         if (allStepsComplete) {
           
@@ -2584,6 +2636,11 @@ export default function UserView({
         window.dispatchEvent(new CustomEvent('show-home-task-list'));
         break;
       case 'project-kickoff':
+        if (!currentProjectRun) throw new Error('Cannot open kickoff without a project run.');
+        setProjectPlanningWizardOpen(false);
+        setViewMode('workflow');
+        setKickoffReviewRunId(currentProjectRun.id);
+        setForceShowKickoff(true);
         break;
       case 'project-planning-wizard':
         setForceShowKickoff(false);
@@ -3186,6 +3243,21 @@ export default function UserView({
     
     return (
       <div className="flex h-[100dvh] min-h-0 flex-1 flex-col overflow-hidden md:h-[calc(100dvh-4rem)]">
+      {forceShowKickoff && kickoffReviewRunId === currentProjectRun.id && (
+        <div className="flex shrink-0 justify-end border-b px-3 py-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setKickoffReviewRunId(null);
+              setForceShowKickoff(false);
+            }}
+          >
+            Back to workflow
+          </Button>
+        </div>
+      )}
       <KickoffWorkflow 
         onBeforeFinalKickoffPersistence={() => {
           // Open Planning Studio before kickoff persistence so kickoff never reappears
@@ -3555,6 +3627,12 @@ export default function UserView({
               setProjectPlanningWizardOpen(open);
             }}
             onWorkflowFullyComplete={handleWorkflowFullyComplete}
+            onContinueProject={() => {
+              clearPlanningStudioPending(currentProjectRun.id);
+              setProjectPlanningWizardOpen(false);
+              setViewMode('workflow');
+              openWorkflowAtFirstIncompleteStep(currentProjectRun.completedSteps);
+            }}
             onGoToWorkflow={() => {
               const scopeDone = isScopeReadyForWorkflow(currentProjectRun);
               if (!scopeDone && !currentProjectRun.planningCompletedAt) {
@@ -3565,6 +3643,7 @@ export default function UserView({
               setProjectPlanningWizardOpen(false);
             }}
             onReturnToKickoff={() => {
+              setKickoffReviewRunId(null);
               clearPlanningStudioPending(currentProjectRun.id);
               setProjectPlanningWizardOpen(false);
               setForceShowKickoff(true);
@@ -3671,7 +3750,7 @@ export default function UserView({
             catalog: microRuntime.catalog,
           }}
           onShowVideosClick={
-            isKickoffComplete && allSteps.length > 0 ? openWorkflowVideosGallery : undefined
+            isKickoffComplete && hasWorkflowVideos ? openWorkflowVideosGallery : undefined
           }
           onSomethingWrong={() => setIssueReportOpen(true)}
           onAskAi={
@@ -3775,7 +3854,7 @@ export default function UserView({
             onKeysToSuccessClick={() => setKeyCharacteristicsOpen(true)}
             onPhotosClick={() => setPhotoGalleryOpen(true)}
             onShowVideosClick={
-              isKickoffComplete && allSteps.length > 0 ? openWorkflowVideosGallery : undefined
+              isKickoffComplete && hasWorkflowVideos ? openWorkflowVideosGallery : undefined
             }
             onNotesClick={() => {
               setNotesGalleryInitialStepId('');
@@ -4379,6 +4458,24 @@ export default function UserView({
         completedSteps={completedSteps}
         selectedMaterials={selectedMaterialsForShopping}
         onOrderingComplete={() => {
+          if (currentProjectRun) {
+            const existing = currentProjectRun.shopping_checklist_data;
+            void updateProjectRun({
+              ...currentProjectRun,
+              shopping_checklist_data: existing
+                ? {
+                    ...existing,
+                    orderedItems: Array.isArray(existing.orderedItems) ? existing.orderedItems : [],
+                    materialRiskLevel: existing.materialRiskLevel,
+                    qualityTierPreference: existing.qualityTierPreference,
+                    selectedAlternatives: existing.selectedAlternatives
+                      ? existing.selectedAlternatives
+                      : {},
+                    unitPrices: existing.unitPrices ? existing.unitPrices : {},
+                  }
+                : shoppingPlanSeed(),
+            });
+          }
           // Mark the ordering step as complete
           if (currentStep && (currentStep.id === 'ordering-step-1' || currentStep.step === 'Tool & Material Ordering' || currentStep.phaseName === 'Ordering')) {
             setCompletedSteps(prev => new Set([...prev, currentStep.id]));
@@ -4404,7 +4501,10 @@ export default function UserView({
               handleNext();
             }
           }
+          setShoppingChecklistExpandSettingsAccordion(false);
+          setShoppingChecklistCollapseAllOnOpen(false);
           setOrderingWindowOpen(false);
+          completePlanningWizardToolCloseCallback('shopping');
         }}
       />
       
@@ -4534,11 +4634,18 @@ export default function UserView({
       <ProjectVisualizerDialog
         open={projectVisualizerOpen}
         onOpenChange={setProjectVisualizerOpen}
-        projectId={workflowTemplateProject?.id ?? null}
-        projectName={currentProjectRun?.customProjectName ?? currentProjectRun?.name ?? workflowTemplateProject?.name ?? ''}
-        phases={workflowTemplateProject?.phases ?? null}
-        typicalProjectSize={workflowTemplateProject?.typicalProjectSize ?? (workflowTemplateProject as any)?.typical_project_size ?? null}
-        scalingUnit={workflowTemplateProject?.scalingUnit ?? (workflowTemplateProject as any)?.scaling_unit ?? null}
+        projectId={currentProjectRun?.projectId ?? null}
+        projectName={currentProjectRun?.customProjectName ?? currentProjectRun?.name ?? ''}
+        phases={workflowPhases}
+        typicalProjectSize={(() => {
+          const raw = currentProjectRun?.initial_sizing;
+          if (raw == null || String(raw).trim() === '') return null;
+          const size = Number(raw);
+          return Number.isFinite(size) && size > 0 ? size : null;
+        })()}
+        scalingUnit={currentProjectRun?.scalingUnit ?? null}
+        projectRunId={currentProjectRun?.id ?? null}
+        runScoped
         planningWorkflowPresentation
       />
 
@@ -4577,10 +4684,12 @@ export default function UserView({
       {projectCustomizerOpen && currentProjectRun && (
         <ProjectCustomizer
           open={projectCustomizerOpen}
+          initialMeasurementTarget={scopeMeasurementTarget}
           onOpenChange={(open) => {
             setProjectCustomizerOpen(open);
             
             if (!open) {
+              setScopeMeasurementTarget(null);
               setProjectCustomizerFromPlanningWizard(false);
               // Drop pending checkoff without completing (Cancel / dismiss).
               registerPlanningWizardToolCloseCallback('customizer');
@@ -4640,6 +4749,12 @@ export default function UserView({
           }}
           project={activeProject as Project}
           projectRun={currentProjectRun}
+          onOpenScopeMeasurement={(target) => {
+            setProjectSchedulerOpen(false);
+            setScopeMeasurementTarget(target);
+            setProjectCustomizerMode('initial-plan');
+            setProjectCustomizerOpen(true);
+          }}
         />
       )}
 

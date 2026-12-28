@@ -61,6 +61,7 @@ export interface RunAssumption {
   checkOperationStepId: string | null;
   checkOutputId: string | null;
   branchOperationId: string | null;
+  excludedStatement: string | null;
   displayOrder: number;
   acknowledgedAt: string | null;
   excludedAt: string | null;
@@ -101,7 +102,7 @@ export async function fetchRunAssumptions(projectRunId: string): Promise<RunAssu
   const { data, error } = await supabase
     .from('project_run_assumptions')
     .select(
-      'id, source_level, statement, category, protected_goals, handling, check_operation_step_id, check_output_id, branch_operation_id, display_order, acknowledged_at, excluded_at, violated_at, violation_note'
+      'id, source_level, statement, excluded_statement, category, protected_goals, handling, check_operation_step_id, check_output_id, branch_operation_id, display_order, acknowledged_at, excluded_at, violated_at, violation_note'
     )
     .eq('project_run_id', projectRunId)
     .order('source_level', { ascending: true })
@@ -127,6 +128,7 @@ export async function fetchRunAssumptions(projectRunId: string): Promise<RunAssu
       checkOperationStepId: row.check_operation_step_id,
       checkOutputId: row.check_output_id,
       branchOperationId: row.branch_operation_id,
+      excludedStatement: row.excluded_statement,
       displayOrder: row.display_order,
       acknowledgedAt: row.acknowledged_at,
       excludedAt: row.excluded_at ?? null,
@@ -134,6 +136,41 @@ export async function fetchRunAssumptions(projectRunId: string): Promise<RunAssu
       violationNote: row.violation_note,
     };
   });
+}
+
+export function operationIdsInPhases(phases: unknown): Set<string> {
+  const ids = new Set<string>();
+  const parsed = typeof phases === 'string' ? JSON.parse(phases) : phases;
+  if (!Array.isArray(parsed)) {
+    throw new ProjectAssumptionError('Project phases are missing');
+  }
+  for (const phase of parsed) {
+    if (!phase || typeof phase !== 'object') continue;
+    const operations = (phase as { operations?: unknown }).operations;
+    if (!Array.isArray(operations)) continue;
+    for (const operation of operations) {
+      if (!operation || typeof operation !== 'object') continue;
+      const id = (operation as { id?: unknown }).id;
+      if (typeof id === 'string' && id) ids.add(id);
+    }
+  }
+  return ids;
+}
+
+/** Statement for the work currently on the run. Excluded repair work keeps the check and drops the repair path. */
+export function assumptionStatementForRun(
+  assumption: RunAssumption,
+  operationIds: ReadonlySet<string>
+): string {
+  if (assumption.branchOperationId && !operationIds.has(assumption.branchOperationId)) {
+    if (assumption.excludedStatement === null || assumption.excludedStatement.trim() === '') {
+      throw new ProjectAssumptionError(
+        `Assumption ${assumption.id} has no wording for excluded repair work`
+      );
+    }
+    return assumption.excludedStatement;
+  }
+  return assumption.statement;
 }
 
 /** Active coverage-boundary rows that still need acknowledgement (excludes Does not apply). */

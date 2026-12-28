@@ -11,6 +11,7 @@
  */
 
 import { supabase } from '@/integrations/supabase/client';
+import { parsePhasesJson } from '@/utils/workflowDecisionDetails';
 import {
   isToolRequirementOwned,
   loadUserOwnedTools,
@@ -33,7 +34,7 @@ export type RiskSignalGroup = 'profile' | 'tools' | 'environment' | 'behavior';
 /** Run-scoped signals hold one value per run. Step-scoped signals hold one value per step. */
 export type RiskSignalScope = 'run' | 'step';
 
-export type RiskSignalValueType = 'number' | 'text';
+export type RiskSignalValueType = 'number' | 'text' | 'id_set';
 
 interface RiskSignalDescriptor {
   group: RiskSignalGroup;
@@ -266,6 +267,14 @@ export const RISK_SIGNALS = {
     label: 'Open micro-decision count',
     description: 'Unresolved project decisions. Unknown assumes at least 1 when decisions exist.',
   },
+  'environment.run_plan_step_ids': {
+    group: 'environment',
+    scope: 'run',
+    valueType: 'id_set',
+    label: 'Steps included in this run',
+    description:
+      'The operation step ids on this run plan. Rules use it to keep a risk only when related optional work is selected.',
+  },
   'tools.step_tool_count': {
     group: 'tools',
     scope: 'step',
@@ -469,11 +478,24 @@ export const RISK_SIGNAL_UNRESOLVED_REASON_TEXT: Record<RiskSignalUnresolvedReas
 };
 
 export type RiskSignal =
-  | { state: 'resolved'; value: number | string }
+  | { state: 'resolved'; value: number | string | readonly string[] }
   | { state: 'unresolved'; reason: RiskSignalUnresolvedReason };
 
-function resolved(value: number | string): RiskSignal {
+function resolved(value: number | string | readonly string[]): RiskSignal {
   return { state: 'resolved', value };
+}
+
+function runPlanStepIds(rawPhases: unknown): string[] | null {
+  if (rawPhases == null) return null;
+  const ids: string[] = [];
+  for (const phase of parsePhasesJson(rawPhases)) {
+    for (const operation of phase.operations || []) {
+      for (const step of operation.steps || []) {
+        if (typeof step?.id === 'string' && step.id.length > 0) ids.push(step.id);
+      }
+    }
+  }
+  return ids;
 }
 
 function unresolved(reason: RiskSignalUnresolvedReason): RiskSignal {
@@ -857,7 +879,7 @@ export async function resolveRiskSignals(context: RiskSignalContext): Promise<Ri
     supabase
       .from('project_runs')
       .select(
-        'schedule_events, concealed_conditions_likelihood, moisture_substrate_concern, access_constrained, permit_required, outdoor_season_conflict, inspection_lag_days, long_lead_item_count, material_readiness_ratio, open_decision_count, trade_lead_time_days, ppe_ventilation_ready, customization_decisions'
+        'schedule_events, concealed_conditions_likelihood, moisture_substrate_concern, access_constrained, permit_required, outdoor_season_conflict, inspection_lag_days, long_lead_item_count, material_readiness_ratio, open_decision_count, trade_lead_time_days, ppe_ventilation_ready, customization_decisions, phases'
       )
       .eq('id', projectRunId)
       .maybeSingle(),
@@ -1153,6 +1175,10 @@ export async function resolveRiskSignals(context: RiskSignalContext): Promise<Ri
       'environment.trade_lead_time_days': resolved(tradeLead.value),
       'environment.ppe_ventilation_ready': resolved(ppeReady.value),
       'environment.open_decision_count': openDecisionCount,
+      'environment.run_plan_step_ids': (() => {
+        const ids = runPlanStepIds(runRow?.phases);
+        return ids === null ? unresolved('not_recorded') : resolved(ids);
+      })(),
     },
     byStepId,
   };

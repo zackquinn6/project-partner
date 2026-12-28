@@ -14,6 +14,13 @@ export type QualityControlPdfRow = {
   operationStepName: string;
   outputName: string;
   outputType: string;
+  outputTypeLabel: string;
+  description?: string;
+  requirement?: string;
+  qualityChecks?: string;
+  allowance?: string;
+  allowanceError?: string;
+  referenceSpecification?: string;
   isComplete: boolean;
 };
 
@@ -27,10 +34,6 @@ interface QualityControlPdfPrinterProps {
   buttonId?: string;
   /** Extra classes for the trigger button (e.g. smaller type in dense headers). */
   triggerClassName?: string;
-}
-
-function formatOutputType(t: string): string {
-  return t.replace(/-/g, ' ');
 }
 
 export const QualityControlPdfPrinter: React.FC<QualityControlPdfPrinterProps> = ({
@@ -129,12 +132,28 @@ export const QualityControlPdfPrinter: React.FC<QualityControlPdfPrinterProps> =
             data.map((row, index) => (
               <tr key={row.key} style={{ backgroundColor: index % 2 === 0 ? '#fff' : '#f8f9fa' }}>
                 <td style={{ border: '1px solid #ddd', padding: '8px' }}>
-                  <div style={{ fontWeight: 600 }}>{row.phaseName || '—'}</div>
+                  <div style={{ fontWeight: 600 }}>{row.phaseName || '-'}</div>
                   <div style={{ fontSize: '11px', color: '#555' }}>{row.operationStepName}</div>
                 </td>
-                <td style={{ border: '1px solid #ddd', padding: '8px' }}>{row.outputName}</td>
-                <td style={{ border: '1px solid #ddd', padding: '8px', textTransform: 'capitalize' }}>
-                  {formatOutputType(row.outputType)}
+                <td style={{ border: '1px solid #ddd', padding: '8px' }}>
+                  <div style={{ fontWeight: 600 }}>{row.outputName}</div>
+                  {row.description ? <div style={{ marginTop: '4px', color: '#555' }}>{row.description}</div> : null}
+                  {row.requirement ? <div style={{ marginTop: '4px', color: '#555' }}>{row.requirement}</div> : null}
+                  {row.qualityChecks ? (
+                    <div style={{ marginTop: '4px' }}><strong>How to check: </strong>{row.qualityChecks}</div>
+                  ) : null}
+                  {row.allowanceError ? <div style={{ marginTop: '4px', color: '#b91c1c' }}>{row.allowanceError}</div> : null}
+                  {row.allowance ? (
+                    <div style={{ marginTop: '4px', color: '#555' }}><strong>Acceptance: </strong>{row.allowance}</div>
+                  ) : null}
+                  {row.referenceSpecification ? (
+                    <div style={{ marginTop: '4px', fontSize: '10px', color: '#666' }}>
+                      Optional reference: {row.referenceSpecification}
+                    </div>
+                  ) : null}
+                </td>
+                <td style={{ border: '1px solid #ddd', padding: '8px' }}>
+                  {row.outputTypeLabel}
                 </td>
                 <td style={{ border: '1px solid #ddd', padding: '8px' }}>
                   {row.isComplete ? 'Complete' : 'Incomplete'}

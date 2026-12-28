@@ -38,7 +38,9 @@ import {
 } from '@/components/PlanningWizardSteps/planningToolWindowChrome';
 import {
   areRunAssumptionsReadyForWorkflow,
+  assumptionStatementForRun,
   fetchRunAssumptions,
+  operationIdsInPhases,
   registerRunAssumptionDecisions,
   type AssumptionUserDecision,
   type RunAssumption,
@@ -53,13 +55,13 @@ function isReviewableAssumption(assumption: RunAssumption): boolean {
   return assumption.sourceLevel === 'template';
 }
 
-function draftFromAssumption(assumption: RunAssumption): DraftRow {
+function draftFromAssumption(assumption: RunAssumption, statement: string): DraftRow {
   let decision: AssumptionUserDecision | null = null;
   if (assumption.excludedAt !== null) decision = 'does_not_apply';
   else if (assumption.acknowledgedAt !== null) decision = 'agreed';
   // Foundation / general assumptions do not require customer review.
   else if (assumption.sourceLevel === 'foundation') decision = 'agreed';
-  return { statement: assumption.statement, decision };
+  return { statement, decision };
 }
 
 interface AssumptionsWindowProps {
@@ -88,16 +90,19 @@ export function AssumptionsWindow({
     setLoading(true);
     try {
       const rows = await fetchRunAssumptions(currentProjectRun.id);
+      const operationIds = operationIdsInPhases(currentProjectRun.phases);
       setAssumptions(rows);
       const next: Record<string, DraftRow> = {};
-      for (const row of rows) next[row.id] = draftFromAssumption(row);
+      for (const row of rows) {
+        next[row.id] = draftFromAssumption(row, assumptionStatementForRun(row, operationIds));
+      }
       setDrafts(next);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not load context.');
     } finally {
       setLoading(false);
     }
-  }, [currentProjectRun?.id]);
+  }, [currentProjectRun?.id, currentProjectRun?.phases]);
 
   useEffect(() => {
     if (!open) return;
@@ -165,7 +170,7 @@ export function AssumptionsWindow({
             }
             return {
               id: a.id,
-              statement: draft.statement.trim(),
+              statement: a.statement,
               decision: draft.decision,
             };
           }
@@ -174,7 +179,7 @@ export function AssumptionsWindow({
             draft?.decision === 'does_not_apply' ? 'does_not_apply' : 'agreed';
           return {
             id: a.id,
-            statement: (draft?.statement ?? a.statement).trim(),
+            statement: a.statement,
             decision,
           };
         });
@@ -304,7 +309,14 @@ export function AssumptionsWindow({
                         <TableBody>
                           {reviewableAssumptions.map((assumption) => {
                             const draft =
-                              drafts[assumption.id] ?? draftFromAssumption(assumption);
+                              drafts[assumption.id] ??
+                              draftFromAssumption(
+                                assumption,
+                                assumptionStatementForRun(
+                                  assumption,
+                                  operationIdsInPhases(currentProjectRun.phases)
+                                )
+                              );
                             return (
                               <TableRow key={assumption.id}>
                                 <TableCell className="px-3 py-2 align-middle text-sm leading-snug">
@@ -374,7 +386,10 @@ export function AssumptionsWindow({
                               key={assumption.id}
                               className="border-t border-border/40 py-1 text-xs leading-snug text-muted-foreground first:border-t-0 first:pt-0"
                             >
-                              {assumption.statement}
+                              {assumptionStatementForRun(
+                                assumption,
+                                operationIdsInPhases(currentProjectRun.phases)
+                              )}
                             </li>
                           ))}
                         </ul>

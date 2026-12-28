@@ -8,6 +8,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Plus, Home, X, Edit2, ChevronUp, ChevronDown } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/components/ui/use-toast';
+import type { ScopeMeasurementsController } from '@/hooks/useScopeMeasurements';
+import type { ScopeMeasurement } from '@/utils/scopeMeasurements';
+import { ScopeMeasurementInputs } from './ScopeMeasurementInputs';
 
 export interface ProjectSpace {
   id: string;
@@ -27,10 +30,11 @@ export interface SpaceSelectorProps {
   onSpacesChange: (spaces: ProjectSpace[]) => void;
   projectScaleUnit?: string;
   currentProjectName?: string;
-  phases?: any[]; // Phases from project run to extract incorporated phases
   initialSizing?: string; // Initial sizing from project kickoff
   /** When set, scroll to and highlight this space in the selected list. */
   focusSpaceId?: string | null;
+  measurements: ScopeMeasurementsController;
+  measurementsBySpace: Record<string, ScopeMeasurement[]>;
 }
 
 export const SpaceSelector: React.FC<SpaceSelectorProps> = ({
@@ -40,16 +44,16 @@ export const SpaceSelector: React.FC<SpaceSelectorProps> = ({
   onSpacesChange,
   projectScaleUnit = 'item',
   currentProjectName = 'Current Project',
-  phases = [],
   initialSizing,
   focusSpaceId = null,
+  measurements,
+  measurementsBySpace,
 }) => {
   const [homeSpaces, setHomeSpaces] = useState<any[]>([]);
   const [showCustomSpaceForm, setShowCustomSpaceForm] = useState(false);
   const [customSpaceName, setCustomSpaceName] = useState('');
   const [customSpaceType, setCustomSpaceType] = useState('');
   const [customScaleValue, setCustomScaleValue] = useState<number | undefined>();
-  const [spaceSizingData, setSpaceSizingData] = useState<Map<string, Record<string, number>>>(new Map());
   const spaceRowRefs = React.useRef<Map<string, HTMLDivElement>>(new Map());
 
   useEffect(() => {
@@ -61,57 +65,6 @@ export const SpaceSelector: React.FC<SpaceSelectorProps> = ({
     }, 50);
     return () => window.clearTimeout(timer);
   }, [focusSpaceId, selectedSpaces]);
-
-  // Extract unique incorporated phases with their scaling units
-  const incorporatedPhases = React.useMemo(() => {
-    const uniquePhases = new Map<string, { projectName: string; scalingUnit: string }>();
-    
-    phases.forEach((phase: any) => {
-      if (phase.isLinked && phase.sourceProjectName && phase.sourceScalingUnit) {
-        // Only add if not already in map (unique by project name)
-        if (!uniquePhases.has(phase.sourceProjectName)) {
-          // Normalize scaling unit (remove "per " prefix if present)
-          const normalizedUnit = phase.sourceScalingUnit.startsWith('per ') 
-            ? phase.sourceScalingUnit.replace('per ', '')
-            : phase.sourceScalingUnit;
-          
-          uniquePhases.set(phase.sourceProjectName, {
-            projectName: phase.sourceProjectName,
-            scalingUnit: normalizedUnit
-          });
-        }
-      }
-    });
-    
-    return Array.from(uniquePhases.values());
-  }, [phases]);
-
-  // Load sizing data from project_run_spaces.sizing_by_unit
-  useEffect(() => {
-    const loadSizingData = async () => {
-      if (selectedSpaces.length === 0) return;
-
-      const spaceIds = selectedSpaces.map(s => s.id);
-      const { data, error } = await supabase
-        .from('project_run_spaces')
-        .select('id, sizing_by_unit')
-        .in('id', spaceIds);
-
-      if (error) {
-        console.error('Error loading sizing data:', error);
-        return;
-      }
-
-      const sizingMap = new Map<string, Record<string, number>>();
-      (data || []).forEach((row: any) => {
-        const sizing = (row.sizing_by_unit && typeof row.sizing_by_unit === 'object') ? row.sizing_by_unit as Record<string, number> : {};
-        sizingMap.set(row.id, sizing);
-      });
-      setSpaceSizingData(sizingMap);
-    };
-
-    loadSizingData();
-  }, [selectedSpaces.map(s => s.id).join(',')]);
 
   useEffect(() => {
     if (projectRunHomeId) {
@@ -391,69 +344,6 @@ export const SpaceSelector: React.FC<SpaceSelectorProps> = ({
     }
   };
 
-  const handleUpdateScaleValue = async (spaceId: string, value: number) => {
-    try {
-      const space = selectedSpaces.find(s => s.id === spaceId);
-      const current = spaceSizingData.get(spaceId) || {};
-      const next = { ...current, [projectScaleUnit]: value };
-      const { error: updateError } = await supabase
-        .from('project_run_spaces')
-        .update({ scale_value: value, scale_unit: projectScaleUnit, sizing_by_unit: next })
-        .eq('id', spaceId);
-
-      if (updateError) throw updateError;
-
-      const newMap = new Map(spaceSizingData);
-      newMap.set(spaceId, next);
-      setSpaceSizingData(newMap);
-      onSpacesChange(
-        selectedSpaces.map(s => 
-          s.id === spaceId ? { ...s, scaleValue: value, scaleUnit: projectScaleUnit } : s
-        )
-      );
-    } catch (error) {
-      console.error('Error updating scale value:', error);
-      toast({
-        title: "Error",
-        description: "Failed to update sizing value",
-        variant: "destructive"
-      });
-    }
-  };
-
-  const handleUpdateSizingValue = async (spaceId: string, scalingUnit: string, value: number) => {
-    try {
-      const current = spaceSizingData.get(spaceId) || {};
-      const next = { ...current, [scalingUnit]: value };
-      const { error: updateError } = await supabase
-        .from('project_run_spaces')
-        .update({ sizing_by_unit: next })
-        .eq('id', spaceId);
-
-      if (updateError) throw updateError;
-
-      const newSizingMap = new Map(spaceSizingData);
-      newSizingMap.set(spaceId, next);
-      setSpaceSizingData(newSizingMap);
-
-      if (scalingUnit === projectScaleUnit) {
-        await supabase.from('project_run_spaces').update({ scale_value: value, scale_unit: projectScaleUnit }).eq('id', spaceId);
-        onSpacesChange(
-          selectedSpaces.map(s =>
-            s.id === spaceId ? { ...s, scaleValue: value, scaleUnit: projectScaleUnit } : s
-          )
-        );
-      }
-    } catch (error) {
-      console.error('Error updating sizing value:', error);
-      toast({
-        title: "Error",
-        description: "Failed to update sizing value",
-        variant: "destructive"
-      });
-    }
-  };
-
   const handlePriorityChange = async (spaceId: string, direction: 'up' | 'down') => {
     // Sort spaces by priority (lower number = higher priority)
     const sortedSpaces = [...selectedSpaces].sort((a, b) => {
@@ -591,59 +481,23 @@ export const SpaceSelector: React.FC<SpaceSelectorProps> = ({
                         )}
                       </div>
                       <div className="mt-3 space-y-2">
-                        {/* Current Project Sizing */}
-                        <div>
-                          <Label className="text-xs font-medium mb-1 block">
-                            {currentProjectName}
-                          </Label>
-                          <div className="flex items-center gap-2">
-                            <Input
-                              type="number"
-                              value={space.scaleValue || ''}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                if (val === '' || (val.length <= 6 && /^\d*\.?\d*$/.test(val))) {
-                                  handleUpdateScaleValue(space.id, val === '' ? 0 : parseFloat(val));
-                                }
-                              }}
-                              placeholder="0"
-                              className="w-20 h-8 text-sm text-center"
-                              maxLength={6}
-                            />
-                            <span className="text-xs text-muted-foreground">{projectScaleUnit}</span>
-                          </div>
-                        </div>
-                        
-                        {/* Incorporated Phases Sizing */}
-                        {incorporatedPhases.map((phase) => {
-                          const sizingKey = phase.scalingUnit;
-                          const spaceSizing = spaceSizingData.get(space.id) || {};
-                          const currentValue = spaceSizing[sizingKey];
-                          
-                          return (
-                            <div key={phase.projectName}>
-                              <Label className="text-xs font-medium mb-1 block">
-                                {phase.projectName}
-                              </Label>
-                              <div className="flex items-center gap-2">
-                                <Input
-                                  type="number"
-                                  value={currentValue || ''}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    if (val === '' || (val.length <= 6 && /^\d*\.?\d*$/.test(val))) {
-                                      handleUpdateSizingValue(space.id, sizingKey, val === '' ? 0 : parseFloat(val));
-                                    }
-                                  }}
-                                  placeholder="0"
-                                  className="w-20 h-8 text-sm text-center"
-                                  maxLength={6}
-                                />
-                                <span className="text-xs text-muted-foreground">{phase.scalingUnit}</span>
-                              </div>
-                            </div>
-                          );
-                        })}
+                        <ScopeMeasurementInputs
+                          spaceId={space.id}
+                          spaceName={space.space_name}
+                          measurements={measurementsBySpace[space.id]}
+                          controller={measurements}
+                          projectUnit={projectScaleUnit}
+                          location="spaces"
+                          onPrimarySaved={(spaceId, unit, value) => {
+                            onSpacesChange(
+                              selectedSpaces.map((s) =>
+                                s.id === spaceId
+                                  ? { ...s, scaleValue: value === null ? undefined : value, scaleUnit: unit }
+                                  : s
+                              )
+                            );
+                          }}
+                        />
                       </div>
                     </div>
                     <Button

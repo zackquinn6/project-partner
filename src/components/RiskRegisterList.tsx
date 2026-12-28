@@ -6,6 +6,12 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import {
+  formatRiskPossibleExpense,
+  riskBudgetImpactForRanking,
+  type RiskRadarPhaseGroup,
+} from '@/utils/riskRadarGrouping';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -33,8 +39,7 @@ const RISK_RADAR_DEFAULT_COL_WIDTHS: Record<RiskRadarColKey, number> = {
   likelihood: 100,
   impact: 200,
   mitigation: 280,
-  /** Previous fixed column was 5.75rem (~92px); half is ~46px, bumped to fit the select. */
-  status: 52,
+  status: 88,
 };
 
 const RISK_RADAR_COL_MIN: Record<RiskRadarColKey, number> = {
@@ -42,7 +47,7 @@ const RISK_RADAR_COL_MIN: Record<RiskRadarColKey, number> = {
   likelihood: 72,
   impact: 120,
   mitigation: 140,
-  status: 48,
+  status: 72,
 };
 
 function formatRiskLevelShort(level: RiskSeverityLevel): string {
@@ -136,8 +141,16 @@ export interface RiskRegisterListRisk {
   severity: 'low' | 'medium' | 'high';
   schedule_impact_days: number | null;
   budget_impact_dollars: number | null;
+  budget_impact_low?: number | null;
+  budget_impact_high?: number | null;
   mitigation: string | null;
-  mitigation_actions?: { action: string; benefit?: string | null; completed?: boolean }[] | null;
+  mitigation_actions?: {
+    action: string;
+    benefit?: string | null;
+    completed?: boolean;
+    sourceRiskId?: string;
+    sourceActionIndex?: number;
+  }[] | null;
   benefit?: string | null;
   status?: 'open' | 'mitigated' | 'closed' | 'monitoring';
   is_template_risk?: boolean;
@@ -150,14 +163,15 @@ export interface RiskRegisterListRisk {
 
 function scheduleBudgetParts(risk: RiskRegisterListRisk): { schedule: string | null; budget: string | null } {
   const s = risk.schedule_impact_days;
-  const b = risk.budget_impact_dollars;
   const schedule =
     s != null && Number(s) > 0
       ? `${s} day${Number(s) === 1 ? '' : 's'} delay`
       : null;
-  const budget =
-    b != null && Number(b) > 0 ? `$${Number(b).toLocaleString()} budget impact` : null;
-  return { schedule, budget };
+  return { schedule, budget: formatRiskPossibleExpense(risk) };
+}
+
+function rankingBudgetImpact(risk: RiskRegisterListRisk): number | null {
+  return riskBudgetImpactForRanking(risk);
 }
 
 function ImpactIfItDoesContent({ risk }: { risk: RiskRegisterListRisk }) {
@@ -216,7 +230,7 @@ function EasyModeLikelihoodSeverity({
           getRiskLevelColor(
             risk.likelihood,
             risk.schedule_impact_days,
-            risk.budget_impact_dollars
+            rankingBudgetImpact(risk)
           ),
           badgeWidthClass
         )}
@@ -268,6 +282,7 @@ export type RiskRegisterListProps<T extends RiskRegisterListRisk = RiskRegisterL
   onMitigationActionTextBlur: (risk: T, idx: number, value: string) => void;
   onAppendMitigationAction: (risk: T) => void;
   onUpdateCurrentRiskLevel: (risk: T, value: 'low' | 'medium' | 'high') => void;
+  phaseGroups?: RiskRadarPhaseGroup<T>[];
 };
 
 export function RiskRegisterList<T extends RiskRegisterListRisk>({
@@ -295,6 +310,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
   onMitigationActionTextBlur,
   onAppendMitigationAction,
   onUpdateCurrentRiskLevel,
+  phaseGroups,
 }: RiskRegisterListProps<T>) {
   const [colWidths, setColWidths] = useState<Record<RiskRadarColKey, number>>(() => ({
     ...RISK_RADAR_DEFAULT_COL_WIDTHS,
@@ -316,6 +332,75 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
       [key]: Math.max(min, Math.round(nextWidth)),
     }));
   }, []);
+
+  if (phaseGroups) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain">
+        {phaseGroups.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 py-12 text-center">
+            <p className="text-muted-foreground text-sm">
+              {risksTotalCount === 0
+                ? 'No risks loaded for this run.'
+                : hideStandardRisks
+                  ? 'No risks match the current filters. Turn off Hide standard risks or Show hidden risks to see more.'
+                  : 'All predefined risks are hidden. Turn on Show hidden risks in Edit Visibility to see them.'}
+            </p>
+          </div>
+        ) : (
+          phaseGroups.map((group) => (
+            <section key={group.key} className="rounded-lg border bg-card">
+              <h3 className="border-b px-4 py-3 text-sm font-semibold">{group.title}</h3>
+              <Accordion type="multiple" defaultValue={['high']} className="px-2 pb-2">
+                {(
+                  [
+                    ['high', 'High', group.high],
+                    ['medium', 'Medium', group.medium],
+                    ['low', 'Low', group.low],
+                  ] as const
+                ).map(([level, label, rows]) =>
+                  rows.length === 0 ? null : (
+                    <AccordionItem key={level} value={level} className="border-b-0">
+                      <AccordionTrigger className="px-2 py-2 text-sm hover:no-underline">
+                        {label} ({rows.length})
+                      </AccordionTrigger>
+                      <AccordionContent className="!pb-2 !pt-0">
+                        <RiskRegisterList
+                          risksToShow={rows}
+                          risksTotalCount={risksTotalCount}
+                          hideStandardRisks={hideStandardRisks}
+                          usePlanningToolShell={usePlanningToolShell}
+                          planningStepEmptyMessage={planningStepEmptyMessage}
+                          riskFocusRun={riskFocusRun}
+                          riskFocusEasyMode={riskFocusEasyMode}
+                          readOnly={readOnly}
+                          mode={mode}
+                          variant={variant}
+                          friendlyRiskRadarRegisterUi={friendlyRiskRadarRegisterUi}
+                          advancedMode={advancedMode}
+                          wfTableAdvanced={wfTableAdvanced}
+                          wfTableFriendly={wfTableFriendly}
+                          getRiskLevelColor={getRiskLevelColor}
+                          getStatusColor={getStatusColor}
+                          onOpenDetails={onOpenDetails}
+                          onEditRisk={onEditRisk}
+                          onDeleteRisk={onDeleteRisk}
+                          onUpdateStatus={onUpdateStatus}
+                          onMitigationActionCompletedToggle={onMitigationActionCompletedToggle}
+                          onMitigationActionTextBlur={onMitigationActionTextBlur}
+                          onAppendMitigationAction={onAppendMitigationAction}
+                          onUpdateCurrentRiskLevel={onUpdateCurrentRiskLevel}
+                        />
+                      </AccordionContent>
+                    </AccordionItem>
+                  )
+                )}
+              </Accordion>
+            </section>
+          ))
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -427,7 +512,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                         className={getRiskLevelColor(
                                           risk.likelihood,
                                           risk.schedule_impact_days,
-                                          risk.budget_impact_dollars
+                                          rankingBudgetImpact(risk)
                                         )}
                                       >
                                         {risk.likelihood}
@@ -441,11 +526,9 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                         <Badge variant="outline">{risk.severity}</Badge>
                                       </div>
                                       <div>
-                                        <div className="text-xs text-muted-foreground mb-1">Budget Risk</div>
+                                        <div className="text-xs text-muted-foreground mb-1">Possible expense</div>
                                         <div className="text-sm tabular-nums">
-                                          {risk.budget_impact_dollars != null
-                                            ? `$${Number(risk.budget_impact_dollars).toLocaleString()}`
-                                            : '-'}
+                                          {formatRiskPossibleExpense(risk) ?? '-'}
                                         </div>
                                       </div>
                                       <div>
@@ -478,7 +561,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                         className={getRiskLevelColor(
                                           risk.likelihood,
                                           risk.schedule_impact_days,
-                                          risk.budget_impact_dollars
+                                          rankingBudgetImpact(risk)
                                         )}
                                       >
                                         {risk.likelihood}
@@ -491,11 +574,9 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                       </div>
                                     </div>
                                     <div>
-                                      <div className="text-xs text-muted-foreground mb-1">Budget impact</div>
+                                      <div className="text-xs text-muted-foreground mb-1">Possible expense</div>
                                       <div className="text-sm tabular-nums">
-                                        {risk.budget_impact_dollars != null
-                                          ? `$${Number(risk.budget_impact_dollars).toLocaleString()}`
-                                          : '-'}
+                                        {formatRiskPossibleExpense(risk) ?? '-'}
                                       </div>
                                     </div>
                                   </div>
@@ -514,7 +595,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                       className={getRiskLevelColor(
                                         risk.likelihood,
                                         risk.schedule_impact_days,
-                                        risk.budget_impact_dollars
+                                        rankingBudgetImpact(risk)
                                       )}
                                     >
                                       {risk.likelihood}
@@ -623,7 +704,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                   onClick={(e) => e.stopPropagation()}
                                   onKeyDown={(e) => e.stopPropagation()}
                                 >
-                                  <div className="text-xs text-muted-foreground mb-1">Whats the new status?</div>
+                                  <div className="text-xs text-muted-foreground mb-1">Current risk level</div>
                                   {readOnly ? (
                                     <Badge className={currentRiskLevelBadgeClass(riskFocusLevelValue(risk))}>
                                       {riskFocusLevelValue(risk) === 'high'
@@ -764,7 +845,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                               ) : null}
                               {advancedMode ? (
                                 <TableHead className="w-[120px] bg-background align-bottom font-semibold text-foreground">
-                                  Budget Risk
+                                  Possible expense
                                 </TableHead>
                               ) : null}
                               {advancedMode ? (
@@ -782,7 +863,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                 Timeline impact
                               </TableHead>
                               <TableHead className="w-[120px] bg-background align-bottom font-semibold text-foreground">
-                                Budget impact
+                                Possible expense
                               </TableHead>
                               <TableHead className="w-[120px] bg-background align-bottom font-semibold text-foreground">
                                 Risk level
@@ -834,7 +915,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                               onResize={resizeCol}
                               className="!px-1 text-[11px] leading-tight"
                             >
-                              Whats the new status?
+                              Current risk level
                             </ResizableRiskTableHead>
                           ) : null}
                           {mode === 'run' && variant !== 'risk-focus' ? (
@@ -919,7 +1000,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                       className={getRiskLevelColor(
                                         risk.likelihood,
                                         risk.schedule_impact_days,
-                                        risk.budget_impact_dollars
+                                        rankingBudgetImpact(risk)
                                       )}
                                     >
                                       {risk.likelihood}
@@ -933,9 +1014,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                 ) : null}
                                 {advancedMode ? (
                                   <TableCell className="tabular-nums">
-                                    {risk.budget_impact_dollars != null ? (
-                                      `$${Number(risk.budget_impact_dollars).toLocaleString()}`
-                                    ) : (
+                                    {formatRiskPossibleExpense(risk) ?? (
                                       <span className="text-muted-foreground">-</span>
                                     )}
                                   </TableCell>
@@ -963,21 +1042,19 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                   )}
                                 </TableCell>
                                 <TableCell className="tabular-nums">
-                                  {risk.budget_impact_dollars != null ? (
-                                    `$${Number(risk.budget_impact_dollars).toLocaleString()}`
-                                  ) : (
+                                  {formatRiskPossibleExpense(risk) ?? (
                                     <span className="text-muted-foreground">-</span>
                                   )}
                                 </TableCell>
                                 <TableCell>
-                                  <Badge className={getRiskLevelColor(risk.likelihood, risk.schedule_impact_days, risk.budget_impact_dollars)}>
+                                  <Badge className={getRiskLevelColor(risk.likelihood, risk.schedule_impact_days, rankingBudgetImpact(risk))}>
                                     {risk.likelihood}
                                   </Badge>
                                 </TableCell>
                               </>
                             ) : (
                               <TableCell>
-                                <Badge className={getRiskLevelColor(risk.likelihood, risk.schedule_impact_days, risk.budget_impact_dollars)}>
+                                <Badge className={getRiskLevelColor(risk.likelihood, risk.schedule_impact_days, rankingBudgetImpact(risk))}>
                                   {risk.likelihood}
                                 </Badge>
                               </TableCell>

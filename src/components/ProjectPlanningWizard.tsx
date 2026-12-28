@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { finishDateFromScheduleEventsBlob } from '@/utils/estimatedFinishDate';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -58,6 +59,7 @@ interface ProjectPlanningWizardProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onGoToWorkflow?: () => void;
+  onContinueProject?: () => void;
   /** Return from Plan stage to Kickoff (Discover). */
   onReturnToKickoff?: () => void;
   /** When provided, opens Budget from the Budget step without relying on window event */
@@ -86,6 +88,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
   open,
   onOpenChange,
   onGoToWorkflow,
+  onContinueProject,
   onReturnToKickoff,
   onOpenBudgeting,
   onOpenRiskManagement,
@@ -657,27 +660,10 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     [currentProjectRun?.phases]
   );
 
-  const scheduledTimelineEnd = useMemo(() => {
-    const events = currentProjectRun?.schedule_events?.events;
-    if (!Array.isArray(events) || events.length === 0) return null;
-
-    const endDates = events
-      .map((event: { date?: string; duration?: number; endTime?: string }) => {
-        if (event.date) {
-          const d = new Date(event.date);
-          if (typeof event.duration === 'number' && !Number.isNaN(event.duration)) {
-            d.setMinutes(d.getMinutes() + event.duration);
-          }
-          return d;
-        }
-        if (event.endTime) return new Date(event.endTime);
-        return null;
-      })
-      .filter((d): d is Date => d !== null && !Number.isNaN(d.getTime()));
-
-    if (endDates.length === 0) return null;
-    return endDates.reduce((latest, d) => (d > latest ? d : latest));
-  }, [currentProjectRun?.schedule_events]);
+  const scheduledTimelineEnd = useMemo(
+    () => finishDateFromScheduleEventsBlob(currentProjectRun?.schedule_events),
+    [currentProjectRun?.schedule_events]
+  );
 
   const [calculatedBudgetTotal, setCalculatedBudgetTotal] = useState<number | null>(null);
 
@@ -993,7 +979,20 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
         </Button>
       );
 
-      const startProject = (
+      const startProject = currentProjectRun?.planningCompletedAt ? (
+        <Button
+          type="button"
+          className={cn(primaryButtonClass, 'bg-success hover:bg-success')}
+          onClick={() => {
+            if (!onContinueProject) {
+              throw new Error('Continuing a started project requires onContinueProject.');
+            }
+            onContinueProject();
+          }}
+        >
+          Continue project
+        </Button>
+      ) : (
         <Button
           type="button"
           disabled={!allWorkflowStepsComplete && wizardSteps.some((s) => s.toolId != null)}

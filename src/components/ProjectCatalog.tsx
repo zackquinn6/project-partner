@@ -1214,7 +1214,7 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
             <h2 className="text-lg font-semibold mb-2 md:mb-4">Popular projects</h2>
             <Carousel
               opts={{ align: 'start', loop: false }}
-              className="w-full px-11 sm:px-12 md:px-14"
+              className={popularProjects.length === 1 ? "w-full" : "w-full px-11 sm:px-12 md:px-14"}
             >
               <CarouselContent className="-ml-2 md:-ml-3">
                 {popularProjects.map((project, index) => {
@@ -1224,7 +1224,7 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
                   const displayUrl = imageUrl ? resolveCatalogCoverUrl(imageUrl, 'carousel') : undefined;
                   const isPriority = index < CATALOG_FIRST_ROW_DESKTOP;
                   return (
-                    <CarouselItem key={project.id} className="pl-2 md:pl-3 basis-[140px] sm:basis-[160px] md:basis-[180px]">
+                    <CarouselItem key={project.id} className={popularProjects.length === 1 ? "pl-2 md:pl-3 basis-full sm:basis-[420px] md:basis-[520px]" : "pl-2 md:pl-3 basis-[140px] sm:basis-[160px] md:basis-[180px]"}>
                       <div
                         role="button"
                         tabIndex={0}
@@ -1257,7 +1257,7 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
                             </div>
                           )}
                           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-2 pt-6">
-                            <h3 className="text-xs font-semibold text-primary-foreground line-clamp-2 leading-tight">
+                            <h3 className={`${popularProjects.length === 1 ? 'text-lg' : 'text-xs'} font-semibold text-primary-foreground line-clamp-2 leading-tight`}>
                               {project.name}
                             </h3>
                           </div>
@@ -1268,10 +1268,12 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
                 })}
               </CarouselContent>
               <CarouselPrevious
+                hideWhenUnscrollable
                 variant="default"
                 className="left-1 sm:left-2 top-1/2 z-10 h-9 w-9 -translate-y-1/2 border-0 bg-primary text-primary-foreground shadow-md hover:bg-primary/90 disabled:opacity-40"
               />
               <CarouselNext
+                hideWhenUnscrollable
                 variant="default"
                 className="right-1 sm:right-2 top-1/2 z-10 h-9 w-9 -translate-y-1/2 border-0 bg-primary text-primary-foreground shadow-md hover:bg-primary/90 disabled:opacity-40"
               />

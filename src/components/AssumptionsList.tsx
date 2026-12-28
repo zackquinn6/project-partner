@@ -17,7 +17,9 @@ import type { Phase } from '@/interfaces/Project';
 import {
   ASSUMPTION_CATEGORY_LABELS,
   ASSUMPTION_HANDLING_LABELS,
+  assumptionStatementForRun,
   markRunAssumptionViolated,
+  operationIdsInPhases,
   placeBranchOperationInRun,
   type AssumptionLevel,
   type RunAssumption,
@@ -111,7 +113,11 @@ export function AssumptionsList({
           {group.items.map((assumption) => (
             <div key={assumption.id} className="rounded-md border bg-background/50 p-2.5">
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <p className="text-sm flex-1 min-w-[12rem]">{assumption.statement}</p>
+                <p className="text-sm flex-1 min-w-[12rem]">
+                  {projectRun
+                    ? assumptionStatementForRun(assumption, operationIdsInPhases(projectRun.phases))
+                    : assumption.statement}
+                </p>
                 {canReport &&
                 assumption.violatedAt === null &&
                 assumption.excludedAt === null ? (

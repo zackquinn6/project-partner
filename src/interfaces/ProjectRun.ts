@@ -237,6 +237,10 @@ export interface ProjectRun {
     materialLeadTimes?: Record<string, number>;
     materialRiskLevel?: 'basics-only' | 'balanced' | 'contingency-on-everything';
     qualityTierPreference?: 'economy' | 'mid' | 'premium';
+    /** Shopping row id -> selected alternative row id. */
+    selectedAlternatives?: Record<string, string>;
+    /** Shopping row id -> homeowner-entered unit price. */
+    unitPrices?: Record<string, number>;
   };
 
   // Step notes saved for the workflow (JSONB mapping stepId -> note text)
@@ -246,6 +250,8 @@ export interface ProjectRun {
     events: Array<{
       id: string;
       date: string;
+      startTime?: string;
+      endTime?: string;
       phaseId: string;
       operationId?: string;
       duration: number;

@@ -194,9 +194,10 @@ CarouselItem.displayName = "CarouselItem"
 
 const CarouselPrevious = React.forwardRef<
   HTMLButtonElement,
-  React.ComponentProps<typeof Button>
->(({ className, variant = "outline", size = "icon", ...props }, ref) => {
-  const { orientation, scrollPrev, canScrollPrev } = useCarousel()
+  React.ComponentProps<typeof Button> & { hideWhenUnscrollable?: boolean }
+>(({ className, variant = "outline", size = "icon", hideWhenUnscrollable, ...props }, ref) => {
+  const { orientation, scrollPrev, canScrollPrev, canScrollNext } = useCarousel()
+  if (hideWhenUnscrollable && !canScrollPrev && !canScrollNext) return null
 
   return (
     <Button
@@ -223,9 +224,10 @@ CarouselPrevious.displayName = "CarouselPrevious"
 
 const CarouselNext = React.forwardRef<
   HTMLButtonElement,
-  React.ComponentProps<typeof Button>
->(({ className, variant = "outline", size = "icon", ...props }, ref) => {
-  const { orientation, scrollNext, canScrollNext } = useCarousel()
+  React.ComponentProps<typeof Button> & { hideWhenUnscrollable?: boolean }
+>(({ className, variant = "outline", size = "icon", hideWhenUnscrollable, ...props }, ref) => {
+  const { orientation, scrollNext, canScrollNext, canScrollPrev } = useCarousel()
+  if (hideWhenUnscrollable && !canScrollPrev && !canScrollNext) return null
 
   return (
     <Button

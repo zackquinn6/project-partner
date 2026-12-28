@@ -87,6 +87,8 @@ import {
 } from '@/utils/persistContractorAvailability';
 import type { ContractorAvailabilityShape } from '@/utils/applyAvailabilityPatches';
 import { cn } from '@/lib/utils';
+import { MissingScopeMeasurements } from './Scheduler/MissingScopeMeasurements';
+import type { ScopeMeasurementTarget } from '@/utils/scopeMeasurements';
 import { instructionLevelFromProfileSkill } from '@/utils/instructionLevelFromProfile';
 
 /** New/mid skill → Extended; high skill → Steady. */
@@ -107,6 +109,7 @@ interface ProjectSchedulerProps {
   onOpenChange: (open: boolean) => void;
   project: Project;
   projectRun: ProjectRun;
+  onOpenScopeMeasurement: (target: ScopeMeasurementTarget) => void;
 }
 interface TeamMember {
   id: string;
@@ -196,6 +199,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
   onOpenChange,
   project,
   projectRun,
+  onOpenScopeMeasurement,
 }) => {
   const {
     updateProjectRun
@@ -583,6 +587,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
         maxTotalHours: member.maxTotalHours || 40,
         weekendsOnly: member.weekendsOnly || false,
         weekdaysAfterFivePm: member.weekdaysAfterFivePm || false,
+        availabilityPreset: typeof member.availabilityPreset === 'string' ? member.availabilityPreset : undefined,
         workingHours: member.workingHours || {
           start: '09:00',
           end: '17:00'
@@ -637,9 +642,12 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     }[];
   }>({});
 
+  const [measurementSpacesLoaded, setMeasurementSpacesLoaded] = useState(false);
+
   // Load spaces with priority and sizing values when scheduler opens
   useEffect(() => {
     if (!open || !projectRun?.id) return;
+    setMeasurementSpacesLoaded(false);
 
     const loadSpaces = async () => {
       try {
@@ -664,6 +672,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
             sizingValues: sizing
           };
         }));
+        setMeasurementSpacesLoaded(true);
       } catch (error) {
         console.error('Error loading spaces for scheduler:', error);
         setSpaces([]);
@@ -1177,6 +1186,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     Object.keys(tm.availability || {}).length > 0 ||
     tm.weekendsOnly ||
     tm.weekdaysAfterFivePm ||
+    Boolean(tm.availabilityPreset) ||
     (Array.isArray(tm.blackoutDates) && tm.blackoutDates.length > 0);
 
   const addHoursToTimeString = (time: string, extraHours: number): string => {
@@ -1395,6 +1405,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
         weekdaysAfterFivePm: preset.settings.weekdaysAfterFivePm,
         workingHours: preset.settings.workingHours,
         availabilityPreset: preset.id,
+        availability: {},
       });
           } else {
       toast({
@@ -1590,6 +1601,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
         events: confirmedTasks.map(task => ({
           id: task.taskId,
           date: format(task.startTime, 'yyyy-MM-dd'),
+          startTime: task.startTime.toISOString(),
+          endTime: task.endTime.toISOString(),
           phaseId: schedulingTasks.find(t => t.id === task.taskId)?.phaseId || '',
           operationId: schedulingTasks.find(t => t.id === task.taskId)?.operationId || '',
           duration: Math.round((task.endTime.getTime() - task.startTime.getTime()) / 60000),
@@ -1609,14 +1622,16 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
       };
 
       const finishAt = finishDateFromScheduleEventsBlob(scheduleEvents);
-      const firstScheduleFinishAt =
-        projectRun.firstScheduleFinishAt ?? finishAt ?? undefined;
+      const firstScheduleFinishAt = projectRun.planningCompletedAt
+        ? (projectRun.firstScheduleFinishAt ?? finishAt ?? undefined)
+        : (finishAt ?? projectRun.firstScheduleFinishAt ?? undefined);
 
       const updatedProjectRun = {
         ...projectRun,
         schedule_optimization_method: scheduleOptimizationMethod,
         schedule_events: scheduleEvents,
         firstScheduleFinishAt,
+        ...(finishAt ? { planEndDate: finishAt } : {}),
         calendar_integration: {
           scheduledDays: confirmedTasks.reduce((acc, task) => {
             const dateKey = format(task.startTime, 'yyyy-MM-dd');
@@ -2102,6 +2117,21 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
           label="Timeline"
           detail={timelineDetail}
         />
+
+        {measurementSpacesLoaded && (
+          <MissingScopeMeasurements
+            projectRun={projectRun}
+            spaces={spaces.map((space) => ({
+              id: space.id,
+              space_name: space.space_name,
+              scale_value: space.scaleValue,
+              scale_unit: space.scaleUnit,
+              sizing_by_unit: space.sizingValues,
+            }))}
+            projectUnit={projectRun.scalingUnit ? projectRun.scalingUnit : null}
+            onOpenMeasurement={onOpenScopeMeasurement}
+          />
+        )}
 
         <ScrollArea className={cn('min-h-0 flex-1', PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME)}>
           <div className="space-y-6">

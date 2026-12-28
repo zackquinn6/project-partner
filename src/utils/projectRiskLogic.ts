@@ -177,7 +177,16 @@ function parseCondition(raw: unknown, ruleId: string): RiskRuleCondition {
 
   if (numeric && descriptor.valueType !== 'number') {
     throw new ProjectRiskRuleError(
-      `Rule ${ruleId} compares ${signal}, which is text, with ${operator}.`
+      `Rule ${ruleId} compares ${signal}, which is not numeric, with ${operator}.`
+    );
+  }
+  if (
+    descriptor.valueType === 'id_set' &&
+    operator !== 'is_any_of' &&
+    operator !== 'is_none_of'
+  ) {
+    throw new ProjectRiskRuleError(
+      `Rule ${ruleId} compares ${signal}, which is a set, with ${operator}.`
     );
   }
   if (numeric && record.values.length !== 1) {
@@ -271,16 +280,30 @@ function evaluateCondition(
     };
   }
 
+  const signalText = Array.isArray(signal.value) ? signal.value.join(', ') : String(signal.value);
   const describe = (): string =>
-    `${descriptor.label} is ${String(signal.value)}, not ${RISK_RULE_OPERATOR_LABELS[condition.operator]} ${condition.values.join(', ')}`;
+    `${descriptor.label} is ${signalText}, not ${RISK_RULE_OPERATOR_LABELS[condition.operator]} ${condition.values.join(', ')}`;
+
+  const membershipMatch = (): boolean => {
+    if (Array.isArray(signal.value)) {
+      const present = new Set(signal.value);
+      return condition.values.some((value) => typeof value === 'string' && present.has(value));
+    }
+    if (typeof signal.value !== 'string' && typeof signal.value !== 'number') {
+      throw new ProjectRiskRuleError(
+        `Rule signal ${condition.signal} is not a single value.`
+      );
+    }
+    return condition.values.includes(signal.value);
+  };
 
   switch (condition.operator) {
     case 'is_any_of':
-      return condition.values.includes(signal.value)
+      return membershipMatch()
         ? { kind: 'matched' }
         : { kind: 'not_matched', detail: describe() };
     case 'is_none_of':
-      return condition.values.includes(signal.value)
+      return membershipMatch()
         ? { kind: 'not_matched', detail: describe() }
         : { kind: 'matched' };
     case 'at_least':

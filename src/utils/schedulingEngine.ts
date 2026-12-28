@@ -288,7 +288,7 @@ export class SchedulingEngine {
     inputs: SchedulingInputs
   ): ScheduledTask[] {
     const scheduledTasks: ScheduledTask[] = [];
-    const reservedSlots = new Set<string>();
+    const reservedUntil = new Map<string, number>();
     const taskEndTimes = new Map<string, Date>();
     const conflictedTaskIds = new Set<string>();
     const hardHorizon = endOfLocalDay(
@@ -334,6 +334,36 @@ export class SchedulingEngine {
         continue;
       }
 
+      if (!task.isCalendarWait && task.estimatedHours === 0) {
+        const workerId = inputs.workers[0]?.id;
+        if (!workerId) {
+          scheduledTasks.push({
+            taskId: task.id,
+            workerId: 'unknown',
+            startTime: new Date(),
+            endTime: new Date(),
+            targetCompletionDate: new Date(),
+            latestCompletionDate: hardHorizon,
+            status: 'conflict',
+            bufferApplied: 0
+          });
+          conflictedTaskIds.add(task.id);
+          continue;
+        }
+        scheduledTasks.push({
+          taskId: task.id,
+          workerId,
+          startTime: earliestStart,
+          endTime: earliestStart,
+          targetCompletionDate: earliestStart,
+          latestCompletionDate: goal,
+          status: 'confirmed',
+          bufferApplied: 0
+        });
+        taskEndTimes.set(task.id, earliestStart);
+        continue;
+      }
+
       if (task.isCalendarWait) {
         const waitEnd = new Date(earliestStart.getTime() + taskDurationMs);
         const workerId = inputs.workers[0]?.id;
@@ -372,7 +402,7 @@ export class SchedulingEngine {
         workerType,
         earliestStart,
         hardHorizon,
-        reservedSlots,
+        reservedUntil,
         inputs
       );
 
@@ -380,9 +410,10 @@ export class SchedulingEngine {
         const selectedSlot = suitableSlots[0];
         const placement = this.placeAcrossSlots(
           selectedSlot,
+          earliestStart,
           taskDurationMs,
           availableSlots,
-          reservedSlots,
+          reservedUntil,
           hardHorizon
         );
         if (!placement) {
@@ -413,8 +444,8 @@ export class SchedulingEngine {
 
         scheduledTasks.push(scheduledTask);
         taskEndTimes.set(task.id, placement.endTime);
-        for (const key of placement.reservedKeys) {
-          reservedSlots.add(key);
+        for (const reservation of placement.reservations) {
+          reservedUntil.set(reservation.key, reservation.until);
         }
       } else {
         scheduledTasks.push({
@@ -436,21 +467,23 @@ export class SchedulingEngine {
 
   private placeAcrossSlots(
     startSlot: TimeSlot,
+    earliestStart: Date,
     taskDurationMs: number,
     availableSlots: TimeSlot[],
-    reservedSlots: Set<string>,
+    reservedUntil: Map<string, number>,
     hardHorizon: Date
-  ): { startTime: Date; endTime: Date; reservedKeys: string[] } | null {
+  ): { startTime: Date; endTime: Date; reservations: Array<{ key: string; until: number }> } | null {
     let remaining = taskDurationMs;
-    const reservedKeys: string[] = [];
+    const reservations: Array<{ key: string; until: number }> = [];
     let startTime: Date | null = null;
     let endTime: Date | null = null;
+    const placementStart = Math.max(startSlot.start.getTime(), earliestStart.getTime());
 
     const workerSlots = availableSlots
       .filter(
         (s) =>
           s.workerId === startSlot.workerId &&
-          s.start >= startSlot.start &&
+          s.end.getTime() > placementStart &&
           s.start <= hardHorizon
       )
       .sort((a, b) => a.start.getTime() - b.start.getTime());
@@ -458,22 +491,22 @@ export class SchedulingEngine {
     for (const slot of workerSlots) {
       if (remaining <= 0) break;
       const slotKey = `${slot.workerId}-${slot.start.getTime()}`;
-      if (reservedSlots.has(slotKey) && slot !== startSlot) continue;
+      const freeFrom = reservedUntil.get(slotKey) ?? slot.start.getTime();
 
-      // Work sessions may be non-contiguous across days; consume next free slots in order.
-      const usableStart = Math.max(slot.start.getTime(), startSlot.start.getTime());
+      // Work sessions may be non-contiguous across days; consume next free time in order.
+      const usableStart = Math.max(slot.start.getTime(), freeFrom, placementStart);
       const usableEnd = Math.min(slot.end.getTime(), hardHorizon.getTime());
       if (usableEnd <= usableStart) continue;
 
       const take = Math.min(remaining, usableEnd - usableStart);
       if (!startTime) startTime = new Date(usableStart);
       endTime = new Date(usableStart + take);
-      reservedKeys.push(slotKey);
+      reservations.push({ key: slotKey, until: usableStart + take });
       remaining -= take;
     }
 
     if (remaining > 0 || !startTime || !endTime) return null;
-    return { startTime, endTime, reservedKeys };
+    return { startTime, endTime, reservations };
   }
 
   private findEarliestSuitableSlots(
@@ -482,7 +515,7 @@ export class SchedulingEngine {
     workerType: 'owner' | 'helper',
     earliestStart: Date,
     hardHorizon: Date,
-    reservedSlots: Set<string>,
+    reservedUntil: Map<string, number>,
     inputs: SchedulingInputs
   ): TimeSlot[] {
     const suitableSlots: TimeSlot[] = [];
@@ -490,25 +523,29 @@ export class SchedulingEngine {
     const minContiguousMs = task.minContiguousHours * MS_PER_HOUR;
 
     for (const slot of slots) {
-      if (slot.start < earliestStart) continue;
+      if (slot.end <= earliestStart) continue;
       if (slot.start > hardHorizon) continue;
 
       const slotKey = `${slot.workerId}-${slot.start.getTime()}`;
-      if (reservedSlots.has(slotKey)) continue;
+      const freeFrom = reservedUntil.get(slotKey) ?? slot.start.getTime();
+      const usableStartMs = Math.max(slot.start.getTime(), freeFrom, earliestStart.getTime());
+      const usableEndMs = Math.min(slot.end.getTime(), hardHorizon.getTime());
+      if (usableEndMs <= usableStartMs) continue;
 
       const worker = inputs.workers.find(w => w.id === slot.workerId);
       if (!worker || worker.type !== workerType) continue;
 
-      const slotDurationMs = slot.end.getTime() - slot.start.getTime();
+      const slotDurationMs = usableEndMs - usableStartMs;
       const canFitInSlot =
-        slotDurationMs >= taskDurationMs && slotDurationMs >= minContiguousMs;
+        slotDurationMs >= taskDurationMs && slotDurationMs >= Math.min(minContiguousMs, taskDurationMs);
       const canSpanForward =
-        slotDurationMs >= minContiguousMs &&
+        slotDurationMs >= Math.min(minContiguousMs, taskDurationMs) &&
         this.canCoverDurationFromSlot(
           slot,
+          earliestStart,
           taskDurationMs,
           slots,
-          reservedSlots,
+          reservedUntil,
           hardHorizon
         );
 
@@ -523,25 +560,27 @@ export class SchedulingEngine {
 
   private canCoverDurationFromSlot(
     startSlot: TimeSlot,
+    earliestStart: Date,
     taskDurationMs: number,
     slots: TimeSlot[],
-    reservedSlots: Set<string>,
+    reservedUntil: Map<string, number>,
     hardHorizon: Date
   ): boolean {
     let remaining = taskDurationMs;
+    const placementStart = Math.max(startSlot.start.getTime(), earliestStart.getTime());
     const workerSlots = slots
       .filter(
         (s) =>
           s.workerId === startSlot.workerId &&
-          s.start >= startSlot.start &&
+          s.end.getTime() > placementStart &&
           s.start <= hardHorizon
       )
       .sort((a, b) => a.start.getTime() - b.start.getTime());
 
     for (const slot of workerSlots) {
       const slotKey = `${slot.workerId}-${slot.start.getTime()}`;
-      if (reservedSlots.has(slotKey) && slot !== startSlot) continue;
-      const usableStart = Math.max(slot.start.getTime(), startSlot.start.getTime());
+      const freeFrom = reservedUntil.get(slotKey) ?? slot.start.getTime();
+      const usableStart = Math.max(slot.start.getTime(), freeFrom, placementStart);
       const usableEnd = Math.min(slot.end.getTime(), hardHorizon.getTime());
       if (usableEnd <= usableStart) continue;
       remaining -= usableEnd - usableStart;
@@ -1002,7 +1041,7 @@ export class SchedulingEngine {
 
     const finish = plannedFinishOf(scheduledTasks);
     const riskDays = inputs.riskContingencyDays ?? 0;
-    if (finish && !meetsGoal(finish, inputs.targetCompletionDate, riskDays, conflictCount > 0)) {
+    if (finish && !meetsGoal(finish, inputs.targetCompletionDate, riskDays, false)) {
       const withRisk = new Date(finish.getTime() + riskDays * MS_PER_DAY);
       if (riskDays > 0) {
         warnings.push(

@@ -1392,6 +1392,9 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
       (id) => nextCompleted.includes(id) !== prevCompleted.includes(id)
     );
     const isStatusChange = projectRun.status !== currentProjectRun?.status;
+    const isShoppingChecklistChange =
+      shoppingChecklistUpdateFingerprint(projectRun) !==
+      shoppingChecklistUpdateFingerprint(currentProjectRun ?? projectRun);
     const requiresImmediateSave =
       isBudgetDataUpdate ||
       isIssueReportsUpdate ||
@@ -1406,7 +1409,8 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
       isCustomizationDecisionsChange ||
       isHomeIdChange ||
       isInstructionLevelPreferenceUpdate ||
-      isStatusChange;
+      isStatusChange ||
+      isShoppingChecklistChange;
     
     // For immediate saves (budget, issues, time tracking), execute right away
     // For other updates, debounce to avoid excessive database writes

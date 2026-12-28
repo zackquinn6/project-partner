@@ -2084,6 +2084,8 @@ export type Database = {
           alternates: string | null
           avg_cost_per_unit: number | null
           category: string | null
+          coverage_per_unit: number | null
+          coverage_unit: string | null
           created_at: string
           created_by: string | null
           description: string | null
@@ -2091,18 +2093,22 @@ export type Database = {
           name: string
           name_key: string
           notes: string | null
+          pack_size: number | null
           photo_url: string | null
           public_key: string
           supplier_link: string | null
           unit: string | null
           unit_size: string | null
           updated_at: string
+          waste_factor: number | null
         }
         ComputedFields: never
         Insert: {
           alternates?: string | null
           avg_cost_per_unit?: number | null
           category?: string | null
+          coverage_per_unit?: number | null
+          coverage_unit?: string | null
           created_at?: string
           created_by?: string | null
           description?: string | null
@@ -2110,17 +2116,21 @@ export type Database = {
           name: string
           name_key: string
           notes?: string | null
+          pack_size?: number | null
           photo_url?: string | null
           public_key: string
           supplier_link?: string | null
           unit?: string | null
           unit_size?: string | null
           updated_at?: string
+          waste_factor?: number | null
         }
         Update: {
           alternates?: string | null
           avg_cost_per_unit?: number | null
           category?: string | null
+          coverage_per_unit?: number | null
+          coverage_unit?: string | null
           created_at?: string
           created_by?: string | null
           description?: string | null
@@ -2128,12 +2138,14 @@ export type Database = {
           name?: string
           name_key?: string
           notes?: string | null
+          pack_size?: number | null
           photo_url?: string | null
           public_key?: string
           supplier_link?: string | null
           unit?: string | null
           unit_size?: string | null
           updated_at?: string
+          waste_factor?: number | null
         }
         Relationships: [
           {
@@ -2149,42 +2161,54 @@ export type Database = {
         Row: {
           attribute_definitions: NonNullable<Json>
           attributes: NonNullable<Json>
+          coverage_per_unit: number | null
+          coverage_unit: string | null
           created_at: string
           description: string | null
           id: string
           material_id: string
           name: string
+          pack_size: number | null
           photo_url: string | null
           public_key: string | null
           sku: string | null
           updated_at: string
+          waste_factor: number | null
         }
         ComputedFields: never
         Insert: {
           attribute_definitions?: NonNullable<Json>
           attributes?: NonNullable<Json>
+          coverage_per_unit?: number | null
+          coverage_unit?: string | null
           created_at?: string
           description?: string | null
           id?: string
           material_id: string
           name: string
+          pack_size?: number | null
           photo_url?: string | null
           public_key?: string | null
           sku?: string | null
           updated_at?: string
+          waste_factor?: number | null
         }
         Update: {
           attribute_definitions?: NonNullable<Json>
           attributes?: NonNullable<Json>
+          coverage_per_unit?: number | null
+          coverage_unit?: string | null
           created_at?: string
           description?: string | null
           id?: string
           material_id?: string
           name?: string
+          pack_size?: number | null
           photo_url?: string | null
           public_key?: string | null
           sku?: string | null
           updated_at?: string
+          waste_factor?: number | null
         }
         Relationships: [
           {
@@ -2947,6 +2971,7 @@ export type Database = {
           check_output_id: string | null
           created_at: string
           display_order: number
+          excluded_statement: string | null
           handling: string
           id: string
           project_id: string
@@ -2962,6 +2987,7 @@ export type Database = {
           check_output_id?: string | null
           created_at?: string
           display_order: number
+          excluded_statement?: string | null
           handling: string
           id?: string
           project_id: string
@@ -2976,6 +3002,7 @@ export type Database = {
           check_output_id?: string | null
           created_at?: string
           display_order?: number
+          excluded_statement?: string | null
           handling?: string
           id?: string
           project_id?: string
@@ -3549,6 +3576,7 @@ export type Database = {
           created_at: string | null
           detection_score: number | null
           display_order: number | null
+          duplicate_of_pfmea_failure_mode_id: string | null
           id: string
           impact: string | null
           implicated_item_id: string | null
@@ -3583,6 +3611,7 @@ export type Database = {
           created_at?: string | null
           detection_score?: number | null
           display_order?: number | null
+          duplicate_of_pfmea_failure_mode_id?: string | null
           id?: string
           impact?: string | null
           implicated_item_id?: string | null
@@ -3616,6 +3645,7 @@ export type Database = {
           created_at?: string | null
           detection_score?: number | null
           display_order?: number | null
+          duplicate_of_pfmea_failure_mode_id?: string | null
           id?: string
           impact?: string | null
           implicated_item_id?: string | null
@@ -3658,6 +3688,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "project_risks_duplicate_of_pfmea_failure_mode_id_fkey"
+            columns: ["duplicate_of_pfmea_failure_mode_id"]
+            isOneToOne: false
+            referencedRelation: "pfmea_failure_modes"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "project_risks_project_id_fkey"
             columns: ["project_id"]
             isOneToOne: false
@@ -3676,6 +3713,7 @@ export type Database = {
           created_at: string
           display_order: number
           excluded_at: string | null
+          excluded_statement: string | null
           handling: string
           id: string
           project_run_id: string
@@ -3697,6 +3735,7 @@ export type Database = {
           created_at?: string
           display_order: number
           excluded_at?: string | null
+          excluded_statement?: string | null
           handling: string
           id?: string
           project_run_id: string
@@ -3717,6 +3756,7 @@ export type Database = {
           created_at?: string
           display_order?: number
           excluded_at?: string | null
+          excluded_statement?: string | null
           handling?: string
           id?: string
           project_run_id?: string
@@ -3748,7 +3788,8 @@ export type Database = {
       project_run_budget_lines: {
         Row: {
           base_quantity: number
-          calculated_amount: number
+          calculated_amount: number | null
+          catalog_unit_cost: number | null
           category: string
           contingency_percent: number | null
           cost_unit: string
@@ -3765,22 +3806,24 @@ export type Database = {
           quantity_per_scaling_unit: number
           scales_with_project: boolean
           section_label: string | null
-          selected_quality_tier: string
-          selected_unit_cost: number
+          selected_quality_tier: string | null
+          selected_unit_cost: number | null
+          shopping_item_key: string | null
           source_kind: string
           template_budget_line_id: string | null
           tier_overridden: boolean
-          unit_cost_economy: number
-          unit_cost_max: number
-          unit_cost_mid: number
-          unit_cost_min: number
-          unit_cost_premium: number
+          unit_cost_economy: number | null
+          unit_cost_max: number | null
+          unit_cost_mid: number | null
+          unit_cost_min: number | null
+          unit_cost_premium: number | null
           updated_at: string
         }
         ComputedFields: never
         Insert: {
           base_quantity?: number
-          calculated_amount?: number
+          calculated_amount?: number | null
+          catalog_unit_cost?: number | null
           category?: string
           contingency_percent?: number | null
           cost_unit?: string
@@ -3797,21 +3840,23 @@ export type Database = {
           quantity_per_scaling_unit?: number
           scales_with_project?: boolean
           section_label?: string | null
-          selected_quality_tier?: string
-          selected_unit_cost?: number
+          selected_quality_tier?: string | null
+          selected_unit_cost?: number | null
+          shopping_item_key?: string | null
           source_kind?: string
           template_budget_line_id?: string | null
           tier_overridden?: boolean
-          unit_cost_economy?: number
-          unit_cost_max?: number
-          unit_cost_mid?: number
-          unit_cost_min?: number
-          unit_cost_premium?: number
+          unit_cost_economy?: number | null
+          unit_cost_max?: number | null
+          unit_cost_mid?: number | null
+          unit_cost_min?: number | null
+          unit_cost_premium?: number | null
           updated_at?: string
         }
         Update: {
           base_quantity?: number
-          calculated_amount?: number
+          calculated_amount?: number | null
+          catalog_unit_cost?: number | null
           category?: string
           contingency_percent?: number | null
           cost_unit?: string
@@ -3828,16 +3873,17 @@ export type Database = {
           quantity_per_scaling_unit?: number
           scales_with_project?: boolean
           section_label?: string | null
-          selected_quality_tier?: string
-          selected_unit_cost?: number
+          selected_quality_tier?: string | null
+          selected_unit_cost?: number | null
+          shopping_item_key?: string | null
           source_kind?: string
           template_budget_line_id?: string | null
           tier_overridden?: boolean
-          unit_cost_economy?: number
-          unit_cost_max?: number
-          unit_cost_mid?: number
-          unit_cost_min?: number
-          unit_cost_premium?: number
+          unit_cost_economy?: number | null
+          unit_cost_max?: number | null
+          unit_cost_mid?: number | null
+          unit_cost_min?: number | null
+          unit_cost_premium?: number | null
           updated_at?: string
         }
         Relationships: [
@@ -6882,6 +6928,19 @@ export type Database = {
       accept_project_owner_invitation: {
         Args: { p_invitation_id: string }
         Returns: Json
+      }
+      broken_risk_references: {
+        Args: { p_project_id: string }
+        Returns: {
+          source: string
+          risk_id: string
+          project_id: string
+          operation_step_id: string | null
+          step_title: string | null
+          item_kind: string | null
+          item_id: string | null
+          risk_title: string | null
+        }[]
       }
       acknowledge_project_run_assumptions: {
         Args: { p_run_id: string }

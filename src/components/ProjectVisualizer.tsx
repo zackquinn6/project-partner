@@ -9,6 +9,7 @@ import {
 } from '@/utils/projectTimeEstimation';
 import {
   aggregatePfmeaMetrics,
+  type PfmeaAggregateMetrics,
   type PfmeaFailureModeLike,
 } from '@/utils/pfmeaRiskMetrics';
 import { useActionPriorityTable } from '@/hooks/useActionPriorityTable';
@@ -29,6 +30,53 @@ type ProjectRiskRow = {
   budget_impact_high: number | null;
   severity: string | null;
 };
+
+type RunVisualizerRisk = {
+  operation_step_id: string | null;
+  severity: string | null;
+  excluded_by_customization: boolean;
+  hidden_from_register: boolean;
+};
+
+function runRiskSeverity(severity: string | null): 'high' | 'medium' | 'low' {
+  if (severity === 'high' || severity === 'medium' || severity === 'low') return severity;
+  throw new Error('Run risk severity is missing');
+}
+
+function metricsFromRunRisks(
+  risks: RunVisualizerRisk[],
+  stepIds: Set<string> | null,
+  runStepIds: Set<string>,
+): PfmeaAggregateMetrics {
+  let high = 0;
+  let medium = 0;
+  let low = 0;
+  let lineCount = 0;
+  for (const risk of risks) {
+    if (risk.excluded_by_customization || risk.hidden_from_register) continue;
+    if (risk.operation_step_id) {
+      if (!runStepIds.has(risk.operation_step_id)) continue;
+      if (stepIds && !stepIds.has(risk.operation_step_id)) continue;
+    } else if (stepIds) {
+      continue;
+    }
+    const severity = runRiskSeverity(risk.severity);
+    lineCount += 1;
+    if (severity === 'high') high += 1;
+    else if (severity === 'medium') medium += 1;
+    else low += 1;
+  }
+  return {
+    maxRpn: null,
+    lineCount,
+    uniqueRpnCount: 0,
+    high,
+    medium,
+    low,
+    failureModeCount: lineCount,
+    preventionGapCount: 0,
+  };
+}
 
 type RiskRadarSummary = {
   totalMerged: number;
@@ -87,6 +135,16 @@ function formatLowMedHigh(low: number, medium: number, high: number): string {
 
 function formatCurrency(n: number): string {
   return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n);
+}
+
+function highestHomeownerRisk(
+  metrics: { high: number; medium: number; low: number } | null | undefined
+): string {
+  if (!metrics) return '-';
+  if (metrics.high > 0) return 'High';
+  if (metrics.medium > 0) return 'Medium';
+  if (metrics.low > 0) return 'Low';
+  return 'None';
 }
 
 function summarizeRiskRadarRows(merged: ProjectRiskRow[]): RiskRadarSummary {
@@ -150,6 +208,8 @@ export interface ProjectVisualizerProps {
   phases: unknown;
   typicalProjectSize: number | null;
   scalingUnit: string | null;
+  projectRunId?: string | null;
+  runScoped?: boolean;
 }
 
 export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
@@ -158,9 +218,12 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
   phases: phasesRaw,
   typicalProjectSize,
   scalingUnit,
+  projectRunId = null,
+  runScoped = false,
 }) => {
   const [mode, setMode] = useState<ViewMode>('phases');
   const [failureModes, setFailureModes] = useState<PfmeaFailureModeLike[]>([]);
+  const [runRisks, setRunRisks] = useState<RunVisualizerRisk[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [riskRadarSummary, setRiskRadarSummary] = useState<
@@ -174,6 +237,13 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
   const stripRef = useRef<HTMLDivElement>(null);
 
   const phases = useMemo(() => (isPhaseArray(phasesRaw) ? phasesRaw : []), [phasesRaw]);
+  const runStepIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const phase of phases) {
+      for (const id of collectStepIdsFromPhase(phase)) ids.add(id);
+    }
+    return ids;
+  }, [phases]);
 
   const { table: actionPriorityTable } = useActionPriorityTable();
 
@@ -181,6 +251,18 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
     setLoading(true);
     setError(null);
     try {
+      if (runScoped) {
+        if (!projectRunId) throw new Error('A project run is required for the homeowner visualizer.');
+        const { data, error: runRiskError } = await supabase
+          .from('project_run_risks')
+          .select('operation_step_id, severity, excluded_by_customization, hidden_from_register')
+          .eq('project_run_id', projectRunId);
+        if (runRiskError) throw runRiskError;
+        setRunRisks((data ?? []) as RunVisualizerRisk[]);
+        setFailureModes([]);
+        return;
+      }
+
       const { data, error: fmError } = await supabase
         .from('pfmea_failure_modes')
         .select(
@@ -198,19 +280,50 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
 
       if (fmError) throw fmError;
       setFailureModes((data ?? []) as PfmeaFailureModeLike[]);
+      setRunRisks([]);
     } catch (e) {
       console.error(e);
-      setError('Failed to load PFMEA data');
+      setError(runScoped ? 'Failed to load step risks' : 'Failed to load PFMEA data');
       setFailureModes([]);
+      setRunRisks([]);
     } finally {
       setLoading(false);
     }
-  }, [projectId]);
+  }, [projectId, projectRunId, runScoped]);
 
   const loadRiskRadarSummary = useCallback(async () => {
     setRiskRadarLoading(true);
     setRiskRadarError(null);
     try {
+      if (runScoped) {
+        if (!projectRunId) throw new Error('A project run is required for the homeowner visualizer.');
+        const { data, error: runRiskError } = await supabase
+          .from('project_run_risks')
+          .select(
+            'schedule_impact_low_days, schedule_impact_high_days, budget_impact_low, budget_impact_high, severity, risk_title, operation_step_id, excluded_by_customization, hidden_from_register'
+          )
+          .eq('project_run_id', projectRunId)
+          .order('display_order', { ascending: true });
+        if (runRiskError) throw runRiskError;
+        const visible = ((data ?? []) as Array<ProjectRiskRow & {
+          risk_title: string;
+          operation_step_id: string | null;
+          excluded_by_customization: boolean;
+          hidden_from_register: boolean;
+        }>).filter((row) => {
+          if (row.excluded_by_customization || row.hidden_from_register) return false;
+          if (row.operation_step_id && !runStepIds.has(row.operation_step_id)) return false;
+          return true;
+        });
+        const base = summarizeRiskRadarRows(visible);
+        setRiskRadarSummary({
+          ...base,
+          generalCount: visible.filter((row) => row.operation_step_id == null).length,
+          projectSpecificCount: visible.filter((row) => row.operation_step_id != null).length,
+        });
+        return;
+      }
+
       const riskSelect =
         'schedule_impact_low_days, schedule_impact_high_days, budget_impact_low, budget_impact_high, severity';
 
@@ -274,7 +387,7 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
     } finally {
       setRiskRadarLoading(false);
     }
-  }, [projectId]);
+  }, [projectId, projectRunId, runScoped, runStepIds]);
 
   useEffect(() => {
     void loadFailureModes();
@@ -297,6 +410,7 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
 
   const aggregateForStepIds = useCallback(
     (stepIds: Set<string>) => {
+      if (runScoped) return metricsFromRunRisks(runRisks, stepIds, runStepIds);
       if (!actionPriorityTable) return null;
       const list: PfmeaFailureModeLike[] = [];
       for (const sid of stepIds) {
@@ -305,15 +419,17 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
       }
       return aggregatePfmeaMetrics(list, actionPriorityTable, 'quality');
     },
-    [failureModesByStep, actionPriorityTable]
+    [failureModesByStep, actionPriorityTable, runScoped, runRisks, runStepIds]
   );
 
   const projectPfmeaTotals = useMemo(
-    () =>
-      actionPriorityTable
+    () => {
+      if (runScoped) return metricsFromRunRisks(runRisks, null, runStepIds);
+      return actionPriorityTable
         ? aggregatePfmeaMetrics(failureModes, actionPriorityTable, 'quality')
-        : null,
-    [failureModes, actionPriorityTable]
+        : null;
+    },
+    [failureModes, actionPriorityTable, runScoped, runRisks, runStepIds]
   );
 
   const scalingLabel = formatScalingUnit(scalingUnit ?? undefined);
@@ -400,7 +516,7 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
             : null;
         out.push({
           key: op.id,
-          title: `${phase.name} — ${operationDisplayName(op as Operation & { operation_name?: string })}`,
+          title: `${phase.name} - ${operationDisplayName(op as Operation & { operation_name?: string })}`,
           metrics,
           timePerUnit: te.timePerUnit,
           fixed: te.fixedTime,
@@ -462,15 +578,21 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
             <div className="space-y-2 border-b bg-muted/40 px-2 py-2">
               <div className="grid grid-cols-3 gap-1.5 text-center">
                 <div>
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Max RPN</div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    {runScoped ? 'Highest risk' : 'Max RPN'}
+                  </div>
                   <div className="text-lg font-bold tabular-nums text-foreground">
-                    {col.metrics?.maxRpn ?? '–'}
+                    {runScoped
+                      ? highestHomeownerRisk(col.metrics)
+                      : (col.metrics?.maxRpn ?? '-')}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Quality lines</div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    {runScoped ? 'Risk items' : 'Quality lines'}
+                  </div>
                   <div className="text-lg font-bold tabular-nums text-foreground">
-                    {col.metrics?.lineCount ?? '–'}
+                    {col.metrics?.lineCount ?? '-'}
                   </div>
                 </div>
                 <div className="flex flex-col items-stretch justify-center">
@@ -478,10 +600,10 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
                     <thead>
                       <tr>
                         <th className="border-b border-border/60 px-0.5 py-0.5 font-semibold uppercase tracking-wide text-muted-foreground">
-                          Hi
+                          {runScoped ? 'High' : 'Hi'}
                         </th>
                         <th className="border-b border-border/60 px-0.5 py-0.5 font-semibold uppercase tracking-wide text-muted-foreground">
-                          Med
+                          {runScoped ? 'Medium' : 'Med'}
                         </th>
                         <th className="border-b border-border/60 px-0.5 py-0.5 font-semibold uppercase tracking-wide text-muted-foreground">
                           Low
@@ -491,13 +613,13 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
                     <tbody>
                       <tr>
                         <td className="px-0.5 py-0.5 font-bold tabular-nums text-destructive-soft">
-                          {col.metrics?.high ?? '–'}
+                          {col.metrics?.high ?? '-'}
                         </td>
                         <td className="px-0.5 py-0.5 font-bold tabular-nums text-warning-soft">
-                          {col.metrics?.medium ?? '–'}
+                          {col.metrics?.medium ?? '-'}
                         </td>
                         <td className="px-0.5 py-0.5 font-bold tabular-nums text-success">
-                          {col.metrics?.low ?? '–'}
+                          {col.metrics?.low ?? '-'}
                         </td>
                       </tr>
                     </tbody>
@@ -525,13 +647,15 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
                 )}
               </div>
               <div>
-                <div className="mb-0.5 font-medium text-muted-foreground">Typical project</div>
+                <div className="mb-0.5 font-medium text-muted-foreground">
+                  {runScoped ? 'This project' : 'Typical project'}
+                </div>
                 {col.typical ? (
                   <div className="font-mono text-[11px] text-foreground">
                     {formatLowMedHigh(col.typical.low, col.typical.medium, col.typical.high)}
                   </div>
                 ) : (
-                  <div className="text-[11px] text-muted-foreground">—</div>
+                  <div className="text-[11px] text-muted-foreground">-</div>
                 )}
               </div>
             </div>
@@ -553,45 +677,51 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
           <span className="text-muted-foreground">
             {typicalProjectSize != null && typicalProjectSize > 0 ? (
               <>
-                Typical <span className="font-medium text-foreground">{typicalProjectSize}</span> {scalingLabel}
+                {runScoped ? 'Size' : 'Typical'} <span className="font-medium text-foreground">{typicalProjectSize}</span> {scalingLabel}
               </>
             ) : (
-              'No typical size'
+              runScoped ? 'No project size' : 'No typical size'
             )}
           </span>
           <span className="text-muted-foreground/70">·</span>
           <span className="text-muted-foreground">
-            Scale <span className="font-mono text-[10px] text-foreground/90">{scalingUnit ?? '—'}</span>
+            Scale <span className="font-mono text-[10px] text-foreground/90">{scalingUnit ?? '-'}</span>
           </span>
         </div>
 
         <div className="mt-1.5 grid grid-cols-1 gap-1.5 sm:grid-cols-3 sm:gap-2">
           <div className="rounded border border-border/50 bg-muted/20 px-1.5 py-1">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">PFMEA</div>
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              {runScoped ? 'Step risks' : 'PFMEA'}
+            </div>
             <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0 font-mono text-[11px] tabular-nums leading-none">
               <span>
-                RPN{' '}
+                {runScoped ? 'Highest' : 'RPN'}{' '}
                 <span className="font-bold text-foreground">
-                  {loading ? '…' : (projectPfmeaTotals?.maxRpn ?? '–')}
+                  {loading
+                    ? '...'
+                    : runScoped
+                      ? highestHomeownerRisk(projectPfmeaTotals)
+                      : (projectPfmeaTotals?.maxRpn ?? '-')}
                 </span>
               </span>
               <span className="text-muted-foreground/40">|</span>
               <span>
-                Lines{' '}
+                {runScoped ? 'Items' : 'Lines'}{' '}
                 <span className="font-bold text-foreground">
-                  {loading ? '…' : (projectPfmeaTotals?.lineCount ?? '–')}
+                  {loading ? '...' : (projectPfmeaTotals?.lineCount ?? '-')}
                 </span>
               </span>
             </div>
             <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] font-semibold tabular-nums leading-none">
               <span className="text-destructive-soft">
-                H {loading ? '…' : (projectPfmeaTotals?.high ?? '–')}
+                {runScoped ? 'High' : 'H'} {loading ? '...' : (projectPfmeaTotals?.high ?? '-')}
               </span>
               <span className="text-warning-soft">
-                M {loading ? '…' : (projectPfmeaTotals?.medium ?? '–')}
+                {runScoped ? 'Medium' : 'M'} {loading ? '...' : (projectPfmeaTotals?.medium ?? '-')}
               </span>
               <span className="text-success">
-                L {loading ? '…' : (projectPfmeaTotals?.low ?? '–')}
+                {runScoped ? 'Low' : 'L'} {loading ? '...' : (projectPfmeaTotals?.low ?? '-')}
               </span>
             </div>
           </div>
@@ -619,7 +749,7 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
                   {typicalTotalHours ? (
                     formatLowMedHigh(typicalTotalHours.low, typicalTotalHours.medium, typicalTotalHours.high)
                   ) : (
-                    <span className="text-muted-foreground">—</span>
+                    <span className="text-muted-foreground">-</span>
                   )}
                 </div>
                 {timeBreakdown.incorporatedPhases.length > 0 ? (
@@ -640,28 +770,61 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
               <div className="mt-0.5 space-y-0.5 text-[10px] leading-tight">
                 <div className="font-mono tabular-nums">
                   <span className="font-semibold text-foreground">{riskRadarSummary.totalMerged}</span>
-                  <span className="text-muted-foreground"> reg · </span>
-                  <span>
-                    G{riskRadarSummary.generalCount}+P{riskRadarSummary.projectSpecificCount}
-                  </span>
+                  {runScoped ? (
+                    <span className="text-muted-foreground">
+                      {' '}
+                      risks, {riskRadarSummary.generalCount} project-wide, {riskRadarSummary.projectSpecificCount} for this work
+                    </span>
+                  ) : (
+                    <>
+                      <span className="text-muted-foreground"> reg · </span>
+                      <span>
+                        G{riskRadarSummary.generalCount}+P{riskRadarSummary.projectSpecificCount}
+                      </span>
+                    </>
+                  )}
                 </div>
                 <div className="tabular-nums">
-                  <span className="font-semibold text-destructive-soft">H{riskRadarSummary.severityHigh}</span>
-                  <span className="text-muted-foreground"> </span>
-                  <span className="font-semibold text-warning-soft">M{riskRadarSummary.severityMedium}</span>
-                  <span className="text-muted-foreground"> </span>
-                  <span className="font-semibold text-success">L{riskRadarSummary.severityLow}</span>
-                  <span className="text-muted-foreground"> </span>
-                  <span className="font-semibold text-muted-foreground">∅{riskRadarSummary.severityUnset}</span>
+                  {runScoped ? (
+                    <>
+                      <span className="font-semibold text-destructive-soft">High {riskRadarSummary.severityHigh}</span>
+                      <span className="text-muted-foreground"> </span>
+                      <span className="font-semibold text-warning-soft">Medium {riskRadarSummary.severityMedium}</span>
+                      <span className="text-muted-foreground"> </span>
+                      <span className="font-semibold text-success">Low {riskRadarSummary.severityLow}</span>
+                      {riskRadarSummary.severityUnset > 0 ? (
+                        <>
+                          <span className="text-muted-foreground"> </span>
+                          <span className="font-semibold text-muted-foreground">
+                            Unrated {riskRadarSummary.severityUnset}
+                          </span>
+                        </>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-semibold text-destructive-soft">H{riskRadarSummary.severityHigh}</span>
+                      <span className="text-muted-foreground"> </span>
+                      <span className="font-semibold text-warning-soft">M{riskRadarSummary.severityMedium}</span>
+                      <span className="text-muted-foreground"> </span>
+                      <span className="font-semibold text-success">L{riskRadarSummary.severityLow}</span>
+                      <span className="text-muted-foreground"> </span>
+                      <span className="font-semibold text-muted-foreground">∅{riskRadarSummary.severityUnset}</span>
+                    </>
+                  )}
                 </div>
                 <div className="font-mono text-[10px] text-muted-foreground">
                   {riskRadarSummary.risksWithSchedule > 0
-                    ? `Δ ${riskRadarSummary.scheduleDaysLowSum}–${riskRadarSummary.scheduleDaysHighSum}d · ${riskRadarSummary.risksWithSchedule} w/sched`
-                    : 'Δ —'}
+                    ? `${runScoped ? 'Schedule' : 'Δ'} ${riskRadarSummary.scheduleDaysLowSum}-${riskRadarSummary.scheduleDaysHighSum}d · ${riskRadarSummary.risksWithSchedule} ${runScoped ? 'with schedule' : 'w/sched'}`
+                    : runScoped
+                      ? 'No schedule impact listed'
+                      : 'Δ -'}
                   <span className="text-muted-foreground/50"> · </span>
                   {riskRadarSummary.risksWithBudget > 0
-                    ? `${formatCurrency(riskRadarSummary.budgetLowSum)}–${formatCurrency(riskRadarSummary.budgetHighSum)} · ${riskRadarSummary.risksWithBudget} w/$`
-                    : '$ —'}
+                    ? `${formatCurrency(riskRadarSummary.budgetLowSum)}-${formatCurrency(riskRadarSummary.budgetHighSum)} · ${riskRadarSummary.risksWithBudget} ${runScoped ? 'with cost' : 'w/$'}`
+                    : runScoped
+                      ? 'No cost impact listed'
+                      : '$ -'}
                 </div>
               </div>
             ) : !riskRadarLoading ? (
@@ -714,7 +877,7 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
         {loading && (
           <div className="flex h-48 items-center justify-center gap-2 text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" />
-            Loading PFMEA…
+            {runScoped ? 'Loading risks...' : 'Loading PFMEA...'}
           </div>
         )}
         {!loading && error && (

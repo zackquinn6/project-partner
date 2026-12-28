@@ -19,6 +19,12 @@ import {
   type QualityGoal,
 } from '@/utils/qualityGoal';
 import { isActionPriority } from '@/utils/riskDimensions';
+import { calendarDateKey, parseCalendarDate } from '@/utils/calendarDate';
+import { finishDateFromScheduleEventsBlob } from '@/utils/estimatedFinishDate';
+import { findUnscheduledProjectSteps } from '@/utils/unscheduledProjectSteps';
+import { loadRunBudgetLines } from '@/utils/projectBudgetSync';
+import { loadShoppingRollupForRun } from '@/utils/shoppingPlan';
+import { readShoppingPreferences, shoppingSummaryCounts } from '@/utils/shoppingRollup';
 
 function phaseTitle(phases: Phase[], phaseId: string): string {
   const p = phases.find((ph) => ph.id === phaseId);
@@ -88,6 +94,7 @@ export interface PlanningConfirmationStepProps {
   shoppingMaterialRiskLevel?: ShoppingMaterialRiskLevel | null;
   shoppingQualityTier?: ShoppingQualityTier | null;
   shoppingOrderedItemCount?: number | null;
+  shoppingListedItemCount?: number | null;
   onOpenTool?: (toolId: PlanningToolId) => void;
 }
 
@@ -101,9 +108,7 @@ function formatMoney(amount: number): string {
 
 function formatTimelineDate(value: string | Date | null | undefined): string | null {
   if (value === undefined || value === null || value === '') return null;
-  const d = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(d.getTime())) return typeof value === 'string' ? value : null;
-  return format(d, 'MMM d, yyyy');
+  return format(parseCalendarDate(value), 'MMM d, yyyy');
 }
 
 function severityToTriage(value: unknown): 'high' | 'medium' | 'low' | null {
@@ -137,6 +142,7 @@ export function PlanningConfirmationStep({
   shoppingMaterialRiskLevel = null,
   shoppingQualityTier = null,
   shoppingOrderedItemCount = null,
+  shoppingListedItemCount = null,
   onOpenTool,
 }: PlanningConfirmationStepProps) {
   const { currentProjectRun } = useProject();
@@ -249,8 +255,16 @@ export function PlanningConfirmationStep({
 
   const originalTimelineLabel = formatTimelineDate(initialTimeline);
   const scheduledTimelineLabel = formatTimelineDate(scheduledTimelineEnd);
+  const initialBudgetAmount =
+    initialBudget !== undefined && initialBudget !== null && String(initialBudget).trim() !== ''
+      ? Number(String(initialBudget).replace(/[$,]/g, '').trim())
+      : null;
   const originalBudgetLabel =
-    initialBudget !== undefined && initialBudget !== '' ? initialBudget.trim() : null;
+    initialBudgetAmount === null
+      ? null
+      : Number.isFinite(initialBudgetAmount)
+        ? formatMoney(initialBudgetAmount)
+        : String(initialBudget).trim();
   const calculatedBudgetLabel =
     calculatedBudgetTotal !== null && !Number.isNaN(calculatedBudgetTotal)
       ? formatMoney(calculatedBudgetTotal)
@@ -357,6 +371,158 @@ export function PlanningConfirmationStep({
     };
   }, [projectRunId, riskToolSelected]);
 
+  const [baselineFinish, setBaselineFinish] = useState<Date | null>(null);
+  const [baselineError, setBaselineError] = useState(false);
+  const firstScheduleFinishTime = currentProjectRun?.firstScheduleFinishAt
+    ? new Date(currentProjectRun.firstScheduleFinishAt).getTime()
+    : null;
+
+  useEffect(() => {
+    setBaselineFinish(null);
+    setBaselineError(false);
+    if (!projectRunId || firstScheduleFinishTime === null) return;
+    let cancelled = false;
+    void (async () => {
+      const { data, error } = await supabase
+        .from('project_run_schedule_revisions')
+        .select('schedule_events, finish_at')
+        .eq('project_run_id', projectRunId)
+        .eq('finish_at', new Date(firstScheduleFinishTime).toISOString())
+        .order('created_at', { ascending: true })
+        .limit(1);
+      if (cancelled) return;
+      if (error) {
+        console.error('Could not load original schedule', error);
+        setBaselineError(true);
+        return;
+      }
+      if (data && data.length > 0) {
+        const raw = data[0].schedule_events;
+        const blob = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        const finish = finishDateFromScheduleEventsBlob(blob as Record<string, unknown> | null);
+        if (!finish) {
+          setBaselineError(true);
+          return;
+        }
+        setBaselineFinish(finish);
+      } else {
+        // The baseline may have been locked by a scheduler save whose revision
+        // recorded a different value; retain the locked baseline in that case.
+        setBaselineFinish(new Date(firstScheduleFinishTime));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectRunId, firstScheduleFinishTime]);
+
+  const [listedShoppingCount, setListedShoppingCount] = useState<number | null>(shoppingListedItemCount);
+  const [orderedShoppingCount, setOrderedShoppingCount] = useState<number | null>(shoppingOrderedItemCount);
+  const [missingPriceCount, setMissingPriceCount] = useState<number | null>(null);
+  const [budgetCheckError, setBudgetCheckError] = useState(false);
+
+  useEffect(() => {
+    if (!currentProjectRun?.id || !shoppingToolSelected) return;
+    let cancelled = false;
+    void loadShoppingRollupForRun(currentProjectRun)
+      .then((rollup) => {
+        if (cancelled) return;
+        const preferences = readShoppingPreferences(currentProjectRun.shopping_checklist_data);
+        const counts = shoppingSummaryCounts(rollup, new Set(preferences.orderedItemIds));
+        setListedShoppingCount(counts.listedItemCount);
+        setOrderedShoppingCount(counts.orderedItemCount);
+      })
+      .catch((error) => {
+        console.error('Could not load shopping counts', error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProjectRun, shoppingToolSelected]);
+
+  useEffect(() => {
+    if (!projectRunId || !budgetToolSelected) return;
+    let cancelled = false;
+    loadRunBudgetLines(projectRunId)
+      .then((lines) => {
+        if (cancelled) return;
+        setBudgetCheckError(false);
+        setMissingPriceCount(
+          lines.filter((line) => line.selected_unit_cost === null || line.calculated_amount === null).length
+        );
+      })
+      .catch((error) => {
+        console.error('Could not check budget prices', error);
+        if (!cancelled) setBudgetCheckError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectRunId, budgetToolSelected, calculatedBudgetTotal]);
+
+  const warnings: Array<{ key: string; text: string; toolId: PlanningToolId; action: string }> = [];
+  if (budgetToolSelected) {
+    if (missingPriceCount !== null && missingPriceCount > 0) {
+      warnings.push({
+        key: 'prices',
+        text: `${missingPriceCount} budget ${missingPriceCount === 1 ? 'item needs' : 'items need'} a price. The plan total is incomplete.`,
+        toolId: 'budget',
+        action: 'Open Budget',
+      });
+    }
+    if (
+      initialBudgetAmount !== null &&
+      Number.isFinite(initialBudgetAmount) &&
+      calculatedBudgetTotal !== null &&
+      calculatedBudgetTotal > initialBudgetAmount
+    ) {
+      warnings.push({
+        key: 'budget',
+        text: `The plan is ${formatMoney(calculatedBudgetTotal - initialBudgetAmount)} over your kickoff budget.`,
+        toolId: 'budget',
+        action: 'Open Budget',
+      });
+    }
+  }
+  if (scheduleToolSelected && currentProjectRun) {
+    if (scheduledTimelineEnd) {
+      const finish = calendarDateKey(scheduledTimelineEnd);
+      const latest = currentProjectRun.latest_acceptable_date;
+      if (latest && finish > calendarDateKey(parseCalendarDate(latest))) {
+        warnings.push({
+          key: 'deadline',
+          text: `The schedule finishes after your latest acceptable date, ${formatTimelineDate(latest)}.`,
+          toolId: 'schedule',
+          action: 'Open Schedule',
+        });
+      } else if (initialTimeline && finish > calendarDateKey(parseCalendarDate(initialTimeline))) {
+        warnings.push({
+          key: 'goal',
+          text: `The schedule finishes after your goal date, ${formatTimelineDate(initialTimeline)}.`,
+          toolId: 'schedule',
+          action: 'Open Schedule',
+        });
+      }
+    }
+    const spaces = (Array.isArray(decisions.spaces) ? decisions.spaces : []).map((space) => {
+      const record = space as Record<string, unknown>;
+      return {
+        id: String(record.id),
+        name: typeof record.space_name === 'string' ? record.space_name : '',
+      };
+    });
+    const unscheduled = findUnscheduledProjectSteps(phases, currentProjectRun, spaces);
+    if (unscheduled.length > 0) {
+      warnings.push({
+        key: 'unscheduled',
+        text: `${unscheduled.length} ${unscheduled.length === 1 ? 'step is' : 'steps are'} not scheduled: ${unscheduled.map((step) => step.title).join(', ')}.`,
+        toolId: 'schedule',
+        action: 'Open Schedule',
+      });
+    }
+  }
+  const projectStarted = Boolean(currentProjectRun?.planningCompletedAt);
+
   const shoppingSummaryParts: string[] = [];
   if (
     shoppingMaterialRiskLevel != null &&
@@ -370,9 +536,14 @@ export function PlanningConfirmationStep({
   ) {
     shoppingSummaryParts.push(QUALITY_TIER_LABELS[shoppingQualityTier]);
   }
-  if (shoppingOrderedItemCount != null && shoppingOrderedItemCount > 0) {
+  if (listedShoppingCount != null) {
     shoppingSummaryParts.push(
-      `${shoppingOrderedItemCount} item${shoppingOrderedItemCount === 1 ? '' : 's'} listed`
+      `${listedShoppingCount} listed`
+    );
+  }
+  if (orderedShoppingCount != null) {
+    shoppingSummaryParts.push(
+      `${orderedShoppingCount} ordered`
     );
   }
 
@@ -400,11 +571,31 @@ export function PlanningConfirmationStep({
         <CardHeader className="p-3 sm:p-4">
           <CardTitle className="text-base sm:text-lg">Planning Summary</CardTitle>
           <p className="text-sm text-muted-foreground">
-            Starting the project locks this plan as your baseline. Reflect on kickoff goals, then start, or edit the plan
-            for any incomplete tools.
+            {projectStarted
+              ? 'This project has started. Its original plan remains the baseline for tracking changes.'
+              : 'Starting the project locks this plan as your baseline. Reflect on kickoff goals, then start, or edit the plan for any incomplete tools.'}
           </p>
         </CardHeader>
         <CardContent className="space-y-3 p-3 pt-0 sm:p-4 sm:pt-0">
+          {(warnings.length > 0 || budgetCheckError) && (
+            <section aria-label="Plan warnings" className={cn('rounded-md border px-3 py-2', PLANNING_TOOL_WARNING_SURFACE_CLASSNAME)}>
+              <ul className="space-y-2 text-sm">
+                {warnings.map((warning) => (
+                  <li key={warning.key} className="flex flex-wrap items-start justify-between gap-2">
+                    <span className="min-w-0 flex-1">{warning.text}</span>
+                    <button
+                      type="button"
+                      className="shrink-0 font-medium text-primary underline underline-offset-2"
+                      onClick={() => onOpenTool?.(warning.toolId)}
+                    >
+                      {warning.action}
+                    </button>
+                  </li>
+                ))}
+                {budgetCheckError && <li>Could not check the budget for missing prices.</li>}
+              </ul>
+            </section>
+          )}
           <div className="flex flex-col gap-4 md:flex-row md:items-start md:gap-6">
             <section className="shrink-0">
               <h3 className="mb-1.5 text-sm font-semibold text-foreground">Planning checklist</h3>
@@ -480,6 +671,26 @@ export function PlanningConfirmationStep({
                             )}
                           </p>
                         </div>
+                        {currentProjectRun?.latest_acceptable_date ? (
+                          <div>
+                            <p className="text-xs text-muted-foreground">Latest acceptable date</p>
+                            <p className="font-medium text-foreground">
+                              {formatTimelineDate(currentProjectRun.latest_acceptable_date)}
+                            </p>
+                          </div>
+                        ) : null}
+                        {currentProjectRun?.firstScheduleFinishAt ? (
+                          <div>
+                            <p className="text-xs text-muted-foreground">Original scheduled finish</p>
+                            <p className="font-medium text-foreground">
+                              {baselineError
+                                ? 'Could not load original schedule'
+                                : baselineFinish
+                                  ? formatTimelineDate(baselineFinish)
+                                  : 'Loading...'}
+                            </p>
+                          </div>
+                        ) : null}
                       </div>
                     ) : null}
 
@@ -676,7 +887,7 @@ export function PlanningConfirmationStep({
             </div>
           </div>
 
-          {selectedTools.length === 0 ? null : (
+          {selectedTools.length === 0 || projectStarted ? null : (
             <>
               <Separator />
               <p className="text-xs text-muted-foreground">
