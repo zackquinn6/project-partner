@@ -177,20 +177,20 @@ export default function DIYSurveyPopup({
 
             const toolsMap = new Map((tools || []).map((t: any) => [t.id, t.name]));
 
-            const toolsList = variations.map((variation: any) => {
-              // Extract tool name and variant from variation name
-              // Variation name format is typically "Tool Name | Variant" or just "Tool Name"
+            const seenCore = new Set<string>();
+            const toolsList = variations.flatMap((variation: any) => {
+              const coreId = String(variation.core_item_id ?? '');
+              if (!coreId || seenCore.has(coreId)) return [];
+              seenCore.add(coreId);
               const parts = variation.name.split('|').map((s: string) => s.trim());
               const toolName = parts[0];
-              const variant = parts.length > 1 ? parts[1] : '';
               const coreToolName = toolsMap.get(variation.core_item_id) || toolName;
-              
-              return {
+              return [{
                 id: variation.id,
                 name: coreToolName,
-                variant: variant,
+                variant: '',
                 core_item_id: variation.core_item_id
-              };
+              }];
             });
             setQuickAddToolsList(toolsList);
           }
@@ -1036,7 +1036,10 @@ export default function DIYSurveyPopup({
                         <div className="w-1/3 bg-black"></div>
                       </div>
                       <Slider
+                        aria-label="Skill level"
                         value={[skillLevelSliderValue]}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onWheel={(event) => event.preventDefault()}
                         onValueChange={(value) => {
                           // Store continuous value for smooth slider movement
                           const sliderValue = value[0];
@@ -1096,7 +1099,10 @@ export default function DIYSurveyPopup({
                         <div className="w-1/3 bg-black"></div>
                       </div>
                       <Slider
+                        aria-label="Physical capability"
                         value={[physicalCapabilitySliderValue]}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onWheel={(event) => event.preventDefault()}
                         onValueChange={(value) => {
                           // Store continuous value for smooth slider movement
                           const sliderValue = value[0];

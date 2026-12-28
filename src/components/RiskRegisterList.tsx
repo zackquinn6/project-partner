@@ -164,7 +164,7 @@ function ImpactIfItDoesContent({ risk }: { risk: RiskRegisterListRisk }) {
   const { schedule, budget } = scheduleBudgetParts(risk);
   const narrative = typeof risk.benefit === 'string' ? risk.benefit.trim() : '';
   if (!narrative && !schedule && !budget) {
-    return <span className="text-muted-foreground">—</span>;
+    return <span className="text-muted-foreground">-</span>;
   }
   return (
     <div className="space-y-1 text-sm">
@@ -445,13 +445,13 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                         <div className="text-sm tabular-nums">
                                           {risk.budget_impact_dollars != null
                                             ? `$${Number(risk.budget_impact_dollars).toLocaleString()}`
-                                            : '—'}
+                                            : '-'}
                                         </div>
                                       </div>
                                       <div>
                                         <div className="text-xs text-muted-foreground mb-1">Timeline Risk</div>
                                         <div className="text-sm tabular-nums">
-                                          {risk.schedule_impact_days != null ? `${Number(risk.schedule_impact_days)} days` : '—'}
+                                          {risk.schedule_impact_days != null ? `${Number(risk.schedule_impact_days)} days` : '-'}
                                         </div>
                                       </div>
                                     </div>
@@ -487,7 +487,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                     <div>
                                       <div className="text-xs text-muted-foreground mb-1">Timeline impact</div>
                                       <div className="text-sm tabular-nums">
-                                        {risk.schedule_impact_days != null ? `${Number(risk.schedule_impact_days)} days` : '—'}
+                                        {risk.schedule_impact_days != null ? `${Number(risk.schedule_impact_days)} days` : '-'}
                                       </div>
                                     </div>
                                     <div>
@@ -495,7 +495,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                       <div className="text-sm tabular-nums">
                                         {risk.budget_impact_dollars != null
                                           ? `$${Number(risk.budget_impact_dollars).toLocaleString()}`
-                                          : '—'}
+                                          : '-'}
                                       </div>
                                     </div>
                                   </div>
@@ -574,7 +574,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                               className="mt-0.5 h-3 w-3 shrink-0 rounded-sm border-[1.5px] [&_svg]:h-2.5 [&_svg]:w-2.5"
                                               checked={Boolean(ma.completed)}
                                               onCheckedChange={() => void onMitigationActionCompletedToggle(risk, idx)}
-                                              aria-label={`Done: ${ma.action}`}
+                                              aria-label={`Planned: ${ma.action}`}
                                             />
                                           ) : null}
                                           <div className="min-w-0 flex-1">
@@ -591,7 +591,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                               <span>
                                                 <span className="font-medium">{ma.action}</span>
                                                 {ma.benefit ? (
-                                                  <span className="text-muted-foreground"> – {ma.benefit}</span>
+                                                  <span className="text-muted-foreground"> - {ma.benefit}</span>
                                                 ) : null}
                                               </span>
                                             )}
@@ -602,7 +602,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                   ) : risk.mitigation ? (
                                     <p className="text-sm">{risk.mitigation}</p>
                                   ) : (
-                                    <p className="text-sm text-muted-foreground">No mitigation steps yet.</p>
+                                    <p className="text-sm text-muted-foreground">No handling steps yet.</p>
                                   )}
                                   {!readOnly ? (
                                     <div className="mt-2 flex justify-center">
@@ -678,7 +678,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                           <span>
                                             <span className="font-medium">{ma.action}</span>
                                             {ma.benefit ? (
-                                              <span className="text-muted-foreground"> – {ma.benefit}</span>
+                                              <span className="text-muted-foreground"> - {ma.benefit}</span>
                                             ) : null}
                                           </span>
                                         </li>
@@ -714,7 +714,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                     })}
                   </div>
 
-                  {/* Desktop: Table Layout — fills remaining height */}
+                  {/* Desktop: Table Layout - fills remaining height */}
                   <div
                     className={cn(
                       'hidden min-h-0 flex-1 flex-col overflow-hidden md:flex',
@@ -936,7 +936,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                     {risk.budget_impact_dollars != null ? (
                                       `$${Number(risk.budget_impact_dollars).toLocaleString()}`
                                     ) : (
-                                      <span className="text-muted-foreground">—</span>
+                                      <span className="text-muted-foreground">-</span>
                                     )}
                                   </TableCell>
                                 ) : null}
@@ -945,7 +945,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                     {risk.schedule_impact_days != null ? (
                                       `${Number(risk.schedule_impact_days)}`
                                     ) : (
-                                      <span className="text-muted-foreground">—</span>
+                                      <span className="text-muted-foreground">-</span>
                                     )}
                                   </TableCell>
                                 ) : null}
@@ -959,14 +959,14 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                   {risk.schedule_impact_days != null ? (
                                     `${Number(risk.schedule_impact_days)}`
                                   ) : (
-                                    <span className="text-muted-foreground">—</span>
+                                    <span className="text-muted-foreground">-</span>
                                   )}
                                 </TableCell>
                                 <TableCell className="tabular-nums">
                                   {risk.budget_impact_dollars != null ? (
                                     `$${Number(risk.budget_impact_dollars).toLocaleString()}`
                                   ) : (
-                                    <span className="text-muted-foreground">—</span>
+                                    <span className="text-muted-foreground">-</span>
                                   )}
                                 </TableCell>
                                 <TableCell>
@@ -1019,7 +1019,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                             className="mt-0.5"
                                             checked={Boolean(ma.completed)}
                                             onCheckedChange={() => void onMitigationActionCompletedToggle(risk, idx)}
-                                            aria-label={`Done: ${ma.action}`}
+                                            aria-label={`Planned: ${ma.action}`}
                                           />
                                         ) : null}
                                         <div className="flex min-w-0 flex-1 flex-col">
@@ -1046,7 +1046,7 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                   ) : risk.mitigation ? (
                                     <p className="text-sm">{risk.mitigation}</p>
                                   ) : (
-                                    <span className="text-muted-foreground">—</span>
+                                    <span className="text-muted-foreground">-</span>
                                   )}
                                   {!readOnly ? (
                                     <div className="flex justify-center pt-0.5">

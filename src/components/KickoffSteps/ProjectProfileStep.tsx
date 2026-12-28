@@ -118,6 +118,23 @@ function deriveTypicalBudgetString(
   return '';
 }
 
+function budgetFromSize(
+  sizeRaw: string,
+  budgetPerUnit: string | null | undefined,
+  budgetPerTypicalSize: string | null | undefined,
+  typicalProjectSize: number | null | undefined
+): string {
+  const size = parseFloat(sizeRaw);
+  if (!Number.isFinite(size) || size <= 0) return '';
+  const unit = parseMoneyish(budgetPerUnit);
+  if (unit !== undefined) return String(Math.round(unit * size));
+  if (typicalProjectSize != null && typicalProjectSize > 0) {
+    const typical = parseMoneyish(budgetPerTypicalSize);
+    if (typical !== undefined) return String(Math.round((typical / typicalProjectSize) * size));
+  }
+  return '';
+}
+
 function getScalingUnitShortLabel(
   scalingUnit: string,
   itemType: string | null | undefined,
@@ -167,6 +184,8 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
   const [templateBudgetPerUnit, setTemplateBudgetPerUnit] = useState<string | null>(null);
   const [templateBudgetPerTypicalSize, setTemplateBudgetPerTypicalSize] = useState<string | null>(null);
   const [templateEconomicsLoaded, setTemplateEconomicsLoaded] = useState(false);
+  const [budgetEditedByUser, setBudgetEditedByUser] = useState(false);
+  const [roomName, setRoomName] = useState('');
   const [kickoffSummaries, setKickoffSummaries] = useState<
     Partial<Record<QualityGoal, string>>
   >({});
@@ -315,32 +334,16 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
         (currentProjectRun as any).instruction_level_preference,
       );
 
-      const typicalSizing =
-        templateEconomicsLoaded &&
-        !runSizing &&
-        templateTypicalProjectSize != null &&
-        templateTypicalProjectSize > 0
-          ? String(templateTypicalProjectSize)
-          : '';
-
-      const typicalBudget =
-        templateEconomicsLoaded && !runBudget
-          ? deriveTypicalBudgetString(
-              templateBudgetPerTypicalSize,
-              templateBudgetPerUnit,
-              templateTypicalProjectSize
-            )
-          : '';
-
       const applyForm = (instructionLevel: InstructionLevelPreference) => {
         setProjectForm({
           customProjectName: currentProjectRun.customProjectName || currentProjectRun.name || '',
-          initialSizing: runSizing || typicalSizing,
+          initialSizing: runSizing,
           initialTimeline: runTimeline || defaultDateString,
-          initialBudget: runBudget || typicalBudget,
+          initialBudget: runBudget,
           initialQualityGoal: runQualityGoal ?? DEFAULT_QUALITY_GOAL,
           instructionLevelPreference: instructionLevel,
         });
+        setBudgetEditedByUser(Boolean(runBudget));
       };
 
       if (runInstructionLevel) {
@@ -349,7 +352,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
         void supabase
           .from('user_profiles')
           .select('skill_level')
-          .eq('id', user.id)
+          .eq('user_id', user.id)
           .maybeSingle()
           .then(({ data }) => {
             applyForm(
@@ -364,6 +367,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
       if (currentProjectRun.home_id) {
         setSelectedHomeId(currentProjectRun.home_id);
       }
+
     }
   }, [
     user,
@@ -373,6 +377,53 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
     templateBudgetPerUnit,
     templateBudgetPerTypicalSize,
   ]);
+
+  useEffect(() => {
+    if (!currentProjectRun?.id) return;
+    let cancelled = false;
+    const goalsSaved = Array.isArray(currentProjectRun.completedSteps)
+      && currentProjectRun.completedSteps.includes('kickoff-step-3');
+    const homeId = selectedHomeId || currentProjectRun.home_id || null;
+
+    void (async () => {
+      const { data: space } = await supabase
+        .from('project_run_spaces')
+        .select('space_name, home_space_id, is_from_home')
+        .eq('project_run_id', currentProjectRun.id)
+        .order('priority', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      if (cancelled) return;
+
+      const existing = typeof space?.space_name === 'string' ? space.space_name.trim() : '';
+      if (space?.home_space_id || space?.is_from_home) {
+        if (existing) setRoomName(existing);
+        return;
+      }
+      if (goalsSaved && existing) {
+        setRoomName(existing);
+        return;
+      }
+      if (!homeId) {
+        setRoomName('');
+        return;
+      }
+      const { data: homeSpaces } = await supabase
+        .from('home_spaces')
+        .select('space_name')
+        .eq('home_id', homeId)
+        .order('created_at', { ascending: true });
+      if (cancelled) return;
+      const names = (homeSpaces ?? [])
+        .map((row) => (typeof row.space_name === 'string' ? row.space_name.trim() : ''))
+        .filter((name) => name !== '');
+      setRoomName(names.length === 1 ? names[0] : '');
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentProjectRun?.id, currentProjectRun?.home_id, currentProjectRun?.completedSteps, selectedHomeId]);
 
   const applyTypicalProjectGoals = useCallback(() => {
     const todayStr = new Date().toISOString().split('T')[0];
@@ -461,6 +512,10 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
       const finalBudgetValue = budgetValue === '' ? null : budgetValue;
       const sizingValue = projectForm.initialSizing?.trim() || '';
       const finalSizingValue = sizingValue === '' ? null : sizingValue;
+      if (!finalSizingValue || !finalBudgetValue || !projectForm.initialTimeline?.trim()) {
+        toast.error('Enter size, budget, and target date before continuing.');
+        return;
+      }
       
       // REQUIREMENT 1 & 3: Every account has at least one home; use selection or first loaded row, else load from DB
       if (user) {
@@ -518,16 +573,20 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
         throw spacesCheckError;
       }
 
-      let room1SpaceId: string | null = null;
-      const room1Exists = existingSpaces?.some(space => space.space_name === 'Room 1');
+      const chosenRoomName = roomName.trim();
+      if (!chosenRoomName) {
+        toast.error('Name the room for this job before continuing.');
+        return;
+      }
 
-      if (!room1Exists) {
-        // REQUIREMENT 5: Create "Room 1" space
+      let room1SpaceId: string | null = existingSpaces?.[0]?.id ?? null;
+
+      if (!room1SpaceId) {
         const { data: newSpace, error: spaceCreateError } = await supabase
           .from('project_run_spaces')
           .insert({
             project_run_id: currentProjectRun.id,
-            space_name: 'Room 1',
+            space_name: chosenRoomName,
             space_type: 'general',
             is_from_home: false
           })
@@ -535,19 +594,21 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
           .single();
 
         if (spaceCreateError) {
-          console.error('Error creating Room 1 space:', spaceCreateError);
+          console.error('Error creating project space:', spaceCreateError);
           throw spaceCreateError;
         }
 
         room1SpaceId = newSpace.id;
-      } else {
-        // Find existing Room 1 space
-        room1SpaceId = existingSpaces?.find(space => space.space_name === 'Room 1')?.id || null;
+      } else if (existingSpaces?.[0]?.space_name !== chosenRoomName) {
+        const { error: renameError } = await supabase
+          .from('project_run_spaces')
+          .update({ space_name: chosenRoomName, updated_at: new Date().toISOString() })
+          .eq('id', room1SpaceId);
+        if (renameError) throw renameError;
       }
 
-      // REQUIREMENT 3: Validate Room 1 exists before proceeding
       if (!room1SpaceId) {
-        toast.error('Failed to create Room 1 space. Please try again.');
+        toast.error('Failed to save the room for this job. Please try again.');
         return;
       }
 
@@ -697,6 +758,11 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
         console.error('❌ ProjectProfileStep: Error verifying saved values:', verificationError);
       }
 
+      const contextSave = (window as unknown as { __projectContextSave?: () => Promise<void> }).__projectContextSave;
+      if (contextSave) {
+        await contextSave();
+      }
+
       // STEP 4: Update context so other components can read these values
       const contextUpdatedRun = {
         ...currentProjectRun,
@@ -729,7 +795,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
       });
       throw error; // Re-throw so KickoffWorkflow knows the save failed
     }
-  }, [currentProjectRun, selectedHomeId, projectForm, homes, updateProjectRun, onComplete, user, scalingUnit, fetchHomes]);
+  }, [currentProjectRun, selectedHomeId, projectForm, homes, updateProjectRun, onComplete, user, scalingUnit, fetchHomes, roomName]);
 
   // Expose handleSave via window for parent component
   useEffect(() => {
@@ -777,7 +843,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
             ) : null}
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3 p-2 sm:p-3">
+        <CardContent className="space-y-3 p-2 pb-24 sm:p-3 sm:pb-28">
           <div className="grid gap-3 rounded-lg border bg-muted/20 px-3 py-3 sm:grid-cols-2">
             <div className="min-w-0">
               <Label htmlFor="goals-project-name" className="mb-1.5 block text-sm font-medium">
@@ -793,6 +859,19 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                   }))
                 }
                 placeholder="Enter your project name"
+                className="h-10"
+              />
+            </div>
+
+            <div className="min-w-0">
+              <Label htmlFor="goals-room-name" className="mb-1.5 block text-sm font-medium">
+                Room
+              </Label>
+              <Input
+                id="goals-room-name"
+                value={roomName}
+                onChange={(e) => setRoomName(e.target.value)}
+                placeholder="Name this room"
                 className="h-10"
               />
             </div>
@@ -878,7 +957,19 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                   aria-label="Decrease by 1"
                   onClick={() => {
                     const n = Math.max(0, (parseFloat(projectForm.initialSizing) || 0) - 1);
-                    setProjectForm((prev) => ({ ...prev, initialSizing: String(n) }));
+                    const nextSize = String(n);
+                    setProjectForm((prev) => ({
+                      ...prev,
+                      initialSizing: nextSize,
+                      initialBudget: budgetEditedByUser
+                        ? prev.initialBudget
+                        : budgetFromSize(
+                            nextSize,
+                            templateBudgetPerUnit,
+                            templateBudgetPerTypicalSize,
+                            templateTypicalProjectSize
+                          ) || prev.initialBudget,
+                    }));
                   }}
                 >
                   <Minus className="h-4 w-4" />
@@ -887,7 +978,19 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                   type="number"
                   value={projectForm.initialSizing}
                   onChange={(e) => {
-                    setProjectForm((prev) => ({ ...prev, initialSizing: e.target.value }));
+                    const nextSize = e.target.value;
+                    setProjectForm((prev) => ({
+                      ...prev,
+                      initialSizing: nextSize,
+                      initialBudget: budgetEditedByUser
+                        ? prev.initialBudget
+                        : budgetFromSize(
+                            nextSize,
+                            templateBudgetPerUnit,
+                            templateBudgetPerTypicalSize,
+                            templateTypicalProjectSize
+                          ) || prev.initialBudget,
+                    }));
                   }}
                   placeholder="0"
                   className="h-10 min-w-0 flex-1 text-center"
@@ -902,7 +1005,19 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                   aria-label="Increase by 1"
                   onClick={() => {
                     const n = (parseFloat(projectForm.initialSizing) || 0) + 1;
-                    setProjectForm((prev) => ({ ...prev, initialSizing: String(n) }));
+                    const nextSize = String(n);
+                    setProjectForm((prev) => ({
+                      ...prev,
+                      initialSizing: nextSize,
+                      initialBudget: budgetEditedByUser
+                        ? prev.initialBudget
+                        : budgetFromSize(
+                            nextSize,
+                            templateBudgetPerUnit,
+                            templateBudgetPerTypicalSize,
+                            templateTypicalProjectSize
+                          ) || prev.initialBudget,
+                    }));
                   }}
                 >
                   <Plus className="h-4 w-4" />
@@ -981,6 +1096,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                       0,
                       (parseFloat(projectForm.initialBudget.replace(/[^0-9.-]/g, '')) || 0) - 100
                     );
+                    setBudgetEditedByUser(true);
                     setProjectForm((prev) => ({ ...prev, initialBudget: String(n) }));
                   }}
                 >
@@ -993,7 +1109,8 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                   <Input
                     value={projectForm.initialBudget}
                     onChange={(e) => {
-                      setProjectForm((prev) => ({ ...prev, initialBudget: e.target.value }));
+                      setBudgetEditedByUser(true);
+                    setProjectForm((prev) => ({ ...prev, initialBudget: e.target.value }));
                     }}
                     placeholder="0"
                     className="h-10 pl-7 text-center"
@@ -1012,6 +1129,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                   onClick={() => {
                     const n =
                       (parseFloat(projectForm.initialBudget.replace(/[^0-9.-]/g, '')) || 0) + 100;
+                    setBudgetEditedByUser(true);
                     setProjectForm((prev) => ({ ...prev, initialBudget: String(n) }));
                   }}
                 >

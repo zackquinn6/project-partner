@@ -267,6 +267,13 @@ export function extractProjectToolsAndMaterials(
     initialSizing: projectRun.initial_sizing,
     typicalProjectSize: (projectRun as { typical_project_size?: number }).typical_project_size,
   });
+  const parsedScopeAmount =
+    typeof projectRun.initial_sizing === 'number'
+      ? projectRun.initial_sizing
+      : typeof projectRun.initial_sizing === 'string'
+        ? Number.parseFloat(projectRun.initial_sizing)
+        : NaN;
+  const scopeAmount = Number.isFinite(parsedScopeAmount) && parsedScopeAmount > 0 ? parsedScopeAmount : null;
   const riskLevel = options?.riskLevel || 'balanced';
   
   const materialsMap = new Map<string, any>();
@@ -298,7 +305,7 @@ export function extractProjectToolsAndMaterials(
                 wasteFactor: (material as { wasteFactor?: number }).wasteFactor,
                 packSize: (material as { packSize?: number }).packSize,
               },
-              { scopeScale, riskLevel }
+              { scopeScale, scopeAmount, riskLevel }
             );
             if (materialsMap.has(key)) {
               const existing = materialsMap.get(key);

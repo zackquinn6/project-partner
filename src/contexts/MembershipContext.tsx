@@ -114,6 +114,22 @@ export const MembershipProvider: React.FC<{ children: ReactNode }> = ({ children
       if (error) throw error;
 
       if (data.requiresReauth) {
+        const { data: refreshed, error: refreshError } = await supabase.auth.refreshSession();
+        if (!refreshError && refreshed.session) {
+          const retry = await supabase.functions.invoke('check-subscription');
+          if (!retry.error && retry.data && !retry.data.requiresReauth) {
+            const next = retry.data;
+            setIsSubscribed(next.subscribed || false);
+            setIsAdmin(next.isAdmin || false);
+            setIsProjectOwner(next.isProjectOwner || false);
+            setInTrial(next.inTrial || false);
+            setTrialEndDate(next.trialEndDate || null);
+            setLastTrialNotificationDate(next.lastTrialNotificationDate ?? null);
+            setSubscriptionEnd(next.subscriptionEnd || null);
+            setSubscriptionTier(normalizeTier(next));
+            return;
+          }
+        }
         toast({
           title: 'Session Expired',
           description: 'Please sign in again to continue.',

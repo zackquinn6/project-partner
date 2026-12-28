@@ -143,26 +143,26 @@ export function tierFromMatchAxes(
 
 function skillReason(axis: MatchAxisSentiment | null): string {
   if (axis === null) {
-    return 'Skill can’t be compared yet-your profile or this project is missing a clear skill level on one or both sides.';
+    return 'Skill cannot be compared yet - your profile or this project is missing a clear skill level on one or both sides.';
   }
   if (axis === 'negative') {
-    return 'Your saved skill level is below what this project expects-that gap can make the work harder to finish well.';
+    return 'Your saved skill level is below what this project expects - that gap can make the work harder to finish well.';
   }
   if (axis === 'neutral') {
     return 'Your saved skill level matches what this project expects.';
   }
-  return 'Your saved skill level is above what this project expects-you have headroom on technique.';
+  return 'Your saved skill level is above what this project expects - you have headroom on technique.';
 }
 
 function effortReason(axis: MatchAxisSentiment | null): string {
   if (axis === null) {
-    return "Physical effort can’t be compared yet-your profile or this project is missing physical effort level or physical capability on one or both sides.";
+    return "Physical effort cannot be compared yet - your profile or this project is missing physical effort level or physical capability on one or both sides.";
   }
   if (axis === 'negative') {
     return 'Your saved physical effort capability is below what this project needs, and that could be tough for you.';
   }
   if (axis === 'neutral') {
-    return "Your physical effort capability is matched to the project’s physical effort level-be aware this can still be a demanding project.";
+    return "Your physical effort capability is matched to the project's physical effort level - be aware this can still be a demanding project.";
   }
   return 'Your physical effort capability meets or exceeds what this project needs.';
 }
@@ -182,7 +182,7 @@ function tierSummary(
   if (tier === 'proceed_mindfully') {
     return 'You’re close enough to move forward, but stay deliberate about risks, scope, and getting help when you need it.';
   }
-  return "Your profile lines up well with this project’s skill and physical effort expectations-reasonable to start when you’re ready.";
+  return "Your profile lines up well with this project's skill and physical effort expectations - reasonable to start when you're ready.";
 }
 
 export type ProjectMatchExplanation = {
@@ -213,7 +213,7 @@ export function computeProjectMatchExplanation(params: {
   const challengesRaw = (params.projectChallengesText || '').trim();
   const challengesParagraph = challengesRaw
     ? challengesRaw
-    : 'This template doesn’t list specific project challenges-review scope, codes, and site conditions yourself.';
+    : 'This template does not list specific project challenges - review scope, codes, and site conditions yourself.';
 
   return {
     tier,

@@ -7,6 +7,7 @@ const KEYS = [
   'workshop_labs_accordion_enabled',
   'tile_focus_mode',
   'toolio_sign_in_enabled',
+  'guest_mode_enabled',
 ] as const;
 
 type GlobalPublicSettings = {
@@ -15,6 +16,7 @@ type GlobalPublicSettings = {
   workshopLabsAccordionEnabled: boolean;
   tileFocusMode: boolean;
   toolioSignInEnabled: boolean;
+  guestModeEnabled: boolean;
 };
 
 const DEFAULTS: GlobalPublicSettings = {
@@ -23,6 +25,7 @@ const DEFAULTS: GlobalPublicSettings = {
   workshopLabsAccordionEnabled: true,
   tileFocusMode: false,
   toolioSignInEnabled: false,
+  guestModeEnabled: false,
 };
 
 /** Survives remounts so consumers (e.g. ProjectCatalog after the page gate) don't flash wrong filters. */
@@ -50,6 +53,9 @@ function parseSettingsRows(
     if (row.setting_key === 'toolio_sign_in_enabled') {
       next.toolioSignInEnabled = enabled;
     }
+    if (row.setting_key === 'guest_mode_enabled') {
+      next.guestModeEnabled = enabled;
+    }
   }
   return next;
 }
@@ -70,6 +76,9 @@ export function useGlobalPublicSettings() {
   const [toolioSignInEnabled, setToolioSignInEnabled] = useState(
     () => settingsCache?.toolioSignInEnabled ?? DEFAULTS.toolioSignInEnabled
   );
+  const [guestModeEnabled, setGuestModeEnabled] = useState(
+    () => settingsCache?.guestModeEnabled ?? DEFAULTS.guestModeEnabled
+  );
   const [loading, setLoading] = useState(() => settingsCache === null);
 
   const applySettings = useCallback((next: GlobalPublicSettings) => {
@@ -79,6 +88,7 @@ export function useGlobalPublicSettings() {
     setWorkshopLabsAccordionEnabled(next.workshopLabsAccordionEnabled);
     setTileFocusMode(next.tileFocusMode);
     setToolioSignInEnabled(next.toolioSignInEnabled);
+    setGuestModeEnabled(next.guestModeEnabled);
   }, []);
 
   const load = useCallback(async () => {
@@ -136,6 +146,7 @@ export function useGlobalPublicSettings() {
     workshopLabsAccordionEnabled,
     tileFocusMode,
     toolioSignInEnabled,
+    guestModeEnabled,
     loading,
     refetch: load,
   };

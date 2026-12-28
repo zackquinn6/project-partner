@@ -18,7 +18,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 import { useUserRole } from '@/hooks/useUserRole';
 import { parseCustomizationDecisions } from '@/utils/customizationDecisions';
-import { ProjectPlanningCountdownBanner } from '@/components/ProjectPlanningCountdownBanner';
 import { PlanningJourneyHeader } from '@/components/PlanningJourneyHeader';
 import type { ProjectRun } from '@/interfaces/ProjectRun';
 import { reportUserFacingError } from '@/utils/errorReporting';
@@ -114,6 +113,7 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
   const [profileSkillLevel, setProfileSkillLevel] = useState<string | null>(null);
   const [profilePhysicalCapability, setProfilePhysicalCapability] = useState<string | null>(null);
   const [profileReloadToken, setProfileReloadToken] = useState(0);
+  const [continuePending, setContinuePending] = useState(false);
   const [matchProjectMeta, setMatchProjectMeta] = useState<{
     skillLevel: string | null;
     effortLevel: string | null;
@@ -746,6 +746,20 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
     }
   };
 
+  const projectDisplayName =
+    (typeof currentProjectRun?.customProjectName === 'string' &&
+      currentProjectRun.customProjectName.trim() !== ''
+      ? currentProjectRun.customProjectName.trim()
+      : null) ??
+    (typeof currentProjectRun?.name === 'string' && currentProjectRun.name.trim() !== ''
+      ? currentProjectRun.name.trim()
+      : 'Project');
+
+  useEffect(() => {
+    if (!currentProjectRun) return;
+    document.title = `Project Partner - ${projectDisplayName}`;
+  }, [currentProjectRun, projectDisplayName]);
+
   if (!currentProjectRun) {
     return (
       <div className="max-w-6xl mx-auto p-4">
@@ -772,33 +786,38 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
       return;
     }
 
-    if (currentStepId === 'kickoff-step-3' && (window as any).__projectProfileStepSave) {
-      try {
-        await (window as any).__projectProfileStepSave();
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        await handleStepComplete(currentKickoffStep);
-        return;
-      } catch (error) {
-        await reportUserFacingError({
-          source: 'kickoff',
-          operation: 'save_project_profile_step',
-          userId: user?.id,
-          projectRunId: currentProjectRun?.id,
-          stepId: currentStepId,
-          error,
-          userMessage: 'Failed to save project profile.',
-          notificationTitle: 'Kickoff project profile save failed',
-        });
+    setContinuePending(true);
+    try {
+      if (currentStepId === 'kickoff-step-3' && (window as any).__projectProfileStepSave) {
+        try {
+          await (window as any).__projectProfileStepSave();
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          await handleStepComplete(currentKickoffStep);
+          return;
+        } catch (error) {
+          await reportUserFacingError({
+            source: 'kickoff',
+            operation: 'save_project_profile_step',
+            userId: user?.id,
+            projectRunId: currentProjectRun?.id,
+            stepId: currentStepId,
+            error,
+            userMessage: 'Failed to save project profile.',
+            notificationTitle: 'Kickoff project profile save failed',
+          });
+          return;
+        }
+      }
+
+      if (currentStepId === 'kickoff-step-4') {
+        await handleStepComplete(currentKickoffStep, selectedPlanningTools);
         return;
       }
-    }
 
-    if (currentStepId === 'kickoff-step-4') {
-      await handleStepComplete(currentKickoffStep, selectedPlanningTools);
-      return;
+      await handleStepComplete(currentKickoffStep);
+    } finally {
+      setContinuePending(false);
     }
-
-    await handleStepComplete(currentKickoffStep);
   };
 
   const continueLabel =
@@ -828,18 +847,44 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
         void handleNotAMatch();
         return;
       }
-      // Steps 2-4: leave Discover and open Scope in Planning Studio.
-      onBeforeFinalKickoffPersistence?.();
-      const existingDecisions = parseCustomizationDecisions(currentProjectRun?.customization_decisions);
-      onKickoffComplete({
-        mode: 'skip-to-workflow',
-        persist: {
-          customization_decisions: {
-            ...existingDecisions,
-            selected_planning_tools: ['scope'],
-          } as ProjectRun['customization_decisions'],
-        },
-      });
+      void (async () => {
+        if ((window as any).__projectProfileStepSave) {
+          try {
+            await (window as any).__projectProfileStepSave();
+          } catch (error) {
+            await reportUserFacingError({
+              source: 'kickoff',
+              operation: 'save_project_profile_before_skip',
+              userId: user?.id,
+              projectRunId: currentProjectRun?.id,
+              stepId: currentStepId,
+              error,
+              userMessage: 'Save size, budget, and date before skipping to Scope.',
+              notificationTitle: 'Kickoff goals save failed',
+            });
+            return;
+          }
+        } else {
+          const sizing = String((currentProjectRun as { initial_sizing?: string } | null)?.initial_sizing ?? '').trim();
+          const budget = String((currentProjectRun as { initial_budget?: string } | null)?.initial_budget ?? '').trim();
+          const timeline = (currentProjectRun as { initial_timeline?: string } | null)?.initial_timeline;
+          if (!sizing || !budget || !timeline) {
+            toast.message('Save size, budget, and date before skipping to Scope.');
+            return;
+          }
+        }
+        onBeforeFinalKickoffPersistence?.();
+        const existingDecisions = parseCustomizationDecisions(currentProjectRun?.customization_decisions);
+        onKickoffComplete({
+          mode: 'skip-to-workflow',
+          persist: {
+            customization_decisions: {
+              ...existingDecisions,
+              selected_planning_tools: ['scope'],
+            } as ProjectRun['customization_decisions'],
+          },
+        });
+      })();
     };
 
     let primary: React.ReactNode;
@@ -850,10 +895,10 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
           onClick={() => {
             void handlePrimaryContinue();
           }}
-          disabled={personalizeBlocked}
+          disabled={personalizeBlocked || continuePending}
           className={primaryButtonClass}
         >
-          {continueLabel}
+          {continuePending ? 'Saving...' : continueLabel}
         </Button>
       );
     } else if (currentStepId === 'kickoff-step-4' && onReturnToPlanningStudio) {
@@ -896,15 +941,6 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
     );
   };
 
-  const projectDisplayName =
-    (typeof currentProjectRun.customProjectName === 'string' &&
-      currentProjectRun.customProjectName.trim() !== ''
-      ? currentProjectRun.customProjectName.trim()
-      : null) ??
-    (typeof currentProjectRun.name === 'string' && currentProjectRun.name.trim() !== ''
-      ? currentProjectRun.name.trim()
-      : 'Project');
-
   return (
     <div className="kickoff-shell mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-2 overflow-hidden p-2 sm:gap-3 sm:p-3">
       <div className="flex shrink-0 items-start justify-between gap-2">
@@ -921,11 +957,6 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
                       }
                     : undefined
                 }
-              />
-              <ProjectPlanningCountdownBanner
-                minimal
-                projectCreatedAt={currentProjectRun.createdAt}
-                className="shrink-0"
               />
             </div>
 

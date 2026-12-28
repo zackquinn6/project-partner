@@ -71,16 +71,10 @@ export function enforceStandardPhaseOrdering(phases: Phase[], standardProjectPha
     });
   }
   
-  // Reconstruct array: sorted standard phases -> non-standard phases
-  const result: Phase[] = [];
-  
-  // Add standard phases (sorted)
-  result.push(...standardPhases);
-  
-  // Add non-standard phases (preserving their relative order)
-  result.push(...nonStandardPhases);
-  
-  return result;
+  // Kickoff/Plan/Ordering stay first, adopted work stays in the middle, Close stays last.
+  const openingStandard = standardPhases.filter((phase) => phase.phaseOrderNumber !== 'last');
+  const closingStandard = standardPhases.filter((phase) => phase.phaseOrderNumber === 'last');
+  return [...openingStandard, ...nonStandardPhases, ...closingStandard];
 }
 
 /**

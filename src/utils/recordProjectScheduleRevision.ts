@@ -43,10 +43,12 @@ export async function recordProjectScheduleRevision(params: {
 }): Promise<RecordScheduleRevisionResult> {
   const finishAt = finishDateFromScheduleEventsBlob(params.scheduleEvents);
   const existingFirst = parseExistingFirst(params.currentFirstScheduleFinishAt);
-  const firstScheduleFinishAt = existingFirst ?? finishAt;
+  const events = (params.scheduleEvents as { events?: Array<{ duration?: number }> } | null | undefined)?.events;
+  const hasPlacedWork = Array.isArray(events) && events.some((event) => typeof event.duration === 'number' && event.duration > 0);
+  const firstScheduleFinishAt = existingFirst ?? (hasPlacedWork ? finishAt : null);
 
-  if (!finishAt || !params.scheduleEvents) {
-    return { finishAt: null, firstScheduleFinishAt: existingFirst };
+  if (!finishAt || !params.scheduleEvents || !hasPlacedWork) {
+    return { finishAt: hasPlacedWork ? finishAt : null, firstScheduleFinishAt: existingFirst };
   }
 
   if (isGuestProjectRunId(params.projectRunId)) {

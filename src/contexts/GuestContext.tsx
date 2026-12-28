@@ -41,8 +41,16 @@ interface GuestProviderProps {
   children: ReactNode;
 }
 
+const GUEST_MODE_KEY = 'pp_guest_preview';
+
 export const GuestProvider: React.FC<GuestProviderProps> = ({ children }) => {
-  const [isGuest, setIsGuest] = useState(false);
+  const [isGuest, setIsGuest] = useState(() => {
+    try {
+      return sessionStorage.getItem(GUEST_MODE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [guestData, setGuestData] = useState<GuestData>(() => {
     // Try to load guest data from localStorage
     const saved = localStorage.getItem('guestData');
@@ -69,41 +77,30 @@ export const GuestProvider: React.FC<GuestProviderProps> = ({ children }) => {
 
   const setGuestMode = (enabled: boolean) => {
     setIsGuest(enabled);
+    try {
+      if (enabled) {
+        sessionStorage.setItem(GUEST_MODE_KEY, '1');
+      } else {
+        sessionStorage.removeItem(GUEST_MODE_KEY);
+      }
+    } catch {
+      // Session storage may be blocked; guest preview still works for this page load.
+    }
     if (!enabled) {
       localStorage.removeItem('guestData');
     }
   };
 
-  const addGuestProjectRun = (projectRun: Omit<ProjectRun, 'id' | 'createdAt' | 'updatedAt'>) => {
-    const newProjectRun: ProjectRun = {
-      ...projectRun,
-      id: `guest_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-      createdAt: new Date(),
-      updatedAt: new Date()
-    };
-
-    setGuestData(prev => ({
-      ...prev,
-      projectRuns: [...prev.projectRuns, newProjectRun]
-    }));
+  const addGuestProjectRun = (_projectRun: Omit<ProjectRun, 'id' | 'createdAt' | 'updatedAt'>) => {
+    // Guest preview never persists a plan.
   };
 
-  const updateGuestProjectRun = (projectRun: ProjectRun) => {
-    setGuestData(prev => ({
-      ...prev,
-      projectRuns: prev.projectRuns.map(run => 
-        run.id === projectRun.id 
-          ? { ...projectRun, updatedAt: new Date() }
-          : run
-      )
-    }));
+  const updateGuestProjectRun = (_projectRun: ProjectRun) => {
+    // Guest preview never persists a plan.
   };
 
-  const deleteGuestProjectRun = (projectRunId: string) => {
-    setGuestData(prev => ({
-      ...prev,
-      projectRuns: prev.projectRuns.filter(run => run.id !== projectRunId)
-    }));
+  const deleteGuestProjectRun = (_projectRunId: string) => {
+    // Guest preview never persists a plan.
   };
 
   const setGuestPreference = (key: string, value: any) => {

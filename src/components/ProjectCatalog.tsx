@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useProject } from '@/contexts/ProjectContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { useGuest } from '@/contexts/GuestContext';
 import { Project } from '@/interfaces/Project';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -109,7 +110,8 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
     projectRuns,
     fetchProjects
   } = useProject();
-  const { tileFocusMode, loading: settingsLoading } = useGlobalPublicSettings();
+  const { tileFocusMode, guestModeEnabled, loading: settingsLoading } = useGlobalPublicSettings();
+  const { isGuest } = useGuest();
   // Avoid painting the catalog list until tile-focus (and related) settings are known —
   // otherwise projects flash in under the default filter, then vanish once settings load.
   const catalogFiltersReady = !settingsLoading;
@@ -128,6 +130,8 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
   const [showHomeManager, setShowHomeManager] = useState(false);
   const [taskManagerOpen, setTaskManagerOpen] = useState(false);
   const [comingSoonProject, setComingSoonProject] = useState<Project | null>(null);
+  const [resumeRunId, setResumeRunId] = useState<string | null>(null);
+  const [resumeTemplate, setResumeTemplate] = useState<Project | null>(null);
   const [projectSetupForm, setProjectSetupForm] = useState({
     customProjectName: '',
     projectLeader: '',
@@ -183,7 +187,6 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
     if (searchParam) {
       setSearchTerm(searchParam);
       setShowAllProjects(true);
-      // Clear the URL parameter to keep it clean
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
@@ -347,7 +350,8 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
   }, [searchTerm, selectedCategories, selectedDifficulties, selectedEffortLevels, projectTypeFilter]);
 
   // Determine if grid should be shown
-  const shouldShowGrid = hasActiveFilters || showAllProjects;
+  const shouldShowGrid =
+    hasActiveFilters || showAllProjects || (publishedProjects.length > 0 && popularProjects.length === 0);
 
   const prefetchFirstRowCovers = useCallback(() => {
     const firstRow = filteredProjects.slice(0, Math.max(CATALOG_FIRST_ROW_DESKTOP, CATALOG_FIRST_ROW_MOBILE));
@@ -444,6 +448,10 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
       }
 
       if (!user) {
+        if (guestModeEnabled && isGuest) {
+          navigate(`/projects/${project.id}/match`);
+          return;
+        }
         navigate('/auth?return=projects');
         return;
       }
@@ -467,6 +475,20 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
         return;
       }
 
+      const existingRun = projectRuns.find(
+        (run) =>
+          run.projectId === project.id &&
+          run.status !== 'complete' &&
+          run.status !== 'cancelled' &&
+          run.status !== 'not-a-fit'
+      );
+      if (existingRun) {
+        setSelectedTemplate(project);
+        setResumeTemplate(project);
+        setResumeRunId(existingRun.id);
+        return;
+      }
+
       setSelectedTemplate(project);
       await proceedToNewProject(project);
       
@@ -483,6 +505,16 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
       setIsCreatingNewProject(false); // Reset flag on error
     }
   };
+
+  useEffect(() => {
+    if (!user) return;
+    const startId = new URLSearchParams(window.location.search).get('start');
+    if (!startId) return;
+    const project = publishedProjects.find((row) => row.id === startId);
+    if (!project) return;
+    window.history.replaceState({}, '', window.location.pathname);
+    void handleSelectProject(project);
+  }, [user, publishedProjects]);
 
   const handleDIYSurveyComplete = (surveyCompleted: boolean = true) => {
     setIsDIYSurveyOpen(false);
@@ -1701,6 +1733,51 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
             onAccept={handleBetaAccept}
           />
         )}
+        <Dialog
+          open={resumeRunId != null && resumeTemplate != null}
+          onOpenChange={(open) => {
+            if (!open) {
+              setResumeRunId(null);
+              setResumeTemplate(null);
+            }
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>{resumeTemplate?.name ?? 'Project'}</DialogTitle>
+              <DialogDescription>
+                You already have an unfinished run of this project.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  const template = resumeTemplate;
+                  setResumeRunId(null);
+                  setResumeTemplate(null);
+                  if (template) void proceedToNewProject(template);
+                }}
+              >
+                Start new
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  const runId = resumeRunId;
+                  setResumeRunId(null);
+                  setResumeTemplate(null);
+                  if (runId) {
+                    navigate('/', { state: { view: 'user', projectRunId: runId } });
+                  }
+                }}
+              >
+                Resume
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
     {isCreatingNewProject ? (

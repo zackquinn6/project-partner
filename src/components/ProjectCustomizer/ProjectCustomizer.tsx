@@ -11,6 +11,7 @@ import { SpaceSelector } from './SpaceSelector';
 import { SpaceDecisionFlow, areSpaceRequiredDecisionsComplete } from './SpaceDecisionFlow';
 import { ProjectRun } from '../../interfaces/ProjectRun';
 import { Phase } from '../../interfaces/Project';
+import { enforceStandardPhaseOrdering } from '../../utils/phaseOrderingUtils';
 import { useProject } from '../../contexts/ProjectContext';
 import { Settings, Home, Edit2, Check, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useIsMobile } from '../../hooks/use-mobile';
@@ -412,7 +413,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
   }, []);
 
   // Auto-advance step 3 → 4 when required decisions become complete (or step 3 has nothing left to answer).
-  // Steps 1–2 stay incomplete here so the hook can detect arrival from step-2 without skipping past them on open.
+  // Steps 1-2 stay incomplete here so the hook can detect arrival from step-2 without skipping past them on open.
   useSteppedAutoAdvance({
     enabled: open && mode !== 'unplanned-work',
     activeStep,
@@ -483,9 +484,9 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
   }, [open, templateProject?.id]);
 
   // Helper function to create default "Room 1" placeholder
-  const createDefaultSpace = (): ProjectSpace => ({
+  const createDefaultSpace = (spaceName: string): ProjectSpace => ({
     id: 'default-space-1',
-    space_name: 'Room 1',
+    space_name: spaceName,
     spaceType: 'general',
     isFromHome: false
   });
@@ -522,9 +523,9 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         const hasSavedDecisions = Object.keys(savedData).length > 0;
         if (spaces.length === 0 && hasSavedDecisions) {
           const savedSpaces = Array.isArray(savedData.spaces) ? (savedData.spaces as ProjectSpace[]) : [];
-          spaces = savedSpaces.length > 0 ? savedSpaces : [createDefaultSpace()];
+          spaces = savedSpaces.length > 0 ? savedSpaces : [createDefaultSpace('')];
         } else if (spaces.length === 0) {
-          spaces = [createDefaultSpace()];
+          spaces = [createDefaultSpace('')];
         }
 
         if (hasSavedDecisions) {
@@ -551,7 +552,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         const savedData = parseCustomizationDecisions(currentProjectRun?.customization_decisions);
         if (Object.keys(savedData).length > 0) {
           const savedSpaces = Array.isArray(savedData.spaces) ? (savedData.spaces as ProjectSpace[]) : [];
-          const spaces = savedSpaces.length > 0 ? savedSpaces : [createDefaultSpace()];
+          const spaces = savedSpaces.length > 0 ? savedSpaces : [createDefaultSpace('')];
           setCustomizationState({
             spaces,
             spaceDecisions: (savedData.spaceDecisions as CustomizationState['spaceDecisions']) || {},
@@ -566,7 +567,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         } else {
           setCustomizationState(prev => ({
             ...prev,
-            spaces: [createDefaultSpace()]
+            spaces: [createDefaultSpace('')]
           }));
         }
       }
@@ -716,39 +717,18 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
 
       if (spacesError) throw spacesError;
 
-      let room1 = (existingSpaces || []).find((space) => space.space_name === 'Room 1');
+      let room1 = (existingSpaces || [])[0];
 
-      if (!room1) {
-        const parsedSizing =
-          typeof currentProjectRun.initial_sizing === 'string'
-            ? Number.parseFloat(currentProjectRun.initial_sizing)
-            : Number.NaN;
-        const hasSizing = !Number.isNaN(parsedSizing) && parsedSizing > 0;
-        const sizingByUnit =
-          hasSizing && scalingUnit ? { [scalingUnit]: parsedSizing } : null;
+      if (!room1 || !String(room1.space_name ?? '').trim()) {
+        toast({
+          title: 'Name the room first',
+          description: 'Set the room name in Goals before using one default room.',
+          variant: 'destructive',
+        });
+        return;
+      }
 
-        const { data: created, error: createError } = await supabase
-          .from('project_run_spaces')
-          .insert({
-            project_run_id: currentProjectRun.id,
-            space_name: 'Room 1',
-            space_type: 'general',
-            is_from_home: false,
-            priority: 1,
-            ...(hasSizing
-              ? {
-                  scale_value: parsedSizing,
-                  scale_unit: scalingUnit,
-                  ...(sizingByUnit ? { sizing_by_unit: sizingByUnit } : {}),
-                }
-              : {}),
-          })
-          .select('*')
-          .single();
-
-        if (createError) throw createError;
-        room1 = created;
-      } else if (
+      if (
         (room1.scale_value === null || room1.scale_value === undefined) &&
         typeof currentProjectRun.initial_sizing === 'string' &&
         currentProjectRun.initial_sizing.trim()
@@ -814,7 +794,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
   // Initialize workflow order from current project run
   useEffect(() => {
     if (currentProjectRun?.phases && open) {
-      const phaseIds = currentProjectRun.phases.map(p => p.id);
+      const phaseIds = enforceStandardPhaseOrdering(currentProjectRun.phases).map(p => p.id);
       setCustomizationState(prev => ({
         ...prev,
         workflowOrder: phaseIds
@@ -1041,6 +1021,8 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
           orderedPhases.push(phase);
         }
       });
+      const closeLastPhases = enforceStandardPhaseOrdering(orderedPhases);
+      orderedPhases.splice(0, orderedPhases.length, ...closeLastPhases);
 
       // Merge into existing decisions so Planning Studio keys
       // (selected_planning_tools, planning_wizard_completed_tools, etc.) are preserved.
@@ -1215,7 +1197,27 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
     <>
       <ResponsiveDialog 
         open={open} 
-        onOpenChange={onOpenChange}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen && currentProjectRun) {
+            const existingDecisions = parseCustomizationDecisions(currentProjectRun.customization_decisions);
+            void updateProjectRun({
+              ...currentProjectRun,
+              customization_decisions: {
+                ...existingDecisions,
+                spaces: customizationState.spaces,
+                spaceDecisions: customizationState.spaceDecisions,
+                standardDecisions: customizationState.standardDecisions,
+                ifNecessaryWork: customizationState.ifNecessaryWork,
+                generalProjectChoices: customizationState.generalProjectChoices,
+                customPlannedWork: customizationState.customPlannedWork,
+                customUnplannedWork: customizationState.customUnplannedWork,
+                workflowOrder: customizationState.workflowOrder,
+              } as ProjectRun['customization_decisions'],
+              updatedAt: new Date(),
+            });
+          }
+          onOpenChange(nextOpen);
+        }}
         title={getModeTitle()}
         description={getModeDescription()}
         titleIcon={<Home className="h-5 w-5" aria-hidden />}

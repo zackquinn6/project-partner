@@ -390,14 +390,22 @@ export function OrderingWindow({
     // Original logic for when no materials are pre-selected
     // Get phases directly from project - no dynamic addition needed
     const processedPhases = activeProject.phases || [];
+    const initialSizing = projectRun?.initial_sizing ?? projectRun?.initialSizing;
     const scopeScale = resolveScopeScale({
-      initialSizing: projectRun?.initial_sizing ?? projectRun?.initialSizing,
+      initialSizing,
       typicalProjectSize:
         projectRun?.typical_project_size ??
         (project as { typical_project_size?: number; typicalProjectSize?: number } | null)
           ?.typical_project_size ??
         (project as { typicalProjectSize?: number } | null)?.typicalProjectSize,
     });
+    const parsedScopeAmount =
+      typeof initialSizing === 'number'
+        ? initialSizing
+        : typeof initialSizing === 'string'
+          ? Number.parseFloat(initialSizing)
+          : NaN;
+    const scopeAmount = Number.isFinite(parsedScopeAmount) && parsedScopeAmount > 0 ? parsedScopeAmount : null;
     const riskForQty = materialRiskLevel as QtyRiskLevel;
 
     // For materials: count total quantity needed (sum across all steps)
@@ -434,12 +442,13 @@ export function OrderingWindow({
                   wasteFactor: (material as { wasteFactor?: number }).wasteFactor,
                   packSize: (material as { packSize?: number }).packSize,
                 },
-                { scopeScale, riskLevel: riskForQty }
+                { scopeScale, scopeAmount, riskLevel: riskForQty }
               );
               if (materialsMap.has(key)) {
                 const existing = materialsMap.get(key);
                 existing.totalQuantity = total;
                 existing.qtyExplanation = last.explanation;
+                existing.unit = last.packSize > 1 ? 'pack' : existing.unit;
                 existing.usedInSteps.push(step.step);
               } else {
                 materialsMap.set(key, {
@@ -448,7 +457,7 @@ export function OrderingWindow({
                   description: material.description || '',
                   category: typeof material.category === 'string' ? material.category : '',
                   alternates: material.alternates || [],
-                  unit: material.unit || 'pieces',
+                  unit: last.packSize > 1 ? 'pack' : material.unit || 'pieces',
                   unit_size: material.unit_size,
                   totalQuantity: total,
                   qtyExplanation: last.explanation,

@@ -318,6 +318,7 @@ export function AssumptionsWindow({
                                       draft.decision === 'agreed' ? 'default' : 'outline'
                                     }
                                     disabled={saving || draft.statement.trim() === ''}
+                                    aria-pressed={draft.decision === 'agreed'}
                                     onClick={() =>
                                       updateDraft(assumption.id, { decision: 'agreed' })
                                     }
@@ -335,6 +336,7 @@ export function AssumptionsWindow({
                                         : 'outline'
                                     }
                                     disabled={saving || draft.statement.trim() === ''}
+                                    aria-pressed={draft.decision === 'does_not_apply'}
                                     onClick={() =>
                                       updateDraft(assumption.id, {
                                         decision: 'does_not_apply',

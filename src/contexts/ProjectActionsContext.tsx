@@ -528,7 +528,7 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
   const { isAdmin } = useUserRole();
   const { hasProjectOwnerRole } = useProjectOwner();
   const { refetchProjects, refetchProjectRuns, updateProjectsCache, updateProjectRunsCache, projects, projectRuns } = useProjectData();
-  const { isGuest, addGuestProjectRun, updateGuestProjectRun, deleteGuestProjectRun } = useGuest();
+  const { isGuest } = useGuest();
   
   const [currentProject, setCurrentProject] = useState<Project | null>(null);
   const [currentProjectRun, setCurrentProjectRun] = useState<ProjectRun | null>(null);
@@ -957,16 +957,6 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
     projectRunData: Omit<ProjectRun, 'id' | 'createdAt' | 'updatedAt'>, 
     onSuccess?: (projectRunId: string) => void
   ) => {
-    if (isGuest) {
-      // Handle guest mode
-      addGuestProjectRun(projectRunData);
-      const guestId = `guest_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
-      if (onSuccess) {
-        onSuccess(guestId);
-      }
-      return;
-    }
-
     if (!user) return;
 
     try {
@@ -1140,7 +1130,7 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
       // Re-throw error so caller can handle it
       throw error;
     }
-  }, [isGuest, addGuestProjectRun, user, refetchProjectRuns]);
+  }, [isGuest, user, refetchProjectRuns]);
 
   const updateProject = useCallback(async (project: Project) => {
     if (!user || !isAdmin) {
@@ -1266,12 +1256,6 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
   }, [user, isAdmin, projects, updateProjectsCache, currentProject, setCurrentProject]);
 
   const updateProjectRun = useCallback(async (projectRun: ProjectRun) => {
-    if (isGuest) {
-      // Handle guest mode
-      updateGuestProjectRun(projectRun);
-      return;
-    }
-
     if (!user) return;
 
     // Create a unique key for this update to detect duplicates
@@ -1684,7 +1668,7 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
         void saveToDatabase();
       }, 300);
     }
-  }, [isGuest, updateGuestProjectRun, user, projectRuns, updateProjectRunsCache, currentProjectRun, setCurrentProjectRun]);
+  }, [isGuest, user, projectRuns, updateProjectRunsCache, currentProjectRun, setCurrentProjectRun]);
 
   const deleteProject = useCallback(async (projectId: string) => {
     if (!user || !isAdmin) {
@@ -1726,12 +1710,6 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
   }, [user, isAdmin, projects, updateProjectsCache, currentProject, setCurrentProject]);
 
   const deleteProjectRun = useCallback(async (projectRunId: string) => {
-    if (isGuest) {
-      // Handle guest mode
-      deleteGuestProjectRun(projectRunId);
-      return;
-    }
-
     if (!user) return;
 
     try {
@@ -1764,7 +1742,7 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
         toastPresenter: 'ui-toast',
       });
     }
-  }, [isGuest, deleteGuestProjectRun, user, projectRuns, updateProjectRunsCache, currentProjectRun, setCurrentProjectRun]);
+  }, [isGuest, user, projectRuns, updateProjectRunsCache, currentProjectRun, setCurrentProjectRun]);
 
   const refreshProjectRunFromTemplate = useCallback(async (runId: string) => {
     

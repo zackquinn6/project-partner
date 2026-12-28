@@ -98,6 +98,10 @@ export function ToolioPopupCallback() {
       const code = returned.get('code');
       if (code) {
         const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+        const clean = new URL(window.location.href);
+        clean.searchParams.delete('code');
+        clean.searchParams.delete('state');
+        window.history.replaceState({}, '', `${clean.pathname}${clean.search}${clean.hash}`);
         if (cancelled) return;
         if (exchangeError) {
           // detectSessionInUrl may have already exchanged; fall through to getSession.

@@ -22,12 +22,21 @@ export type ToolioOauthMessage =
 
 type ToolioOauthStoredResult = ToolioOauthMessage & { t: number };
 
+const TOOLIO_SIGN_IN_PENDING_KEY = 'pp_toolio_sign_in_pending';
+
 /** True when this browsing context is the Toolio sign-in popup (not the opener). */
 export function isToolioOAuthPopupWindow(): boolean {
   if (typeof window === 'undefined') return false;
   if (window.name === TOOLIO_OAUTH_WINDOW_NAME) return true;
   try {
-    return new URLSearchParams(window.location.search).get('toolio_popup') === '1';
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('toolio_popup') === '1') return true;
+    // Allowlist redirects sometimes drop toolio_popup. A named popup or a pending
+    // sign-in plus an auth code still belongs in the callback shell, not the app.
+    if (params.get('code') && sessionStorage.getItem(TOOLIO_SIGN_IN_PENDING_KEY) && window.opener) {
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }

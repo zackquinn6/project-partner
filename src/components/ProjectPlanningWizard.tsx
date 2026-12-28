@@ -34,6 +34,9 @@ import { CommunicationPlanStep } from './PlanningWizardSteps/CommunicationPlanSt
 import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 import { useUserRole } from '@/hooks/useUserRole';
 import { parseCustomizationDecisions, isScopeReadyForWorkflow } from '@/utils/customizationDecisions';
+import { supabase } from '@/integrations/supabase/client';
+import { projectRunFromSupabaseRow } from '@/utils/projectRunFromSupabaseRow';
+import type { ProjectRun } from '@/interfaces/ProjectRun';
 import { ProjectPlanningCountdownBanner } from '@/components/ProjectPlanningCountdownBanner';
 import { PlanningJourneyHeader } from '@/components/PlanningJourneyHeader';
 import { PlanningConfirmationStep } from './PlanningWizardSteps/PlanningConfirmationStep';
@@ -171,14 +174,31 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     const prevSig = [...rawIds].sort().join(',');
     const nextSig = [...normalized].sort().join(',');
     if (prevSig === nextSig) return;
-    void updateProjectRun({
-      ...currentProjectRun,
-      customization_decisions: {
-        ...decisions,
-        selected_planning_tools: normalized,
-      } as any,
-      updatedAt: new Date(),
-    });
+    void (async () => {
+      const { data, error } = await supabase
+        .from('project_runs')
+        .select('*')
+        .eq('id', currentProjectRun.id)
+        .single();
+      if (error || !data) {
+        console.error('Could not reload the run before saving planning tools:', error);
+        return;
+      }
+      const freshRun = projectRunFromSupabaseRow(data as Record<string, unknown>);
+      if (!freshRun) {
+        console.error('Could not map the run before saving planning tools.');
+        return;
+      }
+      const freshDecisions = parseCustomizationDecisions(freshRun.customization_decisions);
+      void updateProjectRun({
+        ...freshRun,
+        customization_decisions: {
+          ...freshDecisions,
+          selected_planning_tools: normalized,
+        } as ProjectRun['customization_decisions'],
+        updatedAt: new Date(),
+      });
+    })();
   }, [
     open,
     currentProjectRun?.id,
@@ -232,20 +252,35 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
   const persistCompletedToolIds = useCallback(
     (nextCompleted: Set<number>, markFirstPass?: boolean) => {
       if (!currentProjectRun) return;
-      const decisions = parseCustomizationDecisions(currentProjectRun.customization_decisions);
       const toolIds = wizardSteps
         .map((s, idx) => (nextCompleted.has(idx) ? s.toolId : null))
         .filter((id): id is PlanningToolId => typeof id === 'string');
-      const nextDecisions = {
-        ...decisions,
-        planning_wizard_completed_tools: toolIds,
-        ...(markFirstPass ? { planning_wizard_first_pass_completed: true } : {}),
-      };
-      void updateProjectRun({
-        ...currentProjectRun,
-        customization_decisions: nextDecisions as any,
-        updatedAt: new Date(),
-      });
+      void (async () => {
+        const { data, error } = await supabase
+          .from('project_runs')
+          .select('*')
+          .eq('id', currentProjectRun.id)
+          .single();
+        if (error || !data) {
+          console.error('Could not reload the run before saving planning progress:', error);
+          return;
+        }
+        const freshRun = projectRunFromSupabaseRow(data as Record<string, unknown>);
+        if (!freshRun) {
+          console.error('Could not map the run before saving planning progress.');
+          return;
+        }
+        const decisions = parseCustomizationDecisions(freshRun.customization_decisions);
+        void updateProjectRun({
+          ...freshRun,
+          customization_decisions: {
+            ...decisions,
+            planning_wizard_completed_tools: toolIds,
+            ...(markFirstPass ? { planning_wizard_first_pass_completed: true } : {}),
+          } as ProjectRun['customization_decisions'],
+          updatedAt: new Date(),
+        });
+      })();
     },
     [currentProjectRun, updateProjectRun, wizardSteps]
   );
@@ -327,15 +362,31 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
 
   const markPlanningWizardFirstPassComplete = useCallback(() => {
     if (!currentProjectRun || planningWizardFirstPassCompleted) return;
-    const decisions = parseCustomizationDecisions(currentProjectRun.customization_decisions);
-    void updateProjectRun({
-      ...currentProjectRun,
-      customization_decisions: {
-        ...decisions,
-        planning_wizard_first_pass_completed: true,
-      } as any,
-      updatedAt: new Date(),
-    });
+    void (async () => {
+      const { data, error } = await supabase
+        .from('project_runs')
+        .select('*')
+        .eq('id', currentProjectRun.id)
+        .single();
+      if (error || !data) {
+        console.error('Could not reload the run before saving first-pass completion:', error);
+        return;
+      }
+      const freshRun = projectRunFromSupabaseRow(data as Record<string, unknown>);
+      if (!freshRun) {
+        console.error('Could not map the run before saving first-pass completion.');
+        return;
+      }
+      const decisions = parseCustomizationDecisions(freshRun.customization_decisions);
+      void updateProjectRun({
+        ...freshRun,
+        customization_decisions: {
+          ...decisions,
+          planning_wizard_first_pass_completed: true,
+        } as ProjectRun['customization_decisions'],
+        updatedAt: new Date(),
+      });
+    })();
   }, [currentProjectRun, planningWizardFirstPassCompleted, updateProjectRun]);
 
   const openPlanningTool = useCallback(
@@ -716,7 +767,6 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       if (toolId === 'expert_support' && !expertSupportEnabled) return;
       if (toolId === 'tool_rentals' && !toolRentalsEnabled) return;
       if (toolId === 'waste_removal' && !showWasteRemoval) return;
-      const decisions = parseCustomizationDecisions(currentProjectRun.customization_decisions);
       // Use effective selection (local + context) so rapid toggles don't overwrite with stale context
       const effectiveSelected = localSelectedTools ?? selectedToolsFromContext;
       const currentSet = new Set(
@@ -736,11 +786,31 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       }
       const next = Array.from(currentSet);
       setLocalSelectedTools(next);
-      updateProjectRun({
-        ...currentProjectRun,
-        customization_decisions: { ...decisions, selected_planning_tools: next } as any,
-        updatedAt: new Date()
-      });
+      void (async () => {
+        const { data, error } = await supabase
+          .from('project_runs')
+          .select('*')
+          .eq('id', currentProjectRun.id)
+          .single();
+        if (error || !data) {
+          console.error('Could not reload the run before saving planning tool selection:', error);
+          return;
+        }
+        const freshRun = projectRunFromSupabaseRow(data as Record<string, unknown>);
+        if (!freshRun) {
+          console.error('Could not map the run before saving planning tool selection.');
+          return;
+        }
+        const freshDecisions = parseCustomizationDecisions(freshRun.customization_decisions);
+        void updateProjectRun({
+          ...freshRun,
+          customization_decisions: {
+            ...freshDecisions,
+            selected_planning_tools: next,
+          } as ProjectRun['customization_decisions'],
+          updatedAt: new Date(),
+        });
+      })();
     },
     [
       currentProjectRun,
@@ -1037,7 +1107,14 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
         {open && currentProjectRun ? (
           <ProjectPlanningCountdownBanner
             minimal
-            projectCreatedAt={currentProjectRun.createdAt}
+            projectCreatedAt={(() => {
+              const key = `pp_planning_started_${currentProjectRun.id}`;
+              const existing = sessionStorage.getItem(key);
+              if (existing) return new Date(existing);
+              const started = new Date().toISOString();
+              sessionStorage.setItem(key, started);
+              return new Date(started);
+            })()}
             className="shrink-0"
           />
         ) : null}

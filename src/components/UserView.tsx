@@ -268,6 +268,13 @@ export default function UserView({
     deleteProjectRun
   } = useProject();
   const safeProjectRuns = projectRuns ?? [];
+  useEffect(() => {
+    const name =
+      currentProjectRun?.customProjectName?.trim() ||
+      currentProjectRun?.name?.trim() ||
+      '';
+    document.title = name ? `Project Partner - ${name}` : 'Project Partner';
+  }, [currentProjectRun?.customProjectName, currentProjectRun?.name]);
   const { refetchProjectRuns, updateProjectRunsCache } = useProjectData();
   const guarantee = useSuccessGuarantee(currentProjectRun?.id, currentProjectRun?.projectId);
   const guaranteeCovered = guarantee.coverage.status === 'covered';
@@ -1751,7 +1758,6 @@ export default function UserView({
         await updateProjectRun({
           ...currentProjectRun,
           phase_ratings: updatedPhaseRatings,
-          planEndDate: planningCompletedAt,
           currentPhaseId: orderingPhase?.id ?? currentProjectRun.currentPhaseId,
           planningCompletedAt,
           updatedAt: new Date(),
@@ -1799,7 +1805,6 @@ export default function UserView({
         progress: Math.round(calculatedProgress),
         status: newStatus,
         phase_ratings: updatedPhaseRatings,
-        planEndDate: planningCompletedAt,
         currentPhaseId: orderingPhase?.id ?? currentProjectRun.currentPhaseId,
         planningCompletedAt,
         updatedAt: new Date(),

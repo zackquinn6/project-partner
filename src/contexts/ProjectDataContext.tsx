@@ -2,7 +2,7 @@ import React, { createContext, useContext, ReactNode, useEffect } from 'react';
 import { Project } from '@/interfaces/Project';
 import { ProjectRun } from '@/interfaces/ProjectRun';
 import { parseProjectCategoryField } from '@/utils/catalogProjectFilters';
-import { projectRunFromSupabaseRow } from '@/utils/projectRunFromSupabaseRow';
+import { normalizeWorkflowPhases, projectRunFromSupabaseRow } from '@/utils/projectRunFromSupabaseRow';
 import { parseProjectChallengeItems } from '@/utils/projectChallengeItems';
 import { parseProjectCustomWorkExamples } from '@/utils/projectCustomWorkExamples';
 import { useDataFetch } from '@/hooks/useDataFetch';
@@ -154,7 +154,7 @@ export const ProjectDataProvider: React.FC<ProjectDataProviderProps> = ({ childr
           typicalProjectSize: project.typical_project_size,
           estimatedTimePerUnit: project.estimated_time_per_unit,
           scalingUnit: project.scaling_unit as Project['scalingUnit'],
-          phases: Array.isArray(phases) ? phases : [],
+          phases: Array.isArray(phases) ? normalizeWorkflowPhases(phases) : [],
           revisionNumber: project.revision_number ?? undefined,
           parentProjectId: project.parent_project_id ?? undefined,
           isPopular: project.is_popular === true,

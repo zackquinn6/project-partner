@@ -31,6 +31,7 @@ import {
   parsePrerequisites,
   type SchedulingTask,
 } from '@/utils/schedulingPrerequisiteDeps';
+import { enforceStandardPhaseOrdering } from '@/utils/phaseOrderingUtils';
 import {
   SchedulingInputs,
   SchedulingResult,
@@ -116,6 +117,7 @@ interface TeamMember {
   maxTotalHours: number;
   weekendsOnly: boolean;
   weekdaysAfterFivePm: boolean;
+  availabilityPreset?: string;
   workingHours: {
     start: string;
     end: string;
@@ -454,7 +456,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     };
 
     void fetchAndSetDates();
-    // Only re-sync when the dialog opens or kickoff timeline changes — not on every projectRun identity change
+    // Only re-sync when the dialog opens or kickoff timeline changes, not on every projectRun identity change
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deliberately omit full projectRun to avoid clobbering local edits
   }, [open, projectRun?.id, projectRun.initial_timeline]);
 
@@ -671,6 +673,35 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     loadSpaces();
   }, [open, projectRun?.id]);
 
+  useEffect(() => {
+    if (!open || !user?.id) return;
+    void supabase
+      .from('user_profiles')
+      .select('helper_count')
+      .eq('user_id', user.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        const helperCount = data?.helper_count;
+        if (typeof helperCount !== 'number' || helperCount <= 0) return;
+        setTeamMembers((prev) => {
+          const helpers = prev.filter((member) => member.type === 'helper');
+          if (helpers.length >= helperCount) return prev;
+          const owner = prev.find((member) => member.type === 'owner') ?? prev[0];
+          if (!owner) return prev;
+          const next = [...prev];
+          for (let i = helpers.length; i < helperCount; i += 1) {
+            next.push({
+              ...owner,
+              id: `helper-${i + 1}`,
+              name: `Helper ${i + 1}`,
+              type: 'helper',
+            });
+          }
+          return next;
+        });
+      });
+  }, [open, user?.id]);
+
   // Convert project to scheduling tasks and calculate totals
   // Tasks are sorted by space priority when multiple spaces exist
   // Uses estimated times from customized project workflow (applicable phases only)
@@ -682,7 +713,10 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     let lowTotal = 0;
     let mediumTotal = 0;
     let highTotal = 0;
-    const projectSize = parseFloat(projectRun?.projectSize || '1') || 1;
+    const parsedRunSize = parseFloat(
+      String(projectRun?.initial_sizing ?? projectRun?.projectSize ?? '')
+    );
+    const projectSize = Number.isFinite(parsedRunSize) && parsedRunSize > 0 ? parsedRunSize : Number.NaN;
     const scalingFactor = projectRun?.scalingFactor || 1;
     const skillMultiplier = projectRun?.skillLevelMultiplier || 1;
     const completedSteps = projectRun?.completedSteps || [];
@@ -741,10 +775,13 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
         return phase.sourceScalingUnit.replace('per ', ''); // Convert "per square foot" to "square foot"
       }
       // For main project phases, use project scaling unit
-      return project.scalingUnit?.replace('per ', '') || 'square foot';
+      if (!project.scalingUnit) {
+        throw new Error('Project scaling unit is missing');
+      }
+      return project.scalingUnit.replace('per ', '');
     };
 
-    project.phases.forEach(phase => {
+    enforceStandardPhaseOrdering(project.phases).forEach(phase => {
       const phaseScalingUnit = getPhaseScalingUnit(phase);
       const isIncorporatedPhase = phase.isLinked || false;
 
@@ -765,7 +802,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
           const isFixedStep = step.stepType === 'prime' || step.stepType === 'quality_control_non_scaled' || !step.stepType;
           
           // Get worker requirements for this step
-          const workersNeeded = step.workersNeeded ?? 0;
+          const workersNeeded = step.workersNeeded;
+          const isCalendarWait = workersNeeded === 0;
 
           // If there are multiple spaces, create tasks per space
           if (spaces.length > 1) {
@@ -839,7 +877,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
               }
               
               const theoretical = { low: adjustedLow, medium: adjustedMed, high: adjustedHigh };
-              const flywheel = executionLearningOn
+              const flywheel = executionLearningOn && !isCalendarWait
                 ? blendStepDuration(theoretical, tileStepStats, step.id, scheduleTempo)
                 : null;
               const selectedTimeEstimate = flywheel
@@ -854,7 +892,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
                 id: `${operation.id}-step-${index}-space-${space.id}`,
                 title: `${step.step} - ${space.space_name}`,
                 estimatedHours: selectedTimeEstimate,
-                minContiguousHours: Math.min(flywheel?.plan.buckets.medium ?? adjustedMed, 2),
+                minContiguousHours: isCalendarWait ? 0 : Math.min(flywheel?.plan.buckets.medium ?? adjustedMed, 2),
+                isCalendarWait,
                 dependencies,
                 tags: [`space:${space.id}`, `priority:${spacePriority}`, `phase:${phase.id}`, `workers:${workersNeeded}`],
                 confidence: flywheel?.plan.confidence ?? 0.7,
@@ -896,20 +935,33 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
             // Single space or no spaces - use total project size or default
             // Try both "per square foot" and "square foot" formats for compatibility
             const spaceSizing = spaces.length === 1 ? (spaceSizingMap.get(spaces[0].id) || {}) : {};
-            const defaultSize = spaces.length === 1 ? 
-              (spaceSizing[phaseScalingUnit] || 
-               spaceSizing[`per ${phaseScalingUnit}`] || 
-               spaceSizing[phaseScalingUnit.replace(/^per /, '')] || 
-               projectSize) : projectSize;
+            const matchedSize = spaces.length === 1
+              ? (spaceSizing[phaseScalingUnit] ||
+                 spaceSizing[`per ${phaseScalingUnit}`] ||
+                 spaceSizing[phaseScalingUnit.replace(/^per /, '')])
+              : undefined;
+            const defaultSize = typeof matchedSize === 'number' && matchedSize > 0
+              ? matchedSize
+              : (spaces.length === 1 &&
+                  project.scalingUnit &&
+                  phaseScalingUnit === project.scalingUnit.replace('per ', '') &&
+                  Number.isFinite(projectSize) &&
+                  projectSize > 0
+                    ? projectSize
+                    : undefined);
             
             let adjustedLow = baseTimeLow;
             let adjustedMed = baseTimeMed;
             let adjustedHigh = baseTimeHigh;
             
-            if (!isFixedStep) {
+            if (!isFixedStep && typeof defaultSize === 'number' && defaultSize > 0) {
               adjustedLow = baseTimeLow * defaultSize * scalingFactor * skillMultiplier;
               adjustedMed = baseTimeMed * defaultSize * scalingFactor * skillMultiplier;
               adjustedHigh = baseTimeHigh * defaultSize * scalingFactor * skillMultiplier;
+            } else if (!isFixedStep) {
+              adjustedLow = 0;
+              adjustedMed = 0;
+              adjustedHigh = 0;
             } else {
               adjustedLow = baseTimeLow * scalingFactor * skillMultiplier;
               adjustedMed = baseTimeMed * scalingFactor * skillMultiplier;
@@ -926,7 +978,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
             }
             
             const theoretical = { low: adjustedLow, medium: adjustedMed, high: adjustedHigh };
-            const flywheel = executionLearningOn
+            const flywheel = executionLearningOn && !isCalendarWait
               ? blendStepDuration(theoretical, tileStepStats, step.id, scheduleTempo)
               : null;
             const selectedTimeEstimate = flywheel
@@ -941,7 +993,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
               id: `${operation.id}-step-${index}`,
               title: step.step,
               estimatedHours: selectedTimeEstimate,
-              minContiguousHours: Math.min(flywheel?.plan.buckets.medium ?? adjustedMed, 2),
+              minContiguousHours: isCalendarWait ? 0 : Math.min(flywheel?.plan.buckets.medium ?? adjustedMed, 2),
+              isCalendarWait,
               dependencies,
               tags: [`phase:${phase.id}`, `workers:${workersNeeded}`],
               confidence: flywheel?.plan.confidence ?? 0.7,
@@ -1340,7 +1393,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
       updateTeamMember(firstMemberId, {
         weekendsOnly: preset.settings.weekendsOnly,
         weekdaysAfterFivePm: preset.settings.weekdaysAfterFivePm,
-        workingHours: preset.settings.workingHours
+        workingHours: preset.settings.workingHours,
+        availabilityPreset: preset.id,
       });
           } else {
       toast({
@@ -1531,8 +1585,9 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
 
   const persistScheduleToProject = async (result: SchedulingResult): Promise<boolean> => {
     try {
+      const confirmedTasks = result.scheduledTasks.filter((task) => task.status === 'confirmed');
       const scheduleEvents = {
-        events: result.scheduledTasks.map(task => ({
+        events: confirmedTasks.map(task => ({
           id: task.taskId,
           date: format(task.startTime, 'yyyy-MM-dd'),
           phaseId: schedulingTasks.find(t => t.id === task.taskId)?.phaseId || '',
@@ -1563,7 +1618,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
         schedule_events: scheduleEvents,
         firstScheduleFinishAt,
         calendar_integration: {
-          scheduledDays: result.scheduledTasks.reduce((acc, task) => {
+          scheduledDays: confirmedTasks.reduce((acc, task) => {
             const dateKey = format(task.startTime, 'yyyy-MM-dd');
             if (!acc[dateKey]) {
               acc[dateKey] = {
@@ -2212,9 +2267,9 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
                               className="h-4 w-4 mt-0.5"
                             />
                             <Label htmlFor="priority-single-piece-flow" className="text-sm font-normal cursor-pointer">
-                              <span className="font-medium">Single-piece flow</span> - Fastest first room ready — you'll see progress right away.
+                              <span className="font-medium">Single-piece flow</span> - Fastest first room ready. You'll see progress right away.
                               <p className="text-xs text-muted-foreground mt-1">Complete all phases of a space before moving to the next space</p>
-                              <p className="text-[10px] text-muted-foreground mt-1 font-medium">Delivers first finished room 60–80% faster</p>
+                              <p className="text-[10px] text-muted-foreground mt-1 font-medium">Delivers first finished room 60-80% faster</p>
                             </Label>
                           </div>
                           <div className="flex items-start space-x-2">
@@ -2230,9 +2285,9 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
                               className="h-4 w-4 mt-0.5"
                             />
                             <Label htmlFor="priority-batch-flow" className="text-sm font-normal cursor-pointer">
-                              <span className="font-medium">Batch flow</span> - Most efficient overall — but you won't see a finished room until the end.
+                              <span className="font-medium">Batch flow</span> - Most efficient overall, but you won't see a finished room until the end.
                               <p className="text-xs text-muted-foreground mt-1">Complete each phase across all spaces before moving to the next phase</p>
-                              <p className="text-[10px] text-muted-foreground mt-1 font-medium">Reduces total project duration by 15–25%</p>
+                              <p className="text-[10px] text-muted-foreground mt-1 font-medium">Reduces total project duration by 15-25%</p>
                             </Label>
                           </div>
                         </div>

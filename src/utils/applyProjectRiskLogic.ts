@@ -81,19 +81,26 @@ function translateQualityItem(input: {
   stepTitle: string | null;
   effectDescriptions: readonly string[];
   rationales: readonly string[];
+  handlingActions: readonly string[];
 }): QualityTranslation {
-  const { failureMode, requirementText, stepTitle, effectDescriptions, rationales } = input;
+  const { failureMode, requirementText, stepTitle, effectDescriptions, rationales, handlingActions } = input;
 
   const title = stepTitle
-    ? trimToLength(`${stepTitle}: ${failureMode}`, TITLE_MAX_LENGTH)
-    : trimToLength(failureMode, TITLE_MAX_LENGTH);
+    ? trimToLength(`${stepTitle}: may miss ${requirementText}`, TITLE_MAX_LENGTH)
+    : trimToLength(`May miss: ${requirementText}`, TITLE_MAX_LENGTH);
 
-  const parts: string[] = [sentence(`This step has to end up ${requirementText}`)];
+  const parts: string[] = [
+    sentence(`This might happen: ${failureMode}`),
+    sentence(`The requirement is ${requirementText}`),
+  ];
   if (effectDescriptions.length > 0) {
-    parts.push(sentence(`Get it wrong and ${effectDescriptions.join(', ')}`));
+    parts.push(sentence(`If it happens, ${effectDescriptions.join(', ')}`));
   }
   for (const rationale of rationales) {
     parts.push(sentence(rationale));
+  }
+  if (handlingActions.length > 0) {
+    parts.push(sentence(`Watch for, confirm, protect, or plan around this: ${handlingActions.join('; ')}`));
   }
 
   return { title, description: parts.filter((part) => part !== '').join(' ') };
@@ -120,7 +127,7 @@ interface Stage1Load {
   /** Per failure mode, the text needed to write the applied row. */
   qualityContext: Map<
     string,
-    { failureMode: string; requirementText: string; stepTitle: string | null; effectDescriptions: string[] }
+    { failureMode: string; requirementText: string; stepTitle: string | null; effectDescriptions: string[]; handlingActions: string[] }
   >;
   /** Register items keep their authored title, so only the template risk id is needed. */
   registerTitleById: Map<string, string>;
@@ -225,7 +232,7 @@ async function loadStage1(
     supabase
       .from('pfmea_failure_modes')
       .select(
-        'id, failure_mode, operation_step_id, requirement_id, severity_score, pfmea_potential_effects(effect_description, severity_score), pfmea_potential_causes(id, cause_description, occurrence_score, occurrence_driver, implicated_item_kind, implicated_item_id), pfmea_controls(control_type, control_strength, cause_id, detection_score)'
+        'id, failure_mode, operation_step_id, requirement_id, severity_score, pfmea_potential_effects(effect_description, severity_score), pfmea_potential_causes(id, cause_description, occurrence_score, occurrence_driver, implicated_item_kind, implicated_item_id), pfmea_controls(control_type, control_strength, cause_id, detection_score, control_description)'
       )
       .eq('project_id', pfmeaProjectId),
     supabase
@@ -342,6 +349,10 @@ async function loadStage1(
       stepTitle: stepTitleById.get(fm.operation_step_id) ?? null,
       effectDescriptions: (fm.pfmea_potential_effects ?? [])
         .map((effect) => effect.effect_description)
+        .filter((text): text is string => typeof text === 'string' && text.trim() !== ''),
+      handlingActions: (fm.pfmea_controls ?? [])
+        .filter((control) => control.control_type === 'prevention')
+        .map((control) => control.control_description)
         .filter((text): text is string => typeof text === 'string' && text.trim() !== ''),
     });
 
@@ -554,7 +565,41 @@ export async function applyProjectRiskLogicToRun(
     actionPriorityTable,
   });
 
-  await writeAppliedRiskItemsBatched(projectRunId, applied, stage1);
+  // Scope choices remove steps from the run. Risks attached only to those steps no longer apply.
+  const planStepIds = runPlanStepIds(run.phases);
+  const outsidePlanStepIds = Array.from(
+    new Set(
+      applied
+        .map((item) => item.operationStepId)
+        .filter((id): id is string => id !== null && !planStepIds.has(id))
+    )
+  );
+  const excludedScopeStepIds = new Set<string>();
+  if (outsidePlanStepIds.length > 0) {
+    const { data: outsideSteps, error: outsideError } = await supabase
+      .from('operation_steps')
+      .select('id, phase_operations!inner(project_phases!inner(project_id))')
+      .in('id', outsidePlanStepIds);
+    if (outsideError) {
+      throw new Error(`Applied risk list could not read scoped steps: ${outsideError.message}`);
+    }
+    const foundationProjectId = await loadStandardFoundationProjectId();
+    for (const step of outsideSteps ?? []) {
+      const ownerId = step.phase_operations.project_phases.project_id;
+      // Revisions copy steps under new ids. Root register risks inherited by a revision
+      // have no corresponding id, so only compare steps from this run's own workflow.
+      if (ownerId === run.project_id || ownerId === foundationProjectId) {
+        excludedScopeStepIds.add(step.id);
+      }
+    }
+  }
+  const scopedApplied = applied.map((item) =>
+    item.operationStepId !== null && excludedScopeStepIds.has(item.operationStepId)
+      ? { ...item, included: false }
+      : item
+  );
+
+  await writeAppliedRiskItemsBatched(projectRunId, scopedApplied, stage1);
 
   await fillMissingRunRiskLevels(projectRunId);
   await recomputeProjectRunRiskProfile(projectRunId);
@@ -654,12 +699,17 @@ async function writeAppliedRiskItemsBatched(
         stepTitle: context.stepTitle,
         effectDescriptions: context.effectDescriptions,
         rationales: item.rationales,
+        handlingActions: context.handlingActions,
       });
       const payload = {
         risk_title: translation.title,
         risk_description: translation.description,
         likelihood: legacyLevel,
         severity: legacyLevel,
+        mitigation_actions:
+          context.handlingActions.length > 0
+            ? context.handlingActions.map((action) => ({ action, completed: false }))
+            : null,
         ...scoring,
       };
       const existingId = qualityRowIdBySourceTemplateId.get(item.targetId);

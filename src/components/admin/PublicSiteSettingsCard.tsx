@@ -19,10 +19,12 @@ export const PublicSiteSettingsCard: React.FC = () => {
     workshopLabsAccordionEnabled,
     tileFocusMode,
     toolioSignInEnabled,
+    guestModeEnabled,
     loading,
     refetch,
   } = useGlobalPublicSettings();
   const [updatingToolio, setUpdatingToolio] = useState(false);
+  const [updatingGuest, setUpdatingGuest] = useState(false);
   const [updatingSimplified, setUpdatingSimplified] = useState(false);
   const [updatingCatalog, setUpdatingCatalog] = useState(false);
   const [updatingLabs, setUpdatingLabs] = useState(false);
@@ -34,7 +36,8 @@ export const PublicSiteSettingsCard: React.FC = () => {
       | 'project_catalog_enabled'
       | 'workshop_labs_accordion_enabled'
       | 'tile_focus_mode'
-      | 'toolio_sign_in_enabled',
+      | 'toolio_sign_in_enabled'
+      | 'guest_mode_enabled',
     enabled: boolean,
     setBusy: (v: boolean) => void
   ) => {
@@ -61,7 +64,9 @@ export const PublicSiteSettingsCard: React.FC = () => {
               ? 'Tile focus mode'
               : settingKey === 'toolio_sign_in_enabled'
                 ? 'Sign in with Toolio'
-                : 'Workshop Labs accordion';
+                : settingKey === 'guest_mode_enabled'
+                  ? 'Guest preview'
+                  : 'Workshop Labs accordion';
       toast.success(`${label} ${enabled ? 'enabled' : 'disabled'}`);
     } catch (err) {
       console.error('Error updating public site setting:', err);
@@ -169,6 +174,24 @@ export const PublicSiteSettingsCard: React.FC = () => {
               updateSetting('toolio_sign_in_enabled', checked, setUpdatingToolio)
             }
             disabled={loading || updatingToolio}
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <Label htmlFor="guest-mode" className="flex-1">
+            <div className="font-medium">Guest preview</div>
+            <div className="text-sm text-muted-foreground">
+              When on, visitors can browse the catalog and read Project Match. Saving a plan still
+              requires sign-in.
+            </div>
+          </Label>
+          <Switch
+            id="guest-mode"
+            checked={guestModeEnabled}
+            onCheckedChange={(checked) =>
+              updateSetting('guest_mode_enabled', checked, setUpdatingGuest)
+            }
+            disabled={loading || updatingGuest}
           />
         </div>
       </CardContent>

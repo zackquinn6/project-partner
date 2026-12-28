@@ -119,6 +119,7 @@ type RiskTriageCounts = {
   low: number;
   unscored: number;
   total: number;
+  unhandledHigh: number;
 };
 
 const HIGHLIGHT_CARD_CLASSNAME = 'rounded-md border bg-muted/30 px-2.5 py-1.5';
@@ -308,12 +309,12 @@ export function PlanningConfirmationStep({
     (async () => {
       const { data, error } = await supabase
         .from('project_run_risks')
-        .select('action_priority, severity, hidden_from_register, excluded_by_customization')
+        .select('action_priority, severity, hidden_from_register, excluded_by_customization, mitigation_strategy, mitigation_actions')
         .eq('project_run_id', projectRunId);
 
       if (cancelled) return;
       if (error || !Array.isArray(data)) {
-        setRiskCounts({ high: 0, medium: 0, low: 0, unscored: 0, total: 0 });
+        setRiskCounts({ high: 0, medium: 0, low: 0, unscored: 0, total: 0, unhandledHigh: 0 });
         return;
       }
 
@@ -322,22 +323,33 @@ export function PlanningConfirmationStep({
       let low = 0;
       let unscored = 0;
       let total = 0;
+      let unhandledHigh = 0;
       for (const row of data) {
         if (row.hidden_from_register === true || row.excluded_by_customization === true) continue;
         total += 1;
+        const isHigh =
+          row.action_priority === 'H' ||
+          (!isActionPriority(row.action_priority) && severityToTriage(row.severity) === 'high');
         if (isActionPriority(row.action_priority)) {
           if (row.action_priority === 'H') high += 1;
           else if (row.action_priority === 'M') medium += 1;
           else low += 1;
-          continue;
+        } else {
+          const fromSeverity = severityToTriage(row.severity);
+          if (fromSeverity === 'high') high += 1;
+          else if (fromSeverity === 'medium') medium += 1;
+          else if (fromSeverity === 'low') low += 1;
+          else unscored += 1;
         }
-        const fromSeverity = severityToTriage(row.severity);
-        if (fromSeverity === 'high') high += 1;
-        else if (fromSeverity === 'medium') medium += 1;
-        else if (fromSeverity === 'low') low += 1;
-        else unscored += 1;
+        if (isHigh) {
+          const actions = Array.isArray(row.mitigation_actions) ? row.mitigation_actions : [];
+          const hasHandling =
+            actions.some((action) => String((action as { action?: string }).action ?? '').trim()) ||
+            Boolean(typeof row.mitigation_strategy === 'string' && row.mitigation_strategy.trim());
+          if (!hasHandling) unhandledHigh += 1;
+        }
       }
-      setRiskCounts({ high, medium, low, unscored, total });
+      setRiskCounts({ high, medium, low, unscored, total, unhandledHigh });
     })();
 
     return () => {
@@ -547,6 +559,11 @@ export function PlanningConfirmationStep({
                               .join(' · ')
                           )}
                         </p>
+                        {riskCounts != null && riskCounts.unhandledHigh > 0 ? (
+                          <p className="mt-1 text-xs text-warning-soft">
+                            {riskCounts.unhandledHigh} high {riskCounts.unhandledHigh === 1 ? 'uncertainty has' : 'uncertainties have'} no handling plan yet.
+                          </p>
+                        ) : null}
                       </div>
                     ) : null}
 

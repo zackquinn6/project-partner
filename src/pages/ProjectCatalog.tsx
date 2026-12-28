@@ -6,13 +6,17 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useMembership } from '@/contexts/MembershipContext';
 import { Button } from '@/components/ui/button';
 import { UpgradePrompt } from '@/components/UpgradePrompt';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const ProjectCatalogPage = () => {
   const { projectCatalogEnabled, loading } = useGlobalPublicSettings();
   const { user } = useAuth();
   const { hasProjectsTier, loading: membershipLoading } = useMembership();
   const [upgradeOpen, setUpgradeOpen] = useState(false);
+
+  useEffect(() => {
+    document.title = 'Project Partner - Project Catalog';
+  }, []);
 
   if (loading || (user && membershipLoading)) {
     return (

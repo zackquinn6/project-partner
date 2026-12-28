@@ -45,18 +45,6 @@ const TOOLIO_PROVIDER = 'custom:toolio' as Provider;
 /** Set before the Toolio redirect so the return trip can be logged as a success or failure. */
 const TOOLIO_SIGN_IN_PENDING_KEY = 'pp_toolio_sign_in_pending';
 
-async function insertGuestProjectRuns(userId: string, projectRuns: any[]) {
-  for (const projectRun of projectRuns) {
-    const { id, createdAt, updatedAt, ...runData } = projectRun;
-    await supabase.from('project_runs').insert({
-      ...runData,
-      user_id: userId,
-      phases: JSON.stringify(runData.phases),
-      completed_steps: JSON.stringify(runData.completedSteps)
-    });
-  }
-}
-
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (context === undefined) {
@@ -86,12 +74,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (sessionErr && sessionErr.code !== 'PGRST204' && sessionErr.code !== '42P01') {
       console.error('Failed to create session log:', sessionErr);
     }
+    // Guest preview never writes a plan. Drop any leftover local guest cache on sign-in.
     if (guestRunsRef.current.length > 0) {
       try {
-        await insertGuestProjectRuns(signedIn.id, guestRunsRef.current);
         await transferGuestDataToUser(signedIn.id);
       } catch (transferError) {
-        console.error('Failed to transfer guest data:', transferError);
+        console.error('Failed to clear guest preview cache:', transferError);
       }
     }
   };
@@ -103,6 +91,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (cancelled) return;
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
+      if (nextSession?.user) {
+        setGuestMode(false);
+      }
       setLoading(false);
     };
 
@@ -147,6 +138,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // otherwise /auth stays on the spinner forever.
         window.clearTimeout(initTimeout);
         console.error('Auth getSession failed:', err);
+        const message = err instanceof Error ? err.message : String(err);
+        const networkFailure =
+          message.includes('Failed to fetch') || message.includes('NetworkError');
+        if (networkFailure) {
+          setLoading(false);
+          return;
+        }
         applySession(null);
       });
 
@@ -196,14 +194,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         { email: sanitizedEmail, errorCode: error.message }
       );
     } else if (guestData) {
-      // Transfer guest data after successful signup
       try {
-        const user = (await supabase.auth.getUser()).data.user;
-        if (user && guestData.projectRuns?.length > 0) {
-          await insertGuestProjectRuns(user.id, guestData.projectRuns);
+        const signedUp = (await supabase.auth.getUser()).data.user;
+        if (signedUp) {
+          await transferGuestDataToUser(signedUp.id);
         }
       } catch (transferError) {
-        console.error('Failed to transfer guest data:', transferError);
+        console.error('Failed to clear guest preview cache:', transferError);
       }
     }
 
@@ -333,8 +330,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   /**
    * Signs in through Toolio in a small popup (OAuth stays off the main window).
-   * `redirectTo` is kept for callers; the popup always returns to /auth?toolio_popup=1 so
-   * the opener can keep its route and query string. Same-email accounts are linked, not duplicated.
+   * Return URL is always `${window.location.origin}/auth?toolio_popup=1` so local stays local.
+   * Allowlist must include that exact URL for every origin in use, including
+   * http://localhost:8081/auth?toolio_popup=1 and https://projectpartner.toolio.us/auth?toolio_popup=1.
+   * Same-email accounts are linked, not duplicated.
    */
   const signInWithToolio = async (_redirectTo: string): Promise<{ error: { message: string } | null }> => {
     sessionStorage.setItem(TOOLIO_SIGN_IN_PENDING_KEY, String(Date.now()));

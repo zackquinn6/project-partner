@@ -2,9 +2,13 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { LogIn, UserPlus } from 'lucide-react';
 import { ProjectPartnerBrandMark } from '@/components/ProjectPartnerBrandMark';
+import { useAuth } from '@/contexts/AuthContext';
+import { useGlobalPublicSettings } from '@/hooks/useGlobalPublicSettings';
 
 export const PreSignInNavigation = () => {
   const navigate = useNavigate();
+  const { continueAsGuest } = useAuth();
+  const { guestModeEnabled, projectCatalogEnabled } = useGlobalPublicSettings();
 
   const handleSignIn = () => {
     navigate('/auth');
@@ -22,6 +26,18 @@ export const PreSignInNavigation = () => {
         </div>
 
         <div className="flex items-center space-x-2">
+          {guestModeEnabled && projectCatalogEnabled ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                continueAsGuest();
+                navigate('/projects');
+              }}
+            >
+              Continue as guest
+            </Button>
+          ) : null}
           <Button
             variant="ghost"
             size="sm"

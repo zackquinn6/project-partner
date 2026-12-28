@@ -17,6 +17,7 @@ import { TempQuizProvider } from '@/contexts/TempQuizContext';
 
 import Index from "./pages/Index";
 import ProjectCatalogPage from "./pages/ProjectCatalog";
+import ProjectMatchPreview from "./pages/ProjectMatchPreview";
 import Auth from "./pages/Auth";
 import NotFound from "./pages/NotFound";
 import ApplyProjectOwner from "./pages/ApplyProjectOwner";
@@ -82,6 +83,7 @@ const App: React.FC = () => {
                         <Route path="/" element={<Index />} />
                         <Route path="/auth" element={<Auth />} />
                         <Route path="/projects" element={<ProjectCatalogPage />} />
+                        <Route path="/projects/:templateId/match" element={<ProjectMatchPreview />} />
                         <Route path="/apply-project-owner" element={<ApplyProjectOwner />} />
                         <Route path="/accept-project-owner" element={<AcceptProjectOwnerInvite />} />
                         {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}

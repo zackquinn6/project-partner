@@ -6907,6 +6907,10 @@ export type Database = {
         Args: { p_project_id: string }
         Returns: boolean
       }
+      is_public_catalog_project: {
+        Args: { p_project_id: string }
+        Returns: boolean
+      }
       can_caller_read_template_risk_authoring: {
         Args: { p_project_id: string }
         Returns: boolean

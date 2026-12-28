@@ -108,8 +108,6 @@ export function applySchedulingPrerequisiteDependencies(
   prerequisites: Record<string, string[]>,
   project: Project
 ): SchedulingTask[] {
-  if (Object.keys(prerequisites).length === 0) return tasks;
-
   const existingIds = new Set(tasks.map((t) => t.id));
 
   const stepToTaskId = new Map<string, string>();
@@ -181,28 +179,33 @@ export function applySchedulingPrerequisiteDependencies(
     }
   }
 
-  const resolve = (predId: string, forTask: SchedulingTask): string | null => {
+  const resolve = (predId: string, forTask: SchedulingTask, seen: Set<string>): string[] => {
+    if (seen.has(predId)) return [];
+    seen.add(predId);
     const sk = spacePart(forTask);
     const kind = classifyEntityId(project, predId);
     if (kind === 'step') {
       const id = stepToTaskId.get(`${predId}::${sk}`);
-      return id && existingIds.has(id) ? id : null;
+      return id && existingIds.has(id) ? [id] : [];
     }
     if (kind === 'operation') {
       let id = opToLastTaskId.get(`${predId}::${sk}`);
       if (!id && sk !== '__single__') {
         id = opToLastTaskId.get(`${predId}::__single__`);
       }
-      return id && existingIds.has(id) ? id : null;
-    }
-    if (kind === 'phase') {
+      if (id && existingIds.has(id)) return [id];
+    } else if (kind === 'phase') {
       let id = phaseToLastTaskId.get(`${predId}::${sk}`);
       if (!id && sk !== '__single__') {
         id = phaseToLastTaskId.get(`${predId}::__single__`);
       }
-      return id && existingIds.has(id) ? id : null;
+      if (id && existingIds.has(id)) return [id];
+    } else {
+      return [];
     }
-    return null;
+
+    const inherited = prerequisites[predId] ?? [];
+    return inherited.flatMap((nextId) => resolve(nextId, forTask, seen));
   };
 
   const collectPredsForTask = (t: SchedulingTask): string[] => {
@@ -214,17 +217,18 @@ export function applySchedulingPrerequisiteDependencies(
       const preds = prerequisites[ent];
       if (!preds || preds.length === 0) continue;
       for (const predId of preds) {
-        const tid = resolve(predId, t);
-        if (tid && tid !== t.id && !seen.has(tid)) {
-          seen.add(tid);
-          out.push(tid);
+        for (const tid of resolve(predId, t, new Set<string>())) {
+          if (tid !== t.id && !seen.has(tid)) {
+            seen.add(tid);
+            out.push(tid);
+          }
         }
       }
     }
     return out;
   };
 
-  return tasks.map((t) => {
+  const withCatalogPreds = tasks.map((t) => {
     const extra = collectPredsForTask(t);
     if (extra.length === 0) return t;
     const merged = [...t.dependencies];
@@ -232,5 +236,25 @@ export function applySchedulingPrerequisiteDependencies(
       if (!merged.includes(d)) merged.push(d);
     }
     return { ...t, dependencies: merged };
+  });
+
+  const closePhase = project.phases.find(
+    (phase) => phase.isStandard === true && phase.isLinked !== true && phase.phaseOrderNumber === 'last'
+  );
+  if (!closePhase) return withCatalogPreds;
+
+  const closePredIds: string[] = [];
+  for (const [key, taskId] of phaseToLastTaskId) {
+    if (!key.startsWith(`${closePhase.id}::`)) closePredIds.push(taskId);
+  }
+  if (closePredIds.length === 0) return withCatalogPreds;
+
+  return withCatalogPreds.map((task) => {
+    if (task.phaseId !== closePhase.id) return task;
+    const merged = [...task.dependencies];
+    for (const predId of closePredIds) {
+      if (predId !== task.id && !merged.includes(predId)) merged.push(predId);
+    }
+    return { ...task, dependencies: merged };
   });
 }

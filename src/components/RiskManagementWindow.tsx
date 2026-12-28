@@ -330,7 +330,7 @@ function ImpactIfItDoesContent({ risk }: { risk: Risk }) {
   const { schedule, budget } = scheduleBudgetParts(risk);
   const narrative = typeof risk.benefit === 'string' ? risk.benefit.trim() : '';
   if (!narrative && !schedule && !budget) {
-    return <span className="text-muted-foreground">—</span>;
+    return <span className="text-muted-foreground">-</span>;
   }
   return (
     <div className="space-y-1 text-sm">
@@ -472,40 +472,20 @@ const PLANNING_RISK_STEPS: {
 }[] = [
   {
     key: 'high',
-    title: 'Close out the high risks',
-    empty: 'No high risks right now - move on to medium risks.',
+    title: 'Review high uncertainties and choose handling steps',
+    empty: 'No high uncertainties right now - review medium ones next.',
   },
   {
     key: 'medium',
-    title: 'Work the medium risks',
-    empty: 'No medium risks right now - keep reducing remaining risk.',
+    title: 'Review medium uncertainties',
+    empty: 'No medium uncertainties right now.',
   },
   {
     key: 'low',
-    title: 'Keep reducing risk',
-    empty: 'No low risks in the register for this filter.',
+    title: 'Review remaining uncertainties',
+    empty: 'No low uncertainties in the register for this filter.',
   },
 ];
-
-/**
- * Residual severity from mitigation check-offs.
- * Partial progress moves risk down; completing all actions targets low.
- */
-function severityFromMitigationProgress(
-  baseline: 'low' | 'medium' | 'high',
-  actions: { action?: string | null; completed?: boolean }[]
-): 'low' | 'medium' | 'high' {
-  const actionable = actions.filter((a) => String(a.action ?? '').trim().length > 0);
-  if (actionable.length === 0) return baseline;
-  const completedCount = actionable.filter((a) => a.completed).length;
-  if (completedCount === 0) return baseline;
-  if (completedCount >= actionable.length) return 'low';
-  if (baseline === 'high') return 'medium';
-  if (baseline === 'medium') {
-    return completedCount / actionable.length >= 0.5 ? 'low' : 'medium';
-  }
-  return 'low';
-}
 
 interface RiskFormData {
   risk: string;
@@ -1626,7 +1606,7 @@ function RiskRadarListSortMenu({
           className={cn('h-8 gap-0.5 px-1.5', triggerClassName)}
           aria-label={
             riskListSort === 'alpha'
-              ? 'Sort list: A–Z (change)'
+              ? 'Sort list: A-Z (change)'
               : 'Sort list: risk level (change)'
           }
         >
@@ -1641,7 +1621,7 @@ function RiskRadarListSortMenu({
       <DropdownMenuContent align={align} className="z-[250]">
         <DropdownMenuItem onClick={() => onSortChange('alpha')}>
           <ArrowDownAZ className="mr-2 h-4 w-4" />
-          A–Z
+          A-Z
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onSortChange('severity-desc')}>
           <ArrowDownWideNarrow className="mr-2 h-4 w-4" />
@@ -1652,7 +1632,7 @@ function RiskRadarListSortMenu({
   );
 }
 
-/** Run-mode Risk Radar (workshop / home): primary register order — easiest mitigation vs most important risk. */
+/** Run-mode Risk Radar (workshop / home): primary register order - easiest mitigation vs most important risk. */
 function RiskRadarRegisterPrimarySortMenu({
   value,
   onValueChange,
@@ -2048,6 +2028,9 @@ export function RiskManagementWindow({
           ? risks
           : risks.filter((r) => !r.hidden_from_register)
         : risks;
+    if (mode === 'run') {
+      list = list.filter((r) => r.excluded_by_customization !== true);
+    }
     if (variant === 'risk-focus' && mode === 'run' && hideStandardRisks) {
       list = list.filter((r) => !r.from_standard_foundation);
     }
@@ -2642,23 +2625,20 @@ export function RiskManagementWindow({
     const next = actions.map((a, i) =>
       i === actionIndex ? { ...a, completed: !a.completed } : a
     );
-    const nextSeverity = severityFromMitigationProgress(riskBaselineSeverity(risk), next);
     try {
       const { error } = await supabase
         .from('project_run_risks')
         .update({
           mitigation_actions: next.length > 0 ? next : null,
-          severity: nextSeverity,
         })
         .eq('id', risk.id);
       if (error) throw error;
-      patchRunRiskMitigationActions(risk.id, next, nextSeverity);
+      patchRunRiskMitigationActions(risk.id, next, risk.severity);
       setDetailsRisk((prev) =>
         prev?.id === risk.id
           ? {
               ...prev,
               mitigation_actions: next.length > 0 ? next.map((a) => ({ ...a })) : null,
-              severity: nextSeverity,
             }
           : prev
       );
@@ -2822,7 +2802,32 @@ export function RiskManagementWindow({
             <PlanningToolWindowHeaderActions
               className="flex-shrink-0"
               onCancel={() => onOpenChange(false)}
-              onSaveAndClose={() => onOpenChange(false)}
+              onSaveAndClose={() => {
+                const unhandledHigh = risks.filter((risk) => {
+                  if (
+                    mode === 'run' &&
+                    (risk.excluded_by_customization === true || risk.hidden_from_register === true)
+                  ) {
+                    return false;
+                  }
+                  const high =
+                    risk.action_priority === 'H' ||
+                    (risk.action_priority == null && risk.severity === 'high');
+                  if (!high) return false;
+                  const hasHandling =
+                    (Array.isArray(risk.mitigation_actions) &&
+                      risk.mitigation_actions.some((action) => String(action.action ?? '').trim())) ||
+                    Boolean(risk.mitigation?.trim()) ||
+                    Boolean(risk.mitigation_strategy?.trim());
+                  return !hasHandling;
+                });
+                if (unhandledHigh.length > 0) {
+                  toast.warning(
+                    `${unhandledHigh.length} high ${unhandledHigh.length === 1 ? 'uncertainty has' : 'uncertainties have'} no handling plan yet.`
+                  );
+                }
+                onOpenChange(false);
+              }}
             />
           </div>
         </DialogHeader>
@@ -3111,7 +3116,11 @@ export function RiskManagementWindow({
                             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                               <RiskRegisterList
                                 risksToShow={listRisks}
-                                risksTotalCount={risks.length}
+                                risksTotalCount={
+                                  mode === 'run'
+                                    ? risks.filter((r) => r.excluded_by_customization !== true).length
+                                    : risks.length
+                                }
                                 hideStandardRisks={hideStandardRisks}
                                 usePlanningToolShell={usePlanningToolShell}
                                 planningStepEmptyMessage={step.empty}
@@ -3145,7 +3154,11 @@ export function RiskManagementWindow({
               ) : (
                 <RiskRegisterList
                   risksToShow={displayRisks}
-                  risksTotalCount={risks.length}
+                  risksTotalCount={
+                                  mode === 'run'
+                                    ? risks.filter((r) => r.excluded_by_customization !== true).length
+                                    : risks.length
+                                }
                   hideStandardRisks={hideStandardRisks}
                   usePlanningToolShell={usePlanningToolShell}
                   planningStepEmptyMessage={
@@ -3221,7 +3234,7 @@ export function RiskManagementWindow({
       )}
     </Dialog>
 
-    {/* Add/Edit risk dialog — sibling of main Dialog (nested Dialog inside DialogContent breaks Radix a11y). */}
+    {/* Add/Edit risk dialog - sibling of main Dialog (nested Dialog inside DialogContent breaks Radix a11y). */}
     <Dialog open={showAddForm} onOpenChange={setShowAddForm}>
       <DialogContent
         overlayClassName="z-[200]"
@@ -3358,7 +3371,7 @@ export function RiskManagementWindow({
                   </div>
                 </div>
                 <div>
-                  <Label htmlFor="impact_narrative">Narrative — what happens if it does?</Label>
+                  <Label htmlFor="impact_narrative">Narrative - what happens if it does?</Label>
                   <Textarea
                     id="impact_narrative"
                     value={formData.notes}
@@ -3883,7 +3896,7 @@ export function RiskManagementWindow({
                               className="mt-0.5"
                               checked={Boolean(ma.completed)}
                               onCheckedChange={() => void handleMitigationActionCompletedToggle(detailsRisk, idx)}
-                              aria-label={`Done: ${ma.action}`}
+                              aria-label={`Planned: ${ma.action}`}
                             />
                           ) : null}
                           <div className="min-w-0 flex-1">
@@ -3895,12 +3908,12 @@ export function RiskManagementWindow({
                                 onBlur={(e) => void handleMitigationActionTextBlur(detailsRisk, idx, e.target.value)}
                               />
                             ) : readOnly && !String(ma.action).trim() ? (
-                              <span className="text-muted-foreground">—</span>
+                              <span className="text-muted-foreground">-</span>
                             ) : (
                               <span>
                                 <span className="font-medium">{ma.action}</span>
                                 {ma.benefit ? (
-                                  <span className="text-muted-foreground"> – {ma.benefit}</span>
+                                  <span className="text-muted-foreground"> - {ma.benefit}</span>
                                 ) : null}
                               </span>
                             )}
@@ -3912,7 +3925,7 @@ export function RiskManagementWindow({
                   {!detailsRisk.mitigation_strategy &&
                   !detailsRisk.mitigation &&
                   !(detailsRisk.mitigation_actions?.length) ? (
-                    <p className="text-sm text-muted-foreground">No mitigation steps recorded.</p>
+                    <p className="text-sm text-muted-foreground">No handling steps yet.</p>
                   ) : null}
                   {riskFocusRun && !readOnly ? (
                     <div className="flex justify-center border-t border-border/40 pt-3">

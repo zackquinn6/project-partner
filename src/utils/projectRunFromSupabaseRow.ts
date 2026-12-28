@@ -6,6 +6,64 @@ import { parseProjectCustomWorkExamples } from '@/utils/projectCustomWorkExample
 import { parseQualityControlSettingsColumn } from '@/utils/qualityControlSettings';
 import { parseQualityGoalColumn } from '@/utils/qualityGoal';
 
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function nestedEstimate(
+  step: Record<string, unknown>,
+  key: 'low' | 'medium' | 'high',
+): number | undefined {
+  const estimation = step.timeEstimation;
+  if (!estimation || typeof estimation !== 'object') return undefined;
+  const variableTime = (estimation as { variableTime?: unknown }).variableTime;
+  if (!variableTime || typeof variableTime !== 'object') return undefined;
+  return finiteNumber((variableTime as Record<string, unknown>)[key]);
+}
+
+/** Snapshot and workflow JSON store flat hour fields; planning tools read timeEstimation. */
+export function normalizeWorkflowPhases(phases: Project['phases']): Project['phases'] {
+  return phases.map((phase) => ({
+    ...phase,
+    operations: (phase.operations ?? []).map((operation) => ({
+      ...operation,
+      steps: (operation.steps ?? []).map((step) => {
+        const raw = step as unknown as Record<string, unknown>;
+        const low =
+          nestedEstimate(raw, 'low') ??
+          finiteNumber(raw.timeEstimateLow) ??
+          finiteNumber(raw.time_estimate_low);
+        const medium =
+          nestedEstimate(raw, 'medium') ??
+          finiteNumber(raw.timeEstimateMedium) ??
+          finiteNumber(raw.time_estimate_med) ??
+          finiteNumber(raw.time_estimate_medium);
+        const high =
+          nestedEstimate(raw, 'high') ??
+          finiteNumber(raw.timeEstimateHigh) ??
+          finiteNumber(raw.time_estimate_high);
+        const workersNeeded =
+          finiteNumber(raw.workersNeeded) ??
+          finiteNumber(raw.numberOfWorkers) ??
+          finiteNumber(raw.number_of_workers);
+
+        const next = { ...step } as Record<string, unknown>;
+        if (low !== undefined || medium !== undefined || high !== undefined) {
+          const variableTime: { low?: number; medium?: number; high?: number } = {};
+          if (low !== undefined) variableTime.low = low;
+          if (medium !== undefined) variableTime.medium = medium;
+          if (high !== undefined) variableTime.high = high;
+          next.timeEstimation = { variableTime };
+        }
+        if (workersNeeded !== undefined) {
+          next.workersNeeded = workersNeeded;
+        }
+        return next as unknown as typeof step;
+      }),
+    })),
+  }));
+}
+
 function parseJsonField<T>(value: unknown, fieldLabel: string): T | undefined {
   if (value === null || value === undefined) return undefined;
   if (typeof value === 'string') {
@@ -36,6 +94,7 @@ export function projectRunFromSupabaseRow(freshRun: Record<string, unknown>): Pr
       const parsed = parseJsonField<Project['phases']>(freshRun.phases, 'phases');
       if (Array.isArray(parsed)) phases = parsed;
     }
+    phases = normalizeWorkflowPhases(phases);
   }
 
   let completedSteps: string[] = [];

@@ -285,7 +285,7 @@ export const DIYProfileStep: React.FC<DIYProfileStepProps> = ({
               Help us personalize your project experience by completing your DIY profile.
             </p>
             <Button onClick={handleStartEdit} size="sm" className="h-8 sm:h-9">
-              Complete Profile
+              Set up your profile
             </Button>
           </div>
         </div>

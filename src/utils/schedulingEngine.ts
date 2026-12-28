@@ -241,6 +241,10 @@ export class SchedulingEngine {
     }[scheduleTempo] || 1.0;
 
     return tasks.map(task => {
+      if (task.isCalendarWait) {
+        return task;
+      }
+
       if (
         task.percentileContingencyHours != null &&
         Number.isFinite(task.percentileContingencyHours) &&
@@ -286,6 +290,7 @@ export class SchedulingEngine {
     const scheduledTasks: ScheduledTask[] = [];
     const reservedSlots = new Set<string>();
     const taskEndTimes = new Map<string, Date>();
+    const conflictedTaskIds = new Set<string>();
     const hardHorizon = endOfLocalDay(
       inputs.dropDeadDate || inputs.targetCompletionDate
     );
@@ -297,7 +302,12 @@ export class SchedulingEngine {
       const taskDurationMs = task.estimatedHours * MS_PER_HOUR;
 
       let earliestStart = new Date(now);
+      let blockedByConflict = false;
       for (const depId of task.dependencies) {
+        if (conflictedTaskIds.has(depId)) {
+          blockedByConflict = true;
+          break;
+        }
         const depEnd = taskEndTimes.get(depId);
         if (!depEnd) continue;
         const leadDaysRaw = task.materialLeadTimeDays;
@@ -307,6 +317,53 @@ export class SchedulingEngine {
         }
         const candidate = new Date(depEnd.getTime() + leadDays * MS_PER_DAY);
         if (candidate > earliestStart) earliestStart = candidate;
+      }
+
+      if (blockedByConflict) {
+        scheduledTasks.push({
+          taskId: task.id,
+          workerId: inputs.workers[0]?.id || 'unknown',
+          startTime: new Date(),
+          endTime: new Date(),
+          targetCompletionDate: new Date(),
+          latestCompletionDate: hardHorizon,
+          status: 'conflict',
+          bufferApplied: 0
+        });
+        conflictedTaskIds.add(task.id);
+        continue;
+      }
+
+      if (task.isCalendarWait) {
+        const waitEnd = new Date(earliestStart.getTime() + taskDurationMs);
+        const workerId = inputs.workers[0]?.id;
+        if (!workerId || !(task.estimatedHours > 0) || waitEnd > hardHorizon) {
+          scheduledTasks.push({
+            taskId: task.id,
+            workerId: workerId || 'unknown',
+            startTime: new Date(),
+            endTime: new Date(),
+            targetCompletionDate: new Date(),
+            latestCompletionDate: hardHorizon,
+            status: 'conflict',
+            bufferApplied: 0
+          });
+          conflictedTaskIds.add(task.id);
+          continue;
+        }
+
+        scheduledTasks.push({
+          taskId: task.id,
+          workerId,
+          startTime: earliestStart,
+          endTime: waitEnd,
+          targetCompletionDate: waitEnd,
+          latestCompletionDate: goal,
+          status: 'confirmed',
+          bufferApplied: 0
+        });
+        taskEndTimes.set(task.id, waitEnd);
+        continue;
       }
 
       const suitableSlots = this.findEarliestSuitableSlots(
@@ -339,6 +396,7 @@ export class SchedulingEngine {
             status: 'conflict',
             bufferApplied: 0
           });
+          conflictedTaskIds.add(task.id);
           continue;
         }
 
@@ -369,6 +427,7 @@ export class SchedulingEngine {
           status: 'conflict',
           bufferApplied: 0
         });
+        conflictedTaskIds.add(task.id);
       }
     }
 

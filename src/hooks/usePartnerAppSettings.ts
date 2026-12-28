@@ -25,7 +25,7 @@ export function isWasteRemovalVisible(flags: PartnerAppVisibilityFlags): boolean
 export function usePartnerAppSettings() {
   const [partnerAppsEnabled, setPartnerAppsEnabled] = useState(true);
   const [expertSupportEnabled, setExpertSupportEnabled] = useState(true);
-  const [toolRentalsEnabled, setToolRentalsEnabled] = useState(true);
+  const [toolRentalsEnabled, setToolRentalsEnabled] = useState(false);
   // Future-state shell: stay off until an admin explicitly enables it.
   const [wasteRemovalEnabled, setWasteRemovalEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -48,12 +48,12 @@ export function usePartnerAppSettings() {
       const map = new Map((data ?? []).map(row => [row.setting_key, row.setting_value as { enabled?: boolean }]));
       setPartnerAppsEnabled(map.get('partner_apps_enabled')?.enabled ?? true);
       setExpertSupportEnabled(map.get('expert_support_enabled')?.enabled ?? true);
-      setToolRentalsEnabled(map.get('tool_rentals_enabled')?.enabled ?? true);
+      setToolRentalsEnabled(map.get('tool_rentals_enabled')?.enabled === true);
       setWasteRemovalEnabled(map.get('waste_removal_enabled')?.enabled === true);
     } catch {
       setPartnerAppsEnabled(true);
       setExpertSupportEnabled(true);
-      setToolRentalsEnabled(true);
+      setToolRentalsEnabled(false);
       setWasteRemovalEnabled(false);
     } finally {
       setLoading(false);

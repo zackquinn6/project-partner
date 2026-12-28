@@ -468,7 +468,7 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
   const displayEffortLevel = templateProject?.effortLevel ?? fetchedProjectInfo?.effortLevel ?? (currentProjectRun as any)?.effortLevel;
 
   const matchExplanation = useMemo(() => {
-    if (mode !== 'kickoff' || !currentProjectRun) return null;
+    if (mode !== 'kickoff' || (!currentProjectRun && !templateProject)) return null;
     if (matchExplanationOverride != null) return matchExplanationOverride;
     return computeProjectMatchExplanation({
       projectSkillLevel: displaySkillLevel,
@@ -480,6 +480,7 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
   }, [
     mode,
     currentProjectRun?.id,
+    templateProject?.id,
     matchExplanationOverride,
     displaySkillLevel,
     userSkillLevel,
@@ -754,7 +755,7 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
     });
     setIsEditing(false);
   };
-  if (!currentProjectRun) {
+  if (!currentProjectRun && !templateProject) {
     return <div>No project selected</div>;
   }
   const skillComparison = getSkillLevelComparison();
@@ -780,8 +781,13 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
       return 'item';
     }
     
-    // Remove "per " prefix if present, return lowercase unit
-    return normalizedScalingUnit.startsWith('per ') ? normalizedScalingUnit.replace('per ', '') : normalizedScalingUnit;
+    // Remove "per " prefix if present, then use the singular homeowner unit.
+    const unit = normalizedScalingUnit.startsWith('per ')
+      ? normalizedScalingUnit.replace('per ', '')
+      : normalizedScalingUnit;
+    if (unit === 'square feet' || unit === 'square foot') return 'square foot';
+    if (unit === 'linear feet' || unit === 'linear foot') return 'linear foot';
+    return unit;
   })() : null;
 
   /** Sits directly under the “More project details” accordion header, above the Description row. */
@@ -1165,7 +1171,7 @@ export const ProjectOverviewStep: React.FC<ProjectOverviewStepProps> = ({
           if (!open) setLearnMoreChallenge(null);
         }}
       >
-        <DialogContent className="max-w-md gap-3 p-4 sm:p-5">
+        <DialogContent className="max-w-md gap-3 border bg-background p-4 shadow-lg sm:p-5 md:top-1/2" overlayClassName="md:top-0">
           <DialogHeader className="space-y-1 text-left">
             <DialogTitle className="text-base sm:text-lg">
               {learnMoreChallenge?.title ?? 'Challenge'}

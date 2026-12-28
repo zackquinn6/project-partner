@@ -30,6 +30,8 @@ export interface Task {
   p50Hours?: number;
   p80Hours?: number;
   empiricalWeight?: number;
+  /** Cure and other zero-worker waits consume calendar time, not availability slots. */
+  isCalendarWait?: boolean;
 }
 
 export interface TimeSlot {

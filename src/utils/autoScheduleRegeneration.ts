@@ -158,7 +158,7 @@ export async function autoRegenerateSchedule(
       theoretical: { low: number; medium: number; high: number },
       stepId: string
     ) => {
-      if (!executionLearningOn) {
+      if (!executionLearningOn || task.isCalendarWait) {
         tasks.push(task);
         return;
       }
@@ -251,9 +251,10 @@ export async function autoRegenerateSchedule(
                   id: `${operation.id}-step-${stepIndex}-space-${space.id}`,
                   title: `${step.step} - ${space.space_name}`,
                   estimatedHours: selectedTimeEstimate,
-                  minContiguousHours: Math.min(adjustedMed, 2),
+                  minContiguousHours: step.workersNeeded === 0 ? 0 : Math.min(adjustedMed, 2),
+                  isCalendarWait: step.workersNeeded === 0,
                   dependencies,
-                  tags: [`space:${space.id}`, `priority:${spacePriority}`, `phase:${phase.id}`, `workers:${step.workersNeeded || 1}`],
+                  tags: [`space:${space.id}`, `priority:${spacePriority}`, `phase:${phase.id}`, `workers:${step.workersNeeded}`],
                   confidence: 0.7,
                   phaseId: phase.id,
                   operationId: operation.id,
@@ -261,7 +262,7 @@ export async function autoRegenerateSchedule(
                   metadata: {
                     spaceId: space.id,
                     spacePriority,
-                    workersNeeded: step.workersNeeded || 1
+                    workersNeeded: step.workersNeeded
                   }
                 } as SchedulingTask,
                 { low: adjustedLow, medium: adjustedMed, high: adjustedHigh },
@@ -300,15 +301,16 @@ export async function autoRegenerateSchedule(
               id: `${operation.id}-step-${stepIndex}`,
               title: step.step,
               estimatedHours: selectedTimeEstimate,
-              minContiguousHours: Math.min(adjustedMed, 2),
+              minContiguousHours: step.workersNeeded === 0 ? 0 : Math.min(adjustedMed, 2),
+              isCalendarWait: step.workersNeeded === 0,
               dependencies,
-              tags: [`phase:${phase.id}`, `workers:${step.workersNeeded || 1}`],
+              tags: [`phase:${phase.id}`, `workers:${step.workersNeeded}`],
               confidence: 0.7,
               phaseId: phase.id,
               operationId: operation.id,
               stepId: step.id,
               metadata: {
-                workersNeeded: step.workersNeeded || 1,
+                workersNeeded: step.workersNeeded,
                 ...(space ? { spaceId: space.id, spacePriority: space.priority || 1 } : {})
               }
             } as SchedulingTask,
@@ -403,8 +405,9 @@ export async function autoRegenerateSchedule(
     const result = schedulingEngine.computeSchedule(schedulingInputs);
     
     // Save the regenerated schedule
+    const confirmedTasks = result.scheduledTasks.filter((task) => task.status === 'confirmed');
     const regeneratedScheduleEvents = {
-      events: result.scheduledTasks.map(task => ({
+      events: confirmedTasks.map(task => ({
         id: task.taskId,
         date: format(task.startTime, 'yyyy-MM-dd'),
         phaseId: sortedTasks.find(t => t.id === task.taskId)?.phaseId || '',
@@ -429,7 +432,7 @@ export async function autoRegenerateSchedule(
       schedule_events: regeneratedScheduleEvents,
       firstScheduleFinishAt,
       calendar_integration: {
-        scheduledDays: result.scheduledTasks.reduce((acc, task) => {
+        scheduledDays: confirmedTasks.reduce((acc, task) => {
           const dateKey = format(task.startTime, 'yyyy-MM-dd');
           if (!acc[dateKey]) {
             acc[dateKey] = {

@@ -217,10 +217,19 @@ export function ProjectVariationRiskFields({
         description: e instanceof Error ? e.message : 'Unknown error',
         variant: 'destructive',
       });
+      throw e;
     } finally {
       setSaving(false);
     }
   };
+
+  useEffect(() => {
+    (window as unknown as { __projectContextSave?: () => Promise<void> }).__projectContextSave =
+      handleSave;
+    return () => {
+      delete (window as unknown as { __projectContextSave?: () => Promise<void> }).__projectContextSave;
+    };
+  }, [handleSave]);
 
   return (
     <div className="space-y-4">

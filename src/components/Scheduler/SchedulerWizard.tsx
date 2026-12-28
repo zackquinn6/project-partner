@@ -50,6 +50,7 @@ interface TeamMember {
   maxTotalHours: number;
   weekendsOnly: boolean;
   weekdaysAfterFivePm: boolean;
+  availabilityPreset?: string;
   workingHours: {
     start: string;
     end: string;
@@ -184,6 +185,7 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
     Object.keys(member.availability).length > 0 || 
     member.weekendsOnly || 
     member.weekdaysAfterFivePm ||
+    Boolean(member.availabilityPreset) ||
     (member.blackoutDates && member.blackoutDates.length > 0)
   );
 

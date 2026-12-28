@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from '@/contexts/AuthContext';
+import { useGuest } from '@/contexts/GuestContext';
 import { useMembership } from '@/contexts/MembershipContext';
 import { useProject } from '@/contexts/ProjectContext';
 import { useUserRole } from '@/hooks/useUserRole';
@@ -93,8 +94,9 @@ let indexWorkshopReloadResetApplied = false;
 const Index = () => {
   // ALL HOOKS MUST BE CALLED FIRST - BEFORE ANY CONDITIONAL RETURNS
   const { user } = useAuth();
+  const { isGuest } = useGuest();
   const { hasProjectsTier, hasRiskRadarTier, loading: membershipLoading } = useMembership();
-  const { projectCatalogEnabled } = useGlobalPublicSettings();
+  const { projectCatalogEnabled, guestModeEnabled } = useGlobalPublicSettings();
   const { aiRepairEnabled } = useAiFeatureSettings();
   const { isExpertSupportVisible, isToolRentalsVisible } = usePartnerAppSettings();
   const { accepted: liabilityAccepted, loading: liabilityLoading, refetch: refetchLiability } = useLiabilityAcceptance();
@@ -637,6 +639,21 @@ const Index = () => {
     setOpenToolioSync(true);
     setCurrentView('admin');
   }, [location.state, location.search, adminAccessLoading, isAdmin, navigate]);
+
+  useEffect(() => {
+    if (!user) {
+      document.title = 'Project Partner';
+    }
+  }, [user]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (!params.has('code') || !user) return;
+    params.delete('code');
+    params.delete('state');
+    const next = params.toString();
+    navigate(`${location.pathname}${next ? `?${next}` : ''}`, { replace: true });
+  }, [user, location.pathname, location.search, navigate]);
 
   useEffect(() => {
     const onMobileAdmin = () => {

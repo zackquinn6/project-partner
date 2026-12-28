@@ -117,12 +117,22 @@ export const QuickSchedulePresets: React.FC<QuickSchedulePresetsProps> = ({ onPr
           return (
             <Card 
               key={preset.id}
+              role="button"
+              tabIndex={0}
+              aria-pressed={isSelected}
+              aria-label={preset.name}
               className={`group cursor-pointer transition-all duration-200 ${
                 isSelected 
                   ? 'border-primary bg-primary/5 shadow-md' 
                   : 'hover:border-primary hover:shadow-md'
               }`}
               onClick={() => onPresetSelect(preset)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  onPresetSelect(preset);
+                }
+              }}
             >
               <CardContent className="p-3">
                 <div className="flex flex-col items-center text-center gap-2">
