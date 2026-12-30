@@ -3674,6 +3674,13 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "project_risks_duplicate_of_pfmea_failure_mode_id_fkey"
+            columns: ["duplicate_of_pfmea_failure_mode_id"]
+            isOneToOne: false
+            referencedRelation: "pfmea_failure_modes"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "project_risks_occurrence_driver_fkey"
             columns: ["occurrence_driver"]
             isOneToOne: false
@@ -3685,13 +3692,6 @@ export type Database = {
             columns: ["operation_step_id"]
             isOneToOne: false
             referencedRelation: "operation_steps"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "project_risks_duplicate_of_pfmea_failure_mode_id_fkey"
-            columns: ["duplicate_of_pfmea_failure_mode_id"]
-            isOneToOne: false
-            referencedRelation: "pfmea_failure_modes"
             referencedColumns: ["id"]
           },
           {
@@ -6929,19 +6929,6 @@ export type Database = {
         Args: { p_invitation_id: string }
         Returns: Json
       }
-      broken_risk_references: {
-        Args: { p_project_id: string }
-        Returns: {
-          source: string
-          risk_id: string
-          project_id: string
-          operation_step_id: string | null
-          step_title: string | null
-          item_kind: string | null
-          item_id: string | null
-          risk_title: string | null
-        }[]
-      }
       acknowledge_project_run_assumptions: {
         Args: { p_run_id: string }
         Returns: number
@@ -6958,15 +6945,24 @@ export type Database = {
         Args: { p_child_project_id: string; p_foundation_project_id: string }
         Returns: Json
       }
+      broken_risk_references: {
+        Args: { p_project_id: string }
+        Returns: {
+          item_id: string
+          item_kind: Database["public"]["Enums"]["risk_item_kind"]
+          operation_step_id: string
+          project_id: string
+          risk_id: string
+          risk_title: string
+          source: string
+          step_title: string
+        }[]
+      }
       can_caller_author_project: {
         Args: { p_project_id: string }
         Returns: boolean
       }
       can_caller_edit_project: {
-        Args: { p_project_id: string }
-        Returns: boolean
-      }
-      is_public_catalog_project: {
         Args: { p_project_id: string }
         Returns: boolean
       }
@@ -7257,6 +7253,10 @@ export type Database = {
         | { Args: Record<PropertyKey, never>; Returns: boolean }
         | { Args: { check_user_id: string }; Returns: boolean }
       is_caller_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_public_catalog_project: {
+        Args: { p_project_id: string }
+        Returns: boolean
+      }
       latest_published_in_family: {
         Args: { p_any_project_id: string }
         Returns: string
@@ -7343,14 +7343,6 @@ export type Database = {
         Args: { p_project_id: string }
         Returns: Json
       }
-      stamp_last_chance_to_fix_on_phases: {
-        Args: { p_phases: Json }
-        Returns: Json
-      }
-      stamp_project_run_last_chance: {
-        Args: { p_run_id: string }
-        Returns: undefined
-      }
       record_project_run_guarantee_event: {
         Args: {
           p_event_type: string
@@ -7380,6 +7372,15 @@ export type Database = {
         Args: { p_id: string; p_id_map: Json }
         Returns: string
       }
+      remap_risk_item_reference: {
+        Args: {
+          p_kind: Database["public"]["Enums"]["risk_item_kind"]
+          p_new_id: string
+          p_old_id: string
+          p_step_id: string
+        }
+        Returns: undefined
+      }
       remap_scheduling_prerequisites_for_revision: {
         Args: { p_id_map: Json; p_prereqs: Json }
         Returns: Json
@@ -7408,9 +7409,28 @@ export type Database = {
         Args: { p_operation_id: string; p_run_id: string }
         Returns: number
       }
+      stamp_last_chance_to_fix_on_phases: {
+        Args: { p_phases: Json }
+        Returns: Json
+      }
+      stamp_project_run_last_chance: {
+        Args: { p_run_id: string }
+        Returns: undefined
+      }
       standard_foundation_project_id: {
         Args: Record<PropertyKey, never>
         Returns: string
+      }
+      step_risk_item_exists: {
+        Args: {
+          p_item_id: string
+          p_kind: Database["public"]["Enums"]["risk_item_kind"]
+          p_step: Omit<
+            Database["public"]["Tables"]["operation_steps"]["Row"],
+            Database["public"]["Tables"]["operation_steps"]["ComputedFields"]
+          >
+        }
+        Returns: boolean
       }
       toolio_account_links: {
         Args: Record<PropertyKey, never>
@@ -7600,6 +7620,15 @@ export type Database = {
       vocab_family_structure: { Args: { p_family_key: string }; Returns: Json }
       vocab_item_name: { Args: { p_key: string }; Returns: string }
       vocab_kebab: { Args: { p_text: string }; Returns: string }
+      vocab_library_term: {
+        Args: { p_library_id: string }
+        Returns: {
+          is_core_with_variations: boolean
+          item_name: string
+          kind: string
+          term_key: string
+        }[]
+      }
       vocab_map_entries: {
         Args: {
           p_entries: Json
