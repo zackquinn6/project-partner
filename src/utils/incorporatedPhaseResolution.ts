@@ -177,10 +177,6 @@ export async function resolveIncorporatedSourcePhase(
   }
 
   throw new Error(
-    `Incorporated phase has no source_phase_id and no unambiguous phase match in the latest source project${
-      linkedSourceProjectId && linkedSourceProjectId !== latestSourceProjectId
-        ? ' or in the linked source revision'
-        : ''
-    } (exact or case-insensitive trimmed name). Run 2026_04_03_migration_project_phases_source_phase_id_backfill.sql, set source_phase_id on the row, or re-incorporate the phase.`
+    `The incorporated phase "${legacyIncorporatingPhaseName}" could not be matched to a phase in its source project. Remove it and incorporate it again.`
   );
 }

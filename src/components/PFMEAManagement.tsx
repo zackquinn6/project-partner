@@ -2549,7 +2549,7 @@ export const PFMEAManagement: React.FC<PFMEAManagementProps> = ({ projectId, ref
               ))}
             </div>
             {pfmeaTemplates.length === 0 && !loading ? (
-              <p className="text-sm text-muted-foreground">No projects found (ensure migrations applied and you are admin).</p>
+              <p className="text-sm text-muted-foreground">No projects found.</p>
             ) : null}
           </CardContent>
         </Card>

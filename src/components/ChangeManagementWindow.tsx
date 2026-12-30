@@ -211,9 +211,8 @@ export function ChangeManagementWindow({
                             Planning completed {formatMaybeIso(projectRun.planningCompletedAt.toISOString())}
                           </p>
                           <p>
-                            Baseline snapshot is not stored yet for this run. It will be written on the next
-                            save after the database migration is applied, or open any planning tool and save
-                            once.
+                            No baseline is stored for this run yet. It is recorded the next time the run is
+                            saved, using the plan as it stands then.
                           </p>
                         </>
                       )}

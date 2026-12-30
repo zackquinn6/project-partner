@@ -258,7 +258,6 @@ export function SomethingWrongDialog({
         reworkPathMissing: reworkMissing,
       };
 
-      // Tables from 2026_09_09_migration_rework_and_stuck_events.sql (apply in Supabase)
       const { data: reworkRow, error: reworkError } = await supabase
         .from('rework_events')
         .insert({
@@ -283,7 +282,7 @@ export function SomethingWrongDialog({
       if (reworkError) {
         console.error('rework_events insert failed:', reworkError);
         toast.error(
-          'Recovery applied on this run, but the rework log could not be saved. Apply the SQL migration if tables are missing.'
+          'Recovery applied on this run, but the rework log could not be saved.'
         );
       } else {
         const { error: stuckError } = await supabase.from('stuck_events').insert({

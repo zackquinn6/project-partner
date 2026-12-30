@@ -1171,15 +1171,10 @@ export function UnifiedProjectManagement({
       const msg = error?.message ?? error?.details;
       if (
         error?.code === 'PGRST202' ||
+        error?.code === '23502' ||
         (typeof msg === 'string' && msg.includes('copy_draft_revision_workflow'))
       ) {
-        toast.error(
-          'Database is missing copy_draft_revision_workflow. In Supabase SQL editor, run supabase/migrations/20260912003000_fix_copy_draft_revision_deep_copy.sql from the repo, then retry.'
-        );
-      } else if (error?.code === '23502') {
-        toast.error(
-          'Could not insert the revision row (NOT NULL failed). If name is set in the app, check projects table triggers or RLS in Supabase.'
-        );
+        toast.error('The revision could not be created.');
       } else {
         toast.error(msg ? `Failed to create revision: ${msg}` : 'Failed to create revision');
       }

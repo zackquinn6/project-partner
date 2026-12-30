@@ -186,7 +186,7 @@ export function ProjectHelpChatWindow({
       title: stepTitle || 'Project help',
     });
     if (!thread) {
-      toast.error('Could not start a help thread. Apply the help-chat SQL migration.');
+      toast.error('Could not start a help thread.');
       return;
     }
     setActiveThreadId(thread.id);
