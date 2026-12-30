@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import { getRequiredSecret } from "../_shared/auth.ts";
+import { rentalOrderRejection } from "./rentalOrder.ts";
 
 /**
  * Shared vocabulary API for Toolio (server to server), plus rental order attribution.
@@ -267,17 +268,22 @@ serve(async (req) => {
         const nowIso = new Date().toISOString();
         const { data: existing, error: existingError } = await db
           .from("project_run_toolio_orders")
-          .select("id")
+          .select("id, handoff_id")
           .eq("toolio_order_id", toolioOrderId)
           .maybeSingle();
         if (existingError) return respond(400, { error: existingError.message });
+
+        // One handoff links one order: no reuse for a second order, no moving an order between handoffs.
+        const rejection = rentalOrderRejection(
+          { id: handoff.id as string, consumed_at: (handoff.consumed_at as string | null) ?? null },
+          existing ? { handoff_id: (existing.handoff_id as string | null) ?? null } : null,
+        );
+        if (rejection) return respond(409, { error: rejection });
 
         if (existing) {
           const updatePayload: Record<string, unknown> = {
             status,
             updated_at: nowIso,
-            handoff_id: handoff.id,
-            project_run_id: handoff.project_run_id,
           };
           if (summary !== null) updatePayload.raw_summary = summary;
           const { data: updated, error: updateError } = await db

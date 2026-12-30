@@ -7561,6 +7561,40 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      vocab_decide_proposal_internal: {
+        Args: {
+          p_category: string
+          p_decision: string
+          p_email: string
+          p_entity: string
+          p_existing_key: string
+          p_proposal_id: string
+          p_specialty_scale: number
+        }
+        Returns: {
+          created_at: string
+          decided_at: string | null
+          decided_by: string | null
+          description: string | null
+          entity: string
+          id: string
+          proposed_key: string
+          proposed_name: string
+          proposed_parent_key: string | null
+          requested_by: string
+          result_key: string | null
+          status: string
+          toolio_item_id: string
+          toolio_item_kind: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "vocab_term_proposals"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       vocab_decide_removal: {
         Args: {
           p_app: string

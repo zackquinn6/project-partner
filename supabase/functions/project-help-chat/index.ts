@@ -5,6 +5,7 @@ import { z } from "https://deno.land/x/zod@v3.22.4/mod.ts";
 import { verifyAuth, getRequiredSecret } from "../_shared/auth.ts";
 import { sanitizeInput } from "../_shared/validation.ts";
 import { familyFromRecords, promptLabel } from "./templateFamily.ts";
+import { resolveInstructionLevel } from "./instructionLevel.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -318,7 +319,7 @@ serve(async (req) => {
           phases,
           input.stepId,
           input.stepTitle,
-          input.instructionLevel || run.instruction_level_preference,
+          resolveInstructionLevel(input.instructionLevel, run.instruction_level_preference),
         );
       }
     }
