@@ -270,6 +270,7 @@ export function extractProjectToolsAndMaterials(
     measurements: { sizingByUnit: options?.sizingByUnit ?? {}, missingUnits: [] },
     materialLibrary: new Map(),
     toolPrices: new Map(),
+    toolCoreIds: new Map(),
     preferences: {
       ...readShoppingPreferences(projectRun.shopping_checklist_data),
       materialRiskLevel:

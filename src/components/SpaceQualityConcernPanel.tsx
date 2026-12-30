@@ -131,7 +131,14 @@ export function SpaceQualityConcernPanel({
 
       {spaces.map((space) => (
         <div key={space.id} className="space-y-3 rounded-md border bg-muted/20 p-3">
-          <p className="text-sm font-medium">{space.space_name}</p>
+          <div>
+            <p className="text-sm font-medium">{space.space_name}</p>
+            {space.quality_concern == null ? (
+              <p className="text-xs text-muted-foreground">
+                Checked against your {qualityGoalLabel(runGoal)} goal until you pick a different finish here.
+              </p>
+            ) : null}
+          </div>
           <RadioGroup
             value={space.quality_concern ?? ''}
             onValueChange={(value) => void onConcern(space.id, value)}

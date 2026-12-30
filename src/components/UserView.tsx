@@ -135,6 +135,7 @@ import { ProjectCompletionHandler } from './ProjectCompletionHandler';
 import { ProjectBudgetingWindow } from './ProjectBudgetingWindow';
 import { AfterActionReviewWindow } from './AfterActionReviewWindow';
 import { ProjectPerformanceWindow } from './ProjectPerformanceWindow';
+import { PlanningToolErrorBoundary } from './PlanningToolErrorBoundary';
 import { RiskManagementWindow } from './RiskManagementWindow';
 import { RiskDashboardWindow } from './RiskDashboardWindow';
 import { CommunicationPlanWindow } from './communication-plan/CommunicationPlanWindow';
@@ -360,6 +361,9 @@ export default function UserView({
     let cancelled = false;
     void loadUserOwnedTools(user.id).then((tools) => {
       if (!cancelled) setUserOwnedTools(tools);
+    }).catch((error) => {
+      console.error('Could not load owned tools', error);
+      if (!cancelled) toast.error('Your tool list could not be loaded, so owned tools may show as needed.');
     });
     return () => {
       cancelled = true;
@@ -4581,21 +4585,31 @@ export default function UserView({
 
       {/* Risk Management Window */}
       {currentProjectRun && (
-        <RiskManagementWindow
-          open={riskManagementOpen}
-          onOpenChange={(open) => {
-            setRiskManagementOpen(open);
-            if (!open) {
-              setRiskManagementPlanningPresentation(false);
-              registerPlanningWizardToolCloseCallback('risk');
-            }
-          }}
-          onPlanningToolSaved={() => completePlanningWizardToolCloseCallback('risk')}
+        <PlanningToolErrorBoundary
+          toolLabel="Risk Radar"
           projectRunId={currentProjectRun.id}
-          mode="run"
-          variant="risk-focus"
-          planningWizardToolPresentation={riskManagementPlanningPresentation}
-        />
+          onClose={() => {
+            setRiskManagementOpen(false);
+            setRiskManagementPlanningPresentation(false);
+            registerPlanningWizardToolCloseCallback('risk');
+          }}
+        >
+          <RiskManagementWindow
+            open={riskManagementOpen}
+            onOpenChange={(open) => {
+              setRiskManagementOpen(open);
+              if (!open) {
+                setRiskManagementPlanningPresentation(false);
+                registerPlanningWizardToolCloseCallback('risk');
+              }
+            }}
+            onPlanningToolSaved={() => completePlanningWizardToolCloseCallback('risk')}
+            projectRunId={currentProjectRun.id}
+            mode="run"
+            variant="risk-focus"
+            planningWizardToolPresentation={riskManagementPlanningPresentation}
+          />
+        </PlanningToolErrorBoundary>
       )}
 
       {/* Risk Dashboard (app grid). Mounted only while open so it reads nothing until asked. */}

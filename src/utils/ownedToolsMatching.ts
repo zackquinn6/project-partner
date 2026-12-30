@@ -6,6 +6,11 @@ export type OwnedToolRecord = {
   name: string;
   item?: string;
   quantity?: number;
+  /**
+   * Library rows for the same tool: every size of an owned tool, or the parent tool of an
+   * owned size. Steps name a specific size, while a profile usually names only the tool.
+   */
+  related_library_ids?: string[];
 };
 
 export type ToolRequirementLike = {
@@ -69,6 +74,7 @@ function ownedMatchKeys(owned: OwnedToolRecord): string[] {
   if (item && item !== name) keys.push(item);
   if (owned.tool_id) keys.push(`id:${owned.tool_id}`);
   if (owned.id) keys.push(`id:${owned.id}`);
+  for (const id of owned.related_library_ids ?? []) keys.push(`id:${id}`);
   return keys;
 }
 
@@ -154,5 +160,22 @@ export async function loadUserOwnedTools(userId: string): Promise<OwnedToolRecor
     });
   }
 
-  return Array.from(byId.values()).filter((t) => t.name || t.tool_id);
+  const owned = Array.from(byId.values()).filter((t) => t.name || t.tool_id);
+  const libraryIds = [...new Set(owned.map((t) => t.tool_id).filter((id): id is string => !!id))];
+  if (libraryIds.length === 0) return owned;
+
+  const { data: variations, error: variationError } = await supabase
+    .from('tool_variations')
+    .select('id, core_item_id')
+    .or(`id.in.(${libraryIds.join(',')}),core_item_id.in.(${libraryIds.join(',')})`);
+  if (variationError) throw variationError;
+
+  return owned.map((tool) => ({
+    ...tool,
+    related_library_ids: (variations ?? []).flatMap((variation) => {
+      if (variation.core_item_id === tool.tool_id) return [variation.id];
+      if (variation.id === tool.tool_id) return [variation.core_item_id];
+      return [];
+    }),
+  }));
 }

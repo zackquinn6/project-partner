@@ -103,6 +103,7 @@ test('shopping rollup groups by library id and keeps original item ids', () => {
     measurements: { sizingByUnit: { 'per square feet': 120 }, missingUnits: [] },
     materialLibrary: new Map(),
     toolPrices: new Map(),
+    toolCoreIds: new Map(),
     preferences: emptyPrefs,
   });
   assert.equal(rollup.materials.length, 1);
@@ -157,6 +158,7 @@ test('alternatives stay nested and only the selected option is counted', () => {
     measurements: { sizingByUnit: {}, missingUnits: [] },
     materialLibrary: new Map(),
     toolPrices: new Map(),
+    toolCoreIds: new Map(),
     preferences: emptyPrefs,
   });
   assert.equal(primary.materials.length, 1);
@@ -169,6 +171,7 @@ test('alternatives stay nested and only the selected option is counted', () => {
     measurements: { sizingByUnit: {}, missingUnits: [] },
     materialLibrary: new Map(),
     toolPrices: new Map(),
+    toolCoreIds: new Map(),
     preferences: {
       ...emptyPrefs,
       selectedAlternatives: { [primary.materials[0].id]: primary.materials[0].alternatives[0].id },
@@ -182,6 +185,7 @@ test('alternatives stay nested and only the selected option is counted', () => {
     measurements: { sizingByUnit: {}, missingUnits: [] },
     materialLibrary: new Map(),
     toolPrices: new Map(),
+    toolCoreIds: new Map(),
     preferences: {
       ...emptyPrefs,
       selectedAlternatives: { [primary.materials[0].id]: primary.materials[0].alternatives[0].id },
@@ -203,6 +207,7 @@ test('a buy quantity replaces the calculated one until it is cleared', () => {
       measurements: { sizingByUnit: {}, missingUnits: [] },
       materialLibrary: new Map(),
       toolPrices: new Map(),
+      toolCoreIds: new Map(),
       preferences: { ...emptyPrefs, quantityOverrides },
     }).materials[0];
 
@@ -231,6 +236,7 @@ test('a homeowner price leaves the catalog price as it was', () => {
         ],
       ]),
       toolPrices: new Map(),
+      toolCoreIds: new Map(),
       preferences: { ...emptyPrefs, unitPrices },
     }).materials[0];
 
@@ -258,6 +264,7 @@ test('custom items join the list with their saved quantity and price', () => {
     measurements: { sizingByUnit: {}, missingUnits: [] },
     materialLibrary: new Map(),
     toolPrices: new Map(),
+    toolCoreIds: new Map(),
     preferences,
   });
   assert.equal(rollup.listedItemCount, 2);
@@ -343,9 +350,30 @@ test('shopping summary counts listed and ordered rows separately', () => {
     measurements: { sizingByUnit: {}, missingUnits: [] },
     materialLibrary: new Map(),
     toolPrices: new Map(),
+    toolCoreIds: new Map(),
     preferences: emptyPrefs,
   });
   const counts = shoppingSummaryCounts(rollup, new Set([rollup.materials[0].id]));
   assert.equal(counts.listedItemCount, 1);
   assert.equal(counts.orderedItemCount, 1);
+});
+
+test('a tool named without a size shares the row of the size on the list', () => {
+  const run = runWithItems([], [
+    { id: 'tape-any', library_id: 'core-tape', name: 'Tape Measure', quantity: 1 },
+    { id: 'tape-25', library_id: 'size-25', name: 'Tape Measure 25 Ft', quantity: 1 },
+    { id: 'tape-100', library_id: 'size-100', name: 'Tape Measure 100 Ft', quantity: 1, parentId: 'tape-25' },
+  ]);
+  const rollup = buildShoppingRollup({
+    run,
+    measurements: { sizingByUnit: {}, missingUnits: [] },
+    materialLibrary: new Map(),
+    toolPrices: new Map(),
+    toolCoreIds: new Map([['size-25', 'core-tape'], ['size-100', 'core-tape']]),
+    preferences: emptyPrefs,
+  });
+  assert.deepEqual(rollup.tools.map((row) => row.name), ['Tape Measure 25 Ft']);
+  assert.equal(rollup.tools[0].quantity, 1);
+  assert.ok(rollup.tools[0].originalItemIds.includes('tape-any'));
+  assert.deepEqual(rollup.tools[0].alternatives.map((item) => item.name), ['Tape Measure 100 Ft']);
 });

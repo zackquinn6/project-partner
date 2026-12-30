@@ -18,11 +18,10 @@ import {
   qualityGoalLabel,
   type QualityGoal,
 } from '@/utils/qualityGoal';
-import { isActionPriority } from '@/utils/riskDimensions';
+import { countRisksByLevel, loadRunRiskRegister } from '@/utils/runRiskRegister';
 import { calendarDateKey, parseCalendarDate } from '@/utils/calendarDate';
 import { finishDateFromScheduleEventsBlob } from '@/utils/estimatedFinishDate';
 import { findUnscheduledProjectSteps } from '@/utils/unscheduledProjectSteps';
-import { loadRunBudgetLines } from '@/utils/projectBudgetSync';
 import { loadShoppingRollupForRun } from '@/utils/shoppingPlan';
 import { readShoppingPreferences, shoppingSummaryCounts } from '@/utils/shoppingRollup';
 
@@ -75,6 +74,8 @@ export interface PlanningConfirmationToolStatus {
   label: string;
   doneWhen: string;
   complete: boolean;
+  /** Budget only: lines still without a price. The tool is not shown as done while there are any. */
+  unpricedLineCount: number | null;
 }
 
 export interface PlanningConfirmationStepProps {
@@ -87,8 +88,11 @@ export interface PlanningConfirmationStepProps {
   initialTimeline?: string;
   /** Latest end date from schedule_events after scheduling. */
   scheduledTimelineEnd?: Date | null;
-  /** Sum of budget_data.lineItems budgeted amounts. */
+  /** Sum of the budget lines that have a price. */
   calculatedBudgetTotal?: number | null;
+  /** Budget lines without a price. Null until the lines have loaded. */
+  unpricedLineCount: number | null;
+  budgetLoadFailed: boolean;
   /** Kickoff / Quality Control quality goal when stored on the run. */
   initialQualityGoal?: string | null;
   shoppingMaterialRiskLevel?: ShoppingMaterialRiskLevel | null;
@@ -111,18 +115,10 @@ function formatTimelineDate(value: string | Date | null | undefined): string | n
   return format(parseCalendarDate(value), 'MMM d, yyyy');
 }
 
-function severityToTriage(value: unknown): 'high' | 'medium' | 'low' | null {
-  if (typeof value !== 'string') return null;
-  const raw = value.trim().toLowerCase();
-  if (raw === 'high' || raw === 'medium' || raw === 'low') return raw;
-  return null;
-}
-
 type RiskTriageCounts = {
   high: number;
   medium: number;
   low: number;
-  unscored: number;
   total: number;
   unhandledHigh: number;
 };
@@ -138,6 +134,8 @@ export function PlanningConfirmationStep({
   initialTimeline,
   scheduledTimelineEnd = null,
   calculatedBudgetTotal = null,
+  unpricedLineCount,
+  budgetLoadFailed,
   initialQualityGoal = null,
   shoppingMaterialRiskLevel = null,
   shoppingQualityTier = null,
@@ -274,6 +272,7 @@ export function PlanningConfirmationStep({
 
   const [stakeholderCount, setStakeholderCount] = useState<number | null>(null);
   const [riskCounts, setRiskCounts] = useState<RiskTriageCounts | null>(null);
+  const [riskLoadFailed, setRiskLoadFailed] = useState(false);
 
   useEffect(() => {
     if (!projectRunId || !communicationToolSelected) {
@@ -320,54 +319,33 @@ export function PlanningConfirmationStep({
     }
 
     let cancelled = false;
-    (async () => {
-      const { data, error } = await supabase
-        .from('project_run_risks')
-        .select('action_priority, severity, hidden_from_register, excluded_by_customization, mitigation_strategy, mitigation_actions')
-        .eq('project_run_id', projectRunId);
-
-      if (cancelled) return;
-      if (error || !Array.isArray(data)) {
-        setRiskCounts({ high: 0, medium: 0, low: 0, unscored: 0, total: 0, unhandledHigh: 0 });
-        return;
-      }
-
-      let high = 0;
-      let medium = 0;
-      let low = 0;
-      let unscored = 0;
-      let total = 0;
-      let unhandledHigh = 0;
-      for (const row of data) {
-        if (row.hidden_from_register === true || row.excluded_by_customization === true) continue;
-        total += 1;
-        const isHigh =
-          row.action_priority === 'H' ||
-          (!isActionPriority(row.action_priority) && severityToTriage(row.severity) === 'high');
-        if (isActionPriority(row.action_priority)) {
-          if (row.action_priority === 'H') high += 1;
-          else if (row.action_priority === 'M') medium += 1;
-          else low += 1;
-        } else {
-          const fromSeverity = severityToTriage(row.severity);
-          if (fromSeverity === 'high') high += 1;
-          else if (fromSeverity === 'medium') medium += 1;
-          else if (fromSeverity === 'low') low += 1;
-          else unscored += 1;
-        }
-        if (isHigh) {
-          const actions = Array.isArray(row.mitigation_actions) ? row.mitigation_actions : [];
-          const hasHandling =
-            actions.some((action) => String((action as { action?: string }).action ?? '').trim()) ||
-            Boolean(typeof row.mitigation_strategy === 'string' && row.mitigation_strategy.trim());
-          if (!hasHandling) unhandledHigh += 1;
-        }
-      }
-      setRiskCounts({ high, medium, low, unscored, total, unhandledHigh });
-    })();
+    const loadRiskCounts = () => {
+      loadRunRiskRegister(projectRunId)
+        .then((register) => {
+          if (cancelled) return;
+          setRiskLoadFailed(false);
+          setRiskCounts({
+            ...countRisksByLevel(register),
+            total: register.length,
+            unhandledHigh: register.filter(
+              (risk) =>
+                risk.level === 'high' &&
+                !risk.mitigation_strategy?.trim() &&
+                !risk.mitigation_actions?.some((action) => action.action.trim())
+            ).length,
+          });
+        })
+        .catch((error) => {
+          console.error('Could not load risk counts', error);
+          if (!cancelled) setRiskLoadFailed(true);
+        });
+    };
+    loadRiskCounts();
+    window.addEventListener('risks-updated', loadRiskCounts);
 
     return () => {
       cancelled = true;
+      window.removeEventListener('risks-updated', loadRiskCounts);
     };
   }, [projectRunId, riskToolSelected]);
 
@@ -418,8 +396,6 @@ export function PlanningConfirmationStep({
 
   const [listedShoppingCount, setListedShoppingCount] = useState<number | null>(shoppingListedItemCount);
   const [orderedShoppingCount, setOrderedShoppingCount] = useState<number | null>(shoppingOrderedItemCount);
-  const [missingPriceCount, setMissingPriceCount] = useState<number | null>(null);
-  const [budgetCheckError, setBudgetCheckError] = useState(false);
 
   useEffect(() => {
     if (!currentProjectRun?.id || !shoppingToolSelected) return;
@@ -440,32 +416,12 @@ export function PlanningConfirmationStep({
     };
   }, [currentProjectRun, shoppingToolSelected]);
 
-  useEffect(() => {
-    if (!projectRunId || !budgetToolSelected) return;
-    let cancelled = false;
-    loadRunBudgetLines(projectRunId)
-      .then((lines) => {
-        if (cancelled) return;
-        setBudgetCheckError(false);
-        setMissingPriceCount(
-          lines.filter((line) => line.selected_unit_cost === null || line.calculated_amount === null).length
-        );
-      })
-      .catch((error) => {
-        console.error('Could not check budget prices', error);
-        if (!cancelled) setBudgetCheckError(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [projectRunId, budgetToolSelected, calculatedBudgetTotal]);
-
   const warnings: Array<{ key: string; text: string; toolId: PlanningToolId; action: string }> = [];
   if (budgetToolSelected) {
-    if (missingPriceCount !== null && missingPriceCount > 0) {
+    if (unpricedLineCount !== null && unpricedLineCount > 0) {
       warnings.push({
         key: 'prices',
-        text: `${missingPriceCount} budget ${missingPriceCount === 1 ? 'item needs' : 'items need'} a price. The plan total is incomplete.`,
+        text: `${unpricedLineCount} budget ${unpricedLineCount === 1 ? 'item needs' : 'items need'} a price. The plan total is incomplete.`,
         toolId: 'budget',
         action: 'Open Budget',
       });
@@ -515,7 +471,9 @@ export function PlanningConfirmationStep({
     if (unscheduled.length > 0) {
       warnings.push({
         key: 'unscheduled',
-        text: `${unscheduled.length} ${unscheduled.length === 1 ? 'step is' : 'steps are'} not scheduled: ${unscheduled.map((step) => step.title).join(', ')}.`,
+        text: scheduledTimelineEnd
+          ? `${unscheduled.length} ${unscheduled.length === 1 ? 'step is' : 'steps are'} not scheduled: ${unscheduled.map((step) => step.title).join(', ')}.`
+          : 'No work is scheduled yet, so there is no finish date to compare with your goal.',
         toolId: 'schedule',
         action: 'Open Schedule',
       });
@@ -559,11 +517,19 @@ export function PlanningConfirmationStep({
     scheduledTimelineLabel !== null ||
     calculatedBudgetLabel !== null;
 
+  // The phases this project is actually about, without the kickoff, ordering, and close-out
+  // phases every project carries. A phase whose optional work was not chosen in Scope has no
+  // operations left, so it is not part of the plan.
+  const projectWorkPhases = phases.filter(
+    (phase) => phase.isStandard !== true && phase.operations.length > 0
+  );
+
   const hasScopeDetails =
+    projectWorkPhases.length > 0 ||
     standardRows.length > 0 ||
     necessaryRows.length > 0 ||
     generalRows.length > 0 ||
-    spaceRows.length > 1;
+    spaceRows.length > 0;
 
   return (
     <div className="space-y-3">
@@ -577,7 +543,7 @@ export function PlanningConfirmationStep({
           </p>
         </CardHeader>
         <CardContent className="space-y-3 p-3 pt-0 sm:p-4 sm:pt-0">
-          {(warnings.length > 0 || budgetCheckError) && (
+          {(warnings.length > 0 || budgetLoadFailed) && (
             <section aria-label="Plan warnings" className={cn('rounded-md border px-3 py-2', PLANNING_TOOL_WARNING_SURFACE_CLASSNAME)}>
               <ul className="space-y-2 text-sm">
                 {warnings.map((warning) => (
@@ -592,7 +558,7 @@ export function PlanningConfirmationStep({
                     </button>
                   </li>
                 ))}
-                {budgetCheckError && <li>Could not check the budget for missing prices.</li>}
+                {budgetLoadFailed && <li>Could not load the budget total or check it for missing prices.</li>}
               </ul>
             </section>
           )}
@@ -605,7 +571,10 @@ export function PlanningConfirmationStep({
                 </p>
               ) : (
                 <ul className="inline-grid grid-cols-1 gap-1.5">
-                  {toolStatuses.map((tool) => (
+                  {toolStatuses.map((tool) => {
+                    const unpriced = tool.unpricedLineCount != null && tool.unpricedLineCount > 0;
+                    const done = tool.complete && !unpriced;
+                    return (
                     <li key={tool.toolId}>
                       <button
                         type="button"
@@ -613,21 +582,27 @@ export function PlanningConfirmationStep({
                         className={cn(
                           'flex w-full items-center gap-2 rounded-md border px-3 py-1.5 text-left text-sm transition-colors',
                           'hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                          tool.complete
+                          done
                             ? PLANNING_TOOL_SUCCESS_SURFACE_CLASSNAME
                             : PLANNING_TOOL_WARNING_SURFACE_CLASSNAME
                         )}
                         aria-label={`Open ${tool.label}`}
                       >
-                        {tool.complete ? (
+                        {done ? (
                           <CheckCircle className="h-4 w-4 shrink-0 text-success" aria-hidden />
                         ) : (
                           <Circle className="h-4 w-4 shrink-0 text-warning-soft" aria-hidden />
                         )}
                         <span className="whitespace-nowrap font-medium text-foreground">{tool.label}</span>
+                        {unpriced ? (
+                          <span className="ml-auto whitespace-nowrap pl-2 text-xs text-warning-soft">
+                            {tool.unpricedLineCount} unpriced
+                          </span>
+                        ) : null}
                       </button>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
               {toolStatuses.length > 0 && !allComplete ? (
@@ -707,7 +682,7 @@ export function PlanningConfirmationStep({
                           </p>
                         </div>
                         <div>
-                          <p className="text-xs text-muted-foreground">Plan target</p>
+                          <p className="text-xs text-muted-foreground">Plan total</p>
                           <p className="font-medium text-foreground">
                             {!budgetToolSelected ? (
                               <span className="font-normal text-muted-foreground">N/A</span>
@@ -716,6 +691,12 @@ export function PlanningConfirmationStep({
                                 <span className="font-normal text-muted-foreground">No budget line items yet</span>
                               )
                             )}
+                            {budgetToolSelected && unpricedLineCount != null && unpricedLineCount > 0 ? (
+                              <span className="font-normal text-warning-soft">
+                                {' '}
+                                so far, {unpricedLineCount} unpriced
+                              </span>
+                            ) : null}
                           </p>
                         </div>
                       </div>
@@ -755,8 +736,10 @@ export function PlanningConfirmationStep({
                       <div className={cn(HIGHLIGHT_CARD_CLASSNAME, 'text-sm')}>
                         <p className="text-xs text-muted-foreground">Risk Radar</p>
                         <p className="font-medium text-foreground">
-                          {riskCounts == null ? (
-                            <span className="font-normal text-muted-foreground">Loading risks…</span>
+                          {riskLoadFailed ? (
+                            <span className="font-normal text-warning-soft">Could not load risks</span>
+                          ) : riskCounts == null ? (
+                            <span className="font-normal text-muted-foreground">Loading risks...</span>
                           ) : riskCounts.total === 0 ? (
                             <span className="font-normal text-muted-foreground">No risks on the register</span>
                           ) : (
@@ -764,10 +747,7 @@ export function PlanningConfirmationStep({
                               `${riskCounts.high} high`,
                               `${riskCounts.medium} medium`,
                               `${riskCounts.low} low priority`,
-                              riskCounts.unscored > 0 ? `${riskCounts.unscored} unscored` : null,
-                            ]
-                              .filter((part): part is string => part != null)
-                              .join(' · ')
+                            ].join(' · ')
                           )}
                         </p>
                         {riskCounts != null && riskCounts.unhandledHigh > 0 ? (
@@ -813,7 +793,24 @@ export function PlanningConfirmationStep({
                       </p>
                     ) : (
                       <div className="space-y-2">
-                        {spaceRows.length > 1 ? (
+                        {projectWorkPhases.length > 0 ? (
+                          <div>
+                            <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                              Work in this plan
+                            </p>
+                            <ul className="space-y-1.5 text-sm">
+                              {projectWorkPhases.map((phase) => (
+                                <li key={phase.id} className={HIGHLIGHT_CARD_CLASSNAME}>
+                                  <span className="font-medium text-foreground">{phase.name}</span>
+                                  <p className="mt-0.5 text-muted-foreground">
+                                    {phase.operations.map((operation) => operation.name).join(', ')}
+                                  </p>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
+                        {spaceRows.length > 0 ? (
                           <div>
                             <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
                               Spaces

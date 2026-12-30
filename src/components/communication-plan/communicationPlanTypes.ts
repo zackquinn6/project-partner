@@ -97,7 +97,7 @@ export const PLAN_DISABLED_HINT =
   'Add Communication Plan in project planning to use this section.';
 
 export const AUTOMATION_OFF_HINT =
-  'Automated schedules and progress triggers stay off in Reminders mode. Individual messages still work.';
+  'Off because this plan is set to Reminders. Switch it to Automated under People to use this. You can still send messages yourself.';
 
 export const CONCERN_OPTIONS: { id: string; label: string }[] = [
   { id: 'budget', label: 'Budget' },

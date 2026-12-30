@@ -183,6 +183,9 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
       const lines = await loadRunBudgetLines(currentProjectRun.id);
       runLinesRef.current = lines;
       setRunLines(lines);
+      window.dispatchEvent(
+        new CustomEvent('project-budget-updated', { detail: { projectRunId: currentProjectRun.id } })
+      );
     } catch (error) {
       await reportUserFacingError({
         source: 'project_budgeting',
@@ -502,8 +505,11 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
         if (isBudgetMaterialTier(values.grade)) {
           const gradeCost = clampUnitCost(unitCostForTier(line, values.grade), line.unit_cost_min, line.unit_cost_max);
           patch.selected_quality_tier = values.grade;
-          unitCost = gradeCost;
-          patch.tier_overridden = true;
+          // Without a price for this grade, the line keeps the price it already has.
+          if (gradeCost != null) {
+            unitCost = gradeCost;
+            patch.tier_overridden = true;
+          }
         }
         if ('unitCost' in values) {
           unitCost = values.unitCost as number | null;
@@ -1064,6 +1070,8 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
               e.preventDefault();
             }
           }}
+          // The menu that opened Budget takes focus back as it closes. That is not a dismissal.
+          onFocusOutside={(e) => e.preventDefault()}
         >
           <DialogHeader
             className={cn(PLANNING_TOOL_WINDOW_HEADER_CLASSNAME, 'flex-shrink-0')}
@@ -1402,29 +1410,34 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                         {line.source_kind !== 'risk_contingency' &&
                           line.source_kind !== 'profile_contingency' && (
                             <div className="flex flex-wrap gap-2">
-                              <Select
-                                value={
-                                  isBudgetMaterialTier(line.selected_quality_tier)
-                                    ? line.selected_quality_tier
-                                    : undefined
-                                }
-                                onValueChange={(v) => {
-                                  if (isBudgetMaterialTier(v)) {
-                                    void saveLineEdits([{ row: line, values: { grade: v } }]);
+                              {/* A grade sets the price, so a line without grade prices has no grade to pick. */}
+                              {line.unit_cost_economy != null &&
+                              line.unit_cost_mid != null &&
+                              line.unit_cost_premium != null ? (
+                                <Select
+                                  value={
+                                    isBudgetMaterialTier(line.selected_quality_tier)
+                                      ? line.selected_quality_tier
+                                      : undefined
                                   }
-                                }}
-                              >
-                                <SelectTrigger className="h-9 w-[160px]">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {BUDGET_MATERIAL_TIER_OPTIONS.map((opt) => (
-                                    <SelectItem key={opt.value} value={opt.value}>
-                                      {opt.label}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                                  onValueChange={(v) => {
+                                    if (isBudgetMaterialTier(v)) {
+                                      void saveLineEdits([{ row: line, values: { grade: v } }]);
+                                    }
+                                  }}
+                                >
+                                  <SelectTrigger className="h-9 w-[160px]">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {BUDGET_MATERIAL_TIER_OPTIONS.map((opt) => (
+                                      <SelectItem key={opt.value} value={opt.value}>
+                                        {opt.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              ) : null}
                               <Input
                                 className="h-9 w-28"
                                 type="number"

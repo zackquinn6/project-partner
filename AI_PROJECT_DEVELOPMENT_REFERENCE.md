@@ -530,6 +530,7 @@ See shared rule `quality-control-placement` and the methods table in the generat
 | `is_linked` | bool \| null | True when phase content comes from another template |
 | `is_standard` | bool \| null | Standard foundation phase; treat as locked unless directed |
 | `source_phase_id` | uuid \| null | Source `project_phases.id` when linked |
+| `linked_flow_type` | string \| null | Linked phases only. `if-necessary` makes every adopted operation an optional Scope choice on this host; NULL keeps the source flow types. Set it here, never in the rebuild function |
 | `source_project_id` | uuid \| null | Source `projects.id` when linked |
 
 #### `phase_operations` fields

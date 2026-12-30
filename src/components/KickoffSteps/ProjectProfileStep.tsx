@@ -373,7 +373,6 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
   useEffect(() => {
     if (!currentProjectRun?.id) return;
     let cancelled = false;
-    const homeId = selectedHomeId || currentProjectRun.home_id || null;
 
     void (async () => {
       const { data: space } = await supabase
@@ -386,34 +385,16 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
       if (cancelled) return;
 
       const existing = typeof space?.space_name === 'string' ? space.space_name.trim() : '';
-      if (space?.home_space_id || space?.is_from_home) {
-        if (existing) setRoomName(existing);
-        return;
-      }
-      if (goalsSaved && existing) {
-        setRoomName(existing);
-        return;
-      }
-      if (!homeId) {
-        setRoomName('');
-        return;
-      }
-      const { data: homeSpaces } = await supabase
-        .from('home_spaces')
-        .select('space_name')
-        .eq('home_id', homeId)
-        .order('created_at', { ascending: true });
-      if (cancelled) return;
-      const names = (homeSpaces ?? [])
-        .map((row) => (typeof row.space_name === 'string' ? row.space_name.trim() : ''))
-        .filter((name) => name !== '');
-      setRoomName(names.length === 1 ? names[0] : '');
+      // A room saved for the home says nothing about where this project happens, so the field
+      // stays blank until this run has a room of its own.
+      const chosenForThisRun = goalsSaved || space?.home_space_id != null || space?.is_from_home === true;
+      setRoomName(chosenForThisRun ? existing : '');
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [currentProjectRun?.id, currentProjectRun?.home_id, goalsSaved, selectedHomeId]);
+  }, [currentProjectRun?.id, goalsSaved]);
 
   const applyTypicalProjectGoals = useCallback(() => {
     const todayStr = new Date().toISOString().split('T')[0];

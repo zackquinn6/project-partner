@@ -10,6 +10,16 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuLabel,
 } from '@/components/ui/dropdown-menu';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { ChevronLeft, ChevronRight, Check, CheckCircle, Settings2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useProject } from '@/contexts/ProjectContext';
@@ -51,6 +61,12 @@ import {
 } from '@/components/PlanningWizardSteps/planningWizardOpenAppButton';
 import type { Phase } from '@/interfaces/Project';
 import { cn } from '@/lib/utils';
+import { sumCalculatedTarget } from '@/utils/projectBudget';
+import { loadRunBudgetLines } from '@/utils/projectBudgetSync';
+
+function formatWholeDollars(amount: number): string {
+  return amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+}
 
 interface ProjectPlanningWizardProps {
   open: boolean;
@@ -609,51 +625,37 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
   );
 
   const [calculatedBudgetTotal, setCalculatedBudgetTotal] = useState<number | null>(null);
+  const [unpricedLineCount, setUnpricedLineCount] = useState<number | null>(null);
+  const [budgetLoadFailed, setBudgetLoadFailed] = useState(false);
+  const [startUnpricedOpen, setStartUnpricedOpen] = useState(false);
 
   useEffect(() => {
     const runId = currentProjectRun?.id;
-    if (!runId) {
-      setCalculatedBudgetTotal(null);
-      return;
-    }
+    setCalculatedBudgetTotal(null);
+    setUnpricedLineCount(null);
+    setBudgetLoadFailed(false);
+    if (!open || !runId) return;
     let cancelled = false;
-    void (async () => {
-      try {
-        const { loadRunBudgetLines } = await import('@/utils/projectBudgetSync');
-        const { sumCalculatedTarget } = await import('@/utils/projectBudget');
-        const lines = await loadRunBudgetLines(runId);
-        if (cancelled) return;
-        if (lines.length > 0) {
-          setCalculatedBudgetTotal(sumCalculatedTarget(lines));
-          return;
-        }
-      } catch {
-        // Fall through to JSONB line items
-      }
-      if (cancelled) return;
-      const items = currentProjectRun?.budget_data?.lineItems;
-      if (!Array.isArray(items) || items.length === 0) {
-        setCalculatedBudgetTotal(null);
-        return;
-      }
-      let sum = 0;
-      let hasAmount = false;
-      for (const item of items) {
-        if (!item) continue;
-        const amount =
-          typeof item.budgetedAmount === 'number'
-            ? item.budgetedAmount
-            : Number.parseFloat(String(item.budgetedAmount ?? ''));
-        if (Number.isNaN(amount)) continue;
-        sum += amount;
-        hasAmount = true;
-      }
-      setCalculatedBudgetTotal(hasAmount ? sum : null);
-    })();
+    const loadBudgetTotals = () => {
+      loadRunBudgetLines(runId)
+        .then((lines) => {
+          if (cancelled) return;
+          setBudgetLoadFailed(false);
+          setCalculatedBudgetTotal(lines.length > 0 ? sumCalculatedTarget(lines) : null);
+          setUnpricedLineCount(lines.filter((line) => line.calculated_amount == null).length);
+        })
+        .catch((error) => {
+          console.error('Could not load budget totals', error);
+          if (!cancelled) setBudgetLoadFailed(true);
+        });
+    };
+    loadBudgetTotals();
+    window.addEventListener('project-budget-updated', loadBudgetTotals);
     return () => {
       cancelled = true;
+      window.removeEventListener('project-budget-updated', loadBudgetTotals);
     };
-  }, [currentProjectRun?.id, currentProjectRun?.budget_data]);
+  }, [open, currentProjectRun?.id]);
 
   const shoppingSummaryForConfirm = useMemo(() => {
     const shopping = currentProjectRun?.shopping_checklist_data;
@@ -750,6 +752,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
             label: meta?.label ?? s.title,
             doneWhen: meta?.doneWhen ?? s.doneWhen ?? '',
             complete: isStepCompleted(index),
+            unpricedLineCount: s.toolId === 'budget' ? unpricedLineCount : null,
           };
         })
         .filter((row): row is NonNullable<typeof row> => row != null);
@@ -763,6 +766,8 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
           initialTimeline={currentProjectRun?.initial_timeline}
           scheduledTimelineEnd={scheduledTimelineEnd}
           calculatedBudgetTotal={calculatedBudgetTotal}
+          unpricedLineCount={unpricedLineCount}
+          budgetLoadFailed={budgetLoadFailed}
           initialQualityGoal={currentProjectRun?.initial_quality_goal}
           shoppingMaterialRiskLevel={shoppingSummaryForConfirm.materialRiskLevel}
           shoppingQualityTier={shoppingSummaryForConfirm.qualityTier}
@@ -868,6 +873,19 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     return null;
   }
 
+  const budgetIsPlanned = effectiveSelectedTools.includes('budget');
+  const hasUnpricedLines = budgetIsPlanned && unpricedLineCount != null && unpricedLineCount > 0;
+  const budgetGoalText = currentProjectRun?.initial_budget?.replace(/[$,]/g, '').trim();
+  const budgetGoalLabel = budgetGoalText ? formatWholeDollars(Number(budgetGoalText)) : null;
+  const planTotalLabel = calculatedBudgetTotal != null ? formatWholeDollars(calculatedBudgetTotal) : null;
+
+  const startProjectNow = async () => {
+    if (onWorkflowFullyComplete) {
+      await onWorkflowFullyComplete(effectiveSelectedTools);
+    }
+    onOpenChange(false);
+  };
+
   const renderStickyActions = () => {
     /** Match Kickoff: Exit 30% + Continue 70%, except Scope is Continue-only full width. */
     const primaryButtonClass =
@@ -926,10 +944,11 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
               toast.message('Complete Context before starting your project');
               return;
             }
-            if (onWorkflowFullyComplete) {
-              await onWorkflowFullyComplete(effectiveSelectedTools);
+            if (hasUnpricedLines) {
+              setStartUnpricedOpen(true);
+              return;
             }
-            onOpenChange(false);
+            await startProjectNow();
           }}
         >
           Start project
@@ -937,9 +956,23 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       );
 
       return (
-        <div className="grid h-14 w-full grid-cols-[3fr_7fr] items-center gap-2">
-          {returnToPlanning}
-          <div className="min-w-0">{startProject}</div>
+        <div className="w-full space-y-2">
+          {budgetIsPlanned && planTotalLabel ? (
+            <p className="text-center text-sm text-muted-foreground">
+              <span className="font-semibold text-foreground">
+                Plan total {planTotalLabel}
+                {hasUnpricedLines ? ' so far' : ''}
+              </span>
+              {budgetGoalLabel ? ` · Goal ${budgetGoalLabel}` : ''}
+              {hasUnpricedLines ? (
+                <span className="text-warning-soft"> · {unpricedLineCount} unpriced</span>
+              ) : null}
+            </p>
+          ) : null}
+          <div className="grid h-14 w-full grid-cols-[3fr_7fr] items-center gap-2">
+            {returnToPlanning}
+            <div className="min-w-0">{startProject}</div>
+          </div>
         </div>
       );
     }
@@ -1344,9 +1377,28 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
         <div className="min-w-0">{renderCurrentStep()}</div>
       </div>
 
-      <Card className="z-10 h-[5.5rem] shrink-0 border-t bg-background">
-        <CardContent className="flex h-full items-center p-3">{renderStickyActions()}</CardContent>
+      <Card className="z-10 min-h-[5.5rem] shrink-0 border-t bg-background">
+        <CardContent className="flex min-h-[5.5rem] items-center p-3">{renderStickyActions()}</CardContent>
       </Card>
+
+      <AlertDialog open={startUnpricedOpen} onOpenChange={setStartUnpricedOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Start with {unpricedLineCount} {unpricedLineCount === 1 ? 'item' : 'items'} unpriced?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Your baseline total will be {planTotalLabel}
+              {budgetGoalLabel ? `, against a ${budgetGoalLabel} goal` : ''}. It leaves out everything
+              without a price, so the real cost will be higher.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => openPlanningTool('budget')}>Add prices</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void startProjectNow()}>Start anyway</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 

@@ -154,6 +154,7 @@ import {
   resolveCurrentRiskRadarPhaseId,
   riskBudgetImpactForRanking,
 } from '@/utils/riskRadarGrouping';
+import { loadAuthoredDuplicateRiskLinks } from '@/utils/runRiskRegister';
 
 const RISK_FOCUS_PROGRESS_STOPS = [0, 25, 50, 75, 100] as const;
 
@@ -2094,25 +2095,25 @@ export function RiskManagementWindow({
 
   const planningRiskCounts = useMemo(() => {
     const counts = { high: 0, medium: 0, low: 0 };
-    for (const risk of displayRisks) {
+    for (const risk of radarDisplayRisks) {
       counts[riskTriageLevel(risk)] += 1;
     }
     return counts;
-  }, [displayRisks]);
+  }, [radarDisplayRisks]);
 
   const listRisks = useMemo(() => {
     if (!usePlanningToolShell) return displayRisks;
     if (planningRiskStep !== 'high' && planningRiskStep !== 'medium' && planningRiskStep !== 'low') {
       return [];
     }
-    return displayRisks
+    return radarDisplayRisks
       .filter((r) => riskTriageLevel(r) === planningRiskStep)
       .sort((a, b) => {
         const completeness = compareRisksCompleteRowsFirst(a, b);
         if (completeness !== 0) return completeness;
         return compareRisksByPriority(a, b);
       });
-  }, [usePlanningToolShell, displayRisks, planningRiskStep]);
+  }, [usePlanningToolShell, displayRisks, radarDisplayRisks, planningRiskStep]);
 
   const setPlanningRiskStepStable = useCallback((next: string) => {
     if (next === 'high' || next === 'medium' || next === 'low') {
@@ -2309,23 +2310,9 @@ export function RiskManagementWindow({
         const registerTemplateIds = mappedRisks
           .filter((risk) => risk.source !== 'pfmea' && typeof risk.template_risk_id === 'string')
           .map((risk) => risk.template_risk_id as string);
-        const duplicateMap = new Map<string, string>();
-        if (registerTemplateIds.length > 0) {
-          const { data: linkRows, error: linkError } = await supabase
-            .from('project_risks')
-            .select('id, duplicate_of_pfmea_failure_mode_id')
-            .in('id', registerTemplateIds);
-          if (linkError) throw linkError;
-          for (const row of linkRows ?? []) {
-            if (
-              typeof row.duplicate_of_pfmea_failure_mode_id === 'string' &&
-              row.duplicate_of_pfmea_failure_mode_id.length > 0
-            ) {
-              duplicateMap.set(row.id, row.duplicate_of_pfmea_failure_mode_id);
-            }
-          }
-        }
-        setDuplicateFailureModeIdByTemplateRiskId(duplicateMap);
+        setDuplicateFailureModeIdByTemplateRiskId(
+          await loadAuthoredDuplicateRiskLinks(registerTemplateIds)
+        );
 
         const runFromContext =
           riskFocusRunForProgress ??

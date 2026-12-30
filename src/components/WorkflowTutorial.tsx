@@ -22,107 +22,44 @@ interface WorkflowTutorialProps {
 
 const tutorialSteps: TutorialStep[] = [
   {
-    id: 'project-name',
-    title: 'Project Name',
-    description: 'This shows the name of your current project. You can see your progress and navigate through all project steps from here.',
-    targetSelector: '[data-tutorial="project-name"]',
-    position: 'bottom'
-  },
-  {
     id: 'progress-bar',
-    title: 'Progress Bar',
-    description: 'Track your overall project completion. The percentage shows how many steps you\'ve completed, and "Step x of y" shows your current position in the workflow.',
+    title: 'Progress',
+    description: 'Kickoff and planning count as finished steps, so you start building above 0%.',
     targetSelector: '[data-tutorial="progress-bar"]',
     position: 'bottom'
   },
   {
     id: 'project-tools',
     title: 'Project Tools',
-    description: 'Access helpful tools: Experts for questions, Priorities for important details, and Course Correct to adjust your project timeline.',
+    description: 'Everything you planned stays editable: Budget, Comms, Quality, Risk Radar, Schedule, and Shopping are under More Project Tools. Use Course Correct when a surprise adds work, materials, or days.',
     targetSelector: '[data-tutorial="project-tools"]',
     position: 'bottom'
   },
   {
     id: 'workflow-navigation',
-    title: 'Workflow Navigation',
-    description: 'Browse all phases, operations, and steps in your project. Click on any step to jump directly to it. Completed steps are highlighted in green.',
+    title: 'Steps',
+    description: 'Phases, operations, and groups only expand the list. The step names inside them change what is on screen.',
     targetSelector: '[data-tutorial="workflow-navigation"]',
     position: 'right'
   },
   {
-    id: 'step-name',
-    title: 'Step Name',
-    description: 'The current step you\'re working on. Each step has specific instructions to guide you through the work.',
-    targetSelector: '[data-tutorial="step-name"]',
-    position: 'bottom'
-  },
-  {
-    id: 'step-instructions',
-    title: 'Step Instructions',
-    description: 'Detailed guidance for completing this step. Follow these instructions carefully to ensure quality work.',
-    targetSelector: '[data-tutorial="step-instructions"]',
-    position: 'bottom'
-  },
-  {
     id: 'detail-level',
     title: 'Detail Level',
-    description: 'Adjust how much guidance you receive. Choose Beginner for extra help, Intermediate for standard guidance, or Advanced for key points only. This setting is in the navigation pane.',
+    description: 'Beginner adds extra guidance, Intermediate is short step-by-step, and Advanced is key points only.',
     targetSelector: '[data-tutorial="detail-level"]',
     position: 'left'
   },
   {
-    id: 'tools',
-    title: 'Tools',
-    description: 'See all the tools you\'ll need for this step. Make sure you have everything ready before starting.',
-    targetSelector: '[data-tutorial="tools-materials"]',
-    position: 'bottom'
-  },
-  {
-    id: 'materials',
-    title: 'Materials',
-    description: 'List of materials required for this step. Check that you have all materials on hand before beginning.',
-    targetSelector: '[data-tutorial="tools-materials"]',
-    position: 'bottom'
-  },
-  {
-    id: 'apps',
-    title: 'Apps for This Step',
-    description: 'Helpful apps and resources specific to this step. These can include calculators, guides, or external tools.',
-    targetSelector: '[data-tutorial="apps"]',
-    position: 'bottom'
-  },
-  {
     id: 'step-checklist',
     title: 'Step Checklist',
-    description: 'What you need to complete or verify before moving to the next step. Complete all items to mark the step as done.',
+    description: 'A step cannot be marked complete until its required items are checked.',
     targetSelector: '[data-tutorial="step-checklist"]',
     position: 'bottom'
   },
   {
-    id: 'navigation-buttons',
-    title: 'Previous/Next Buttons',
-    description: 'Navigate between steps. Use Previous to go back or Next to move forward through your workflow.',
-    targetSelector: '[data-tutorial="navigation-buttons"]',
-    position: 'top'
-  },
-  {
-    id: 'photos-notes',
-    title: 'Add Photos/Notes',
-    description: 'Document your work with photos and notes. This helps track progress and can be useful for future reference.',
-    targetSelector: '[data-tutorial="photos-notes"]',
-    position: 'top'
-  },
-  {
-    id: 'mark-complete',
-    title: 'Mark as Complete',
-    description: 'When you\'ve finished all checklist items for a step, mark it as complete to track your progress and unlock the next step.',
-    targetSelector: '[data-tutorial="mark-complete"]',
-    position: 'top'
-  },
-  {
     id: 'report-issue',
-    title: 'Report Issue',
-    description: 'Found a problem or have feedback? Use this to report issues with the step instructions or project guidance.',
+    title: 'Something Wrong?',
+    description: 'For problems with the work itself, such as damage, a failed check, or a missing part.',
     targetSelector: '[data-tutorial="report-issue"]',
     position: 'top'
   }

@@ -821,11 +821,10 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
           ? 'Set - continue'
           : 'Start planning';
 
-  /** Step 1 leaves the project entirely; later steps keep the run and jump to Scope. */
-  const exitLabel =
-    currentStepId === 'kickoff-step-1'
-      ? 'Not a match - take me back to the catalog'
-      : 'Skip to Scope Planning';
+  /** Scope needs the size, budget, and date, so skipping ahead is offered once Goals are saved. */
+  const canSkipToScope =
+    currentStepId !== 'kickoff-step-1' &&
+    isStepCompleted(kickoffSteps.findIndex((step) => step.id === 'kickoff-step-3'));
 
   const toolsLeftOutBySkip = filterByPartnerAvailability(
     PLANNING_TOOLS_DISPLAY_ORDER,
@@ -931,18 +930,39 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
       );
     }
 
+    if (currentStepId === 'kickoff-step-1') {
+      return (
+        <div className="grid h-14 w-full grid-cols-[3fr_7fr] items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className={exitButtonClass}
+            onClick={handleExit}
+          >
+            Not a match - take me back to the catalog
+          </Button>
+          <div className="min-w-0">{primary}</div>
+        </div>
+      );
+    }
+
     return (
-      <div className="grid h-14 w-full grid-cols-[3fr_7fr] items-center gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          className={exitButtonClass}
-          onClick={handleExit}
-        >
-          {exitLabel}
-        </Button>
-        <div className="min-w-0">{primary}</div>
-      </div>
+      <>
+        {primary}
+        {canSkipToScope ? (
+          <p className="text-center text-xs leading-snug text-muted-foreground">
+            <button
+              type="button"
+              onClick={handleExit}
+              className="min-h-8 font-medium underline underline-offset-2 hover:text-foreground"
+            >
+              Skip to Scope
+            </button>{' '}
+            leaves out {toolsLeftOutBySkip.join(', ')}. Add them later with Adjust tools in Planning
+            Studio.
+          </p>
+        ) : null}
+      </>
     );
   };
 
@@ -1029,12 +1049,6 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
 
       <Card className="z-10 min-h-[5.5rem] shrink-0 border-t bg-background">
         <CardContent className="flex flex-col justify-center gap-2 p-3">
-          {currentStepId !== 'kickoff-step-1' ? (
-            <p className="text-xs leading-snug text-muted-foreground">
-              Skipping leaves out {toolsLeftOutBySkip.join(', ')}. Add them later with Adjust tools in
-              Planning Studio.
-            </p>
-          ) : null}
           {renderPrimaryActions()}
         </CardContent>
       </Card>

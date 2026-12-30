@@ -26,7 +26,7 @@ export interface PlanningToolContextBannerProps {
   trailing?: ReactNode;
   /**
    * When true, omit horizontal content padding (caller already pads).
-   * Default false — banner includes standard planning-tool horizontal padding.
+   * Default false - banner includes standard planning-tool horizontal padding.
    */
   flush?: boolean;
   className?: string;
@@ -68,7 +68,7 @@ export function PlanningToolContextBanner({
             {label ? (
               <div className="mb-1 text-xs text-muted-foreground">{label}</div>
             ) : null}
-            <div className="truncate text-lg font-bold text-primary md:text-xl">
+            <div className="break-words text-base font-bold leading-snug text-primary md:text-xl">
               {primary}
             </div>
           </div>

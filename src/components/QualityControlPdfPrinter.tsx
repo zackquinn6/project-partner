@@ -173,10 +173,11 @@ export const QualityControlPdfPrinter: React.FC<QualityControlPdfPrinterProps> =
           id={buttonId}
           variant="outline"
           onClick={generatePDF}
-          className={cn('h-9 w-9 shrink-0 p-0', triggerClassName)}
-          title="Export PDF"
+          className={cn('flex h-9 shrink-0 items-center gap-1.5 px-2 text-xs font-medium', triggerClassName)}
+          aria-label="Export PDF"
         >
-          <Download className="h-4 w-4 text-primary" />
+          <Download className="h-4 w-4 shrink-0 text-primary" />
+          PDF
         </Button>
       ) : (
         <Button

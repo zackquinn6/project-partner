@@ -149,7 +149,7 @@ export function MobileWorkflowView({
   const [showTools, setShowTools] = useState(true);
   const [isStepListOpen, setIsStepListOpen] = useState(false);
   const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['options', 'materials', 'tools', 'project-tools']));
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['options', 'materials', 'tools']));
   const stepRef = useRef<HTMLDivElement>(null);
   const goalFinishDate = goalFinishDateFromProjectRun(projectRun);
   const goalFinishLabel = formatGoalFinishDate(goalFinishDate);
@@ -330,6 +330,174 @@ export function MobileWorkflowView({
       {/* Content */}
       <div ref={stepRef} className="flex-1 overflow-y-auto">
         <div className="p-3 sm:p-4 space-y-4 sm:space-y-6 pb-4">
+          <Collapsible
+            open={expandedSections.has('project-tools')}
+            onOpenChange={() => toggleSection('project-tools')}
+          >
+            <Card className="gradient-card">
+              <CollapsibleTrigger asChild>
+                <CardHeader className="cursor-pointer p-3 pb-2 transition-fast hover:bg-muted/5 sm:p-4 sm:pb-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-primary" />
+                      <CardTitle className="text-sm sm:text-base">Project tools</CardTitle>
+                    </div>
+                  </div>
+                </CardHeader>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <CardContent className="space-y-3 pt-0 p-3 sm:p-4">
+                  {estimatedFinishDate || goalFinishLabel || latestAcceptableLabel ? (
+                    <div className="space-y-1">
+                      {estimatedFinishDate ? (
+                        <p className="text-xs text-muted-foreground">
+                          Est. finish:{' '}
+                          <span className="font-medium text-foreground">
+                            {formatEstimatedFinishDate(estimatedFinishDate)}
+                          </span>
+                          {planStatus ? (
+                            <>
+                              {' | '}
+                              <span
+                                className={
+                                  planFinishIsLate
+                                    ? 'font-medium text-warning-soft'
+                                    : 'font-medium text-foreground'
+                                }
+                              >
+                                {planStatus}
+                              </span>
+                            </>
+                          ) : null}
+                        </p>
+                      ) : null}
+                      {goalFinishLabel || latestAcceptableLabel ? (
+                        <Accordion type="single" collapsible>
+                          <AccordionItem value="plan-dates" className="border-none">
+                            <AccordionTrigger className="py-1 px-0 text-[10px] font-medium text-muted-foreground hover:no-underline">
+                              Goal and latest
+                            </AccordionTrigger>
+                            <AccordionContent className="space-y-1 pb-1 pt-0">
+                              {goalFinishLabel ? (
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="text-muted-foreground">Goal finish</span>
+                                  <span className="font-medium text-foreground">{goalFinishLabel}</span>
+                                </div>
+                              ) : null}
+                              {latestAcceptableLabel ? (
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="text-muted-foreground">Latest acceptable</span>
+                                  <span className="font-medium text-foreground">{latestAcceptableLabel}</span>
+                                </div>
+                              ) : null}
+                            </AccordionContent>
+                          </AccordionItem>
+                        </Accordion>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <div className="grid grid-cols-2 gap-2">
+                    {onShowVideosClick ? (
+                      <Button
+                        type="button"
+                        variant="default"
+                        size="sm"
+                        className="col-span-2 w-full justify-center gap-2 min-h-11 h-11 text-xs font-medium"
+                        onClick={onShowVideosClick}
+                      >
+                        <Video className="h-4 w-4 shrink-0" />
+                        Guide Videos
+                      </Button>
+                    ) : null}
+                    <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={() => window.dispatchEvent(new CustomEvent('openProjectScheduler'))}>
+                      <CalendarIcon className="mr-2 h-4 w-4" />
+                      Schedule
+                    </Button>
+                    <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={() => launchActionKey('shopping-checklist')}>
+                      <ShoppingCart className="mr-2 h-4 w-4" />
+                      Shopping
+                    </Button>
+                    <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={() => launchActionKey('risk-management')}>
+                      <Crosshair className="mr-2 h-4 w-4" />
+                      Risk Radar
+                    </Button>
+                    <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={() => launchActionKey('quality-check')}>
+                      <ClipboardCheck className="mr-2 h-4 w-4" />
+                      Quality
+                    </Button>
+                    <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={() => launchActionKey('project-budgeting')}>
+                      <DollarSign className="mr-2 h-4 w-4" />
+                      Budget
+                    </Button>
+                    <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={() => launchActionKey('communication-plan')}>
+                      <MessageCircle className="mr-2 h-4 w-4" />
+                      Comms
+                    </Button>
+                    {onKeysToSuccessClick ? (
+                      <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={onKeysToSuccessClick}>
+                        <Key className="mr-2 h-4 w-4" />
+                        Priorities
+                      </Button>
+                    ) : null}
+                    {onUnplannedWorkClick && isKickoffComplete ? (
+                      <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={onUnplannedWorkClick}>
+                        <Settings className="mr-2 h-4 w-4" />
+                        Course Correct
+                      </Button>
+                    ) : null}
+                    {onNotesClick ? (
+                      <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={onNotesClick}>
+                        <FileText className="mr-2 h-4 w-4" />
+                        Notes
+                      </Button>
+                    ) : null}
+                    {onProgressViewsClick ? (
+                      <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={onProgressViewsClick}>
+                        <BarChart3 className="mr-2 h-4 w-4" />
+                        Progress
+                      </Button>
+                    ) : null}
+                    {onExpertHelpClick ? (
+                      <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={onExpertHelpClick}>
+                        <MessageCircle className="mr-2 h-4 w-4" />
+                        Experts
+                      </Button>
+                    ) : null}
+                  </div>
+                  {stepApps.length > 0 && (
+                    <div className="space-y-2 border-t pt-3">
+                      <Label className="text-xs font-medium">Apps for this step</Label>
+                      <div className="grid grid-cols-1 gap-2">
+                        {stepApps.map((app: any, index: number) => {
+                          const actionKey = typeof app.actionKey === 'string' && app.actionKey.trim() !== ''
+                            ? app.actionKey
+                            : typeof app.id === 'string'
+                              ? app.id.replace(/^app-/, '')
+                              : '';
+                          return (
+                            <Button
+                              key={`${app.id || app.appName}-${index}`}
+                              variant="secondary"
+                              size="sm"
+                              className="justify-start min-h-11 h-11 text-xs"
+                              onClick={() => {
+                                if (actionKey) launchActionKey(actionKey);
+                              }}
+                              disabled={!actionKey}
+                            >
+                              <Sparkles className="mr-2 h-4 w-4" />
+                              {app.appName || actionKey || 'Open app'}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </CollapsibleContent>
+            </Card>
+          </Collapsible>
+
           {/* Step Content */}
           <Card 
             key={instructionLevel}
@@ -697,175 +865,6 @@ export function MobileWorkflowView({
                       Theme and accent color
                     </Button>
                   </div>
-                </CardContent>
-              </CollapsibleContent>
-            </Card>
-          </Collapsible>
-
-          <Collapsible
-            open={expandedSections.has('project-tools')}
-            onOpenChange={() => toggleSection('project-tools')}
-          >
-            <Card className="gradient-card">
-              <CollapsibleTrigger asChild>
-                <CardHeader className="cursor-pointer p-3 pb-2 transition-fast hover:bg-muted/5 sm:p-4 sm:pb-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="h-4 w-4 text-primary" />
-                      <CardTitle className="text-sm sm:text-base">Project tools</CardTitle>
-                    </div>
-                    <Badge variant="secondary" className="text-[10px] sm:text-xs">Mobile</Badge>
-                  </div>
-                </CardHeader>
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <CardContent className="space-y-3 pt-0 p-3 sm:p-4">
-                  {estimatedFinishDate || goalFinishLabel || latestAcceptableLabel ? (
-                    <div className="space-y-1">
-                      {estimatedFinishDate ? (
-                        <p className="text-xs text-muted-foreground">
-                          Est. finish:{' '}
-                          <span className="font-medium text-foreground">
-                            {formatEstimatedFinishDate(estimatedFinishDate)}
-                          </span>
-                          {planStatus ? (
-                            <>
-                              {' | '}
-                              <span
-                                className={
-                                  planFinishIsLate
-                                    ? 'font-medium text-warning-soft'
-                                    : 'font-medium text-foreground'
-                                }
-                              >
-                                {planStatus}
-                              </span>
-                            </>
-                          ) : null}
-                        </p>
-                      ) : null}
-                      {goalFinishLabel || latestAcceptableLabel ? (
-                        <Accordion type="single" collapsible>
-                          <AccordionItem value="plan-dates" className="border-none">
-                            <AccordionTrigger className="py-1 px-0 text-[10px] font-medium text-muted-foreground hover:no-underline">
-                              Goal and latest
-                            </AccordionTrigger>
-                            <AccordionContent className="space-y-1 pb-1 pt-0">
-                              {goalFinishLabel ? (
-                                <div className="flex items-center justify-between text-xs">
-                                  <span className="text-muted-foreground">Goal finish</span>
-                                  <span className="font-medium text-foreground">{goalFinishLabel}</span>
-                                </div>
-                              ) : null}
-                              {latestAcceptableLabel ? (
-                                <div className="flex items-center justify-between text-xs">
-                                  <span className="text-muted-foreground">Latest acceptable</span>
-                                  <span className="font-medium text-foreground">{latestAcceptableLabel}</span>
-                                </div>
-                              ) : null}
-                            </AccordionContent>
-                          </AccordionItem>
-                        </Accordion>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  <div className="grid grid-cols-2 gap-2">
-                    {onShowVideosClick ? (
-                      <Button
-                        type="button"
-                        variant="default"
-                        size="sm"
-                        className="col-span-2 w-full justify-center gap-2 min-h-11 h-11 text-xs font-medium"
-                        onClick={onShowVideosClick}
-                      >
-                        <Video className="h-4 w-4 shrink-0" />
-                        Guide Videos
-                      </Button>
-                    ) : null}
-                    <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={() => window.dispatchEvent(new CustomEvent('openProjectScheduler'))}>
-                      <CalendarIcon className="mr-2 h-4 w-4" />
-                      Schedule
-                    </Button>
-                    <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={() => launchActionKey('shopping-checklist')}>
-                      <ShoppingCart className="mr-2 h-4 w-4" />
-                      Shopping
-                    </Button>
-                    <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={() => launchActionKey('risk-management')}>
-                      <Crosshair className="mr-2 h-4 w-4" />
-                      Risk Radar
-                    </Button>
-                    <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={() => launchActionKey('quality-check')}>
-                      <ClipboardCheck className="mr-2 h-4 w-4" />
-                      Quality
-                    </Button>
-                    <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={() => launchActionKey('project-budgeting')}>
-                      <DollarSign className="mr-2 h-4 w-4" />
-                      Budget
-                    </Button>
-                    <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={() => launchActionKey('communication-plan')}>
-                      <MessageCircle className="mr-2 h-4 w-4" />
-                      Comms
-                    </Button>
-                    {onKeysToSuccessClick ? (
-                      <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={onKeysToSuccessClick}>
-                        <Key className="mr-2 h-4 w-4" />
-                        Priorities
-                      </Button>
-                    ) : null}
-                    {onUnplannedWorkClick && isKickoffComplete ? (
-                      <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={onUnplannedWorkClick}>
-                        <Settings className="mr-2 h-4 w-4" />
-                        Course Correct
-                      </Button>
-                    ) : null}
-                    {onNotesClick ? (
-                      <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={onNotesClick}>
-                        <FileText className="mr-2 h-4 w-4" />
-                        Notes
-                      </Button>
-                    ) : null}
-                    {onProgressViewsClick ? (
-                      <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={onProgressViewsClick}>
-                        <BarChart3 className="mr-2 h-4 w-4" />
-                        Progress
-                      </Button>
-                    ) : null}
-                    {onExpertHelpClick ? (
-                      <Button variant="outline" size="sm" className="justify-start min-h-11 h-11 text-xs" onClick={onExpertHelpClick}>
-                        <MessageCircle className="mr-2 h-4 w-4" />
-                        Experts
-                      </Button>
-                    ) : null}
-                  </div>
-                  {stepApps.length > 0 && (
-                    <div className="space-y-2 border-t pt-3">
-                      <Label className="text-xs font-medium">Apps for this step</Label>
-                      <div className="grid grid-cols-1 gap-2">
-                        {stepApps.map((app: any, index: number) => {
-                          const actionKey = typeof app.actionKey === 'string' && app.actionKey.trim() !== ''
-                            ? app.actionKey
-                            : typeof app.id === 'string'
-                              ? app.id.replace(/^app-/, '')
-                              : '';
-                          return (
-                            <Button
-                              key={`${app.id || app.appName}-${index}`}
-                              variant="secondary"
-                              size="sm"
-                              className="justify-start min-h-11 h-11 text-xs"
-                              onClick={() => {
-                                if (actionKey) launchActionKey(actionKey);
-                              }}
-                              disabled={!actionKey}
-                            >
-                              <Sparkles className="mr-2 h-4 w-4" />
-                              {app.appName || actionKey || 'Open app'}
-                            </Button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
                 </CardContent>
               </CollapsibleContent>
             </Card>

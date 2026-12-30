@@ -290,9 +290,34 @@ export function buildShoppingRollup(params: {
   measurements: ShoppingMeasurementSet;
   materialLibrary: Map<string, MaterialMeasurementData & { unitPrice: number | null }>;
   toolPrices: Map<string, number | null>;
+  /** Library id of a tool size -> library id of the tool it is a size of. */
+  toolCoreIds: Map<string, string>;
   preferences: ShoppingPreferenceState;
 }): ShoppingRollup {
-  const items = collectItems(params.run);
+  const collected = collectItems(params.run);
+
+  // Some steps name only the tool ("Tape Measure") and others name the size to buy. One tool
+  // covers both, so the general entry takes on the size that is already on the list.
+  const sizeByCoreId = new Map<string, RawItem>();
+  for (const item of collected) {
+    if (item.kind !== 'tool') continue;
+    const coreId = params.toolCoreIds.get(item.libraryId);
+    if (!coreId) continue;
+    const listed = sizeByCoreId.get(coreId);
+    if (!listed || (listed.parentId && !item.parentId)) sizeByCoreId.set(coreId, item);
+  }
+  const items = collected.map((item) => {
+    const size = item.kind === 'tool' ? sizeByCoreId.get(item.libraryId) : undefined;
+    if (!size) return item;
+    return {
+      ...item,
+      libraryId: size.libraryId,
+      name: size.name,
+      description: size.description,
+      category: size.category,
+    };
+  });
+
   const byStepId = new Map<string, RawItem>();
   for (const item of items) byStepId.set(item.id, item);
 

@@ -15,7 +15,7 @@ import { Calendar as CalendarComponent } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar as CalendarIcon, Clock, Plus, Users, Settings2, Zap, Trash2, Save, X, Target, AlertTriangle, TrendingUp, Brain, Info, Layers, ChevronDown, ChevronRight } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { format, addDays } from 'date-fns';
+import { format, addDays, differenceInCalendarDays, parseISO } from 'date-fns';
 import { Project } from '@/interfaces/Project';
 import { ProjectRun } from '@/interfaces/ProjectRun';
 import { useProject } from '@/contexts/ProjectContext';
@@ -1750,15 +1750,22 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     />
   );
 
-  // Timeline banner: scheduled finish only - never the kickoff goal date.
+  // Timeline banner: the scheduled finish, and how far it lands from the goal date.
   const timelineDetail = useMemo(() => {
     const liveFinish = schedulingResult
       ? getScheduledFinishDate(schedulingResult)
       : scheduledCompletionDate;
     const finish = liveFinish ?? finishDateFromScheduleEvents(projectRun);
     if (!finish || Number.isNaN(finish.getTime())) return 'Not Yet Scheduled';
-    return format(finish, 'MMMM d, yyyy');
-  }, [schedulingResult, scheduledCompletionDate, projectRun?.schedule_events]);
+    const finishLabel = `Finishes ${format(finish, 'MMM d, yyyy')}`;
+    if (!targetDate) return finishLabel;
+    const goal = parseISO(targetDate);
+    const daysLate = differenceInCalendarDays(finish, goal);
+    const goalLabel = `${format(goal, 'MMM d')} goal`;
+    if (daysLate === 0) return `${finishLabel}, on your ${goalLabel}`;
+    const days = Math.abs(daysLate);
+    return `${finishLabel}, ${days} ${days === 1 ? 'day' : 'days'} ${daysLate > 0 ? 'after' : 'before'} your ${goalLabel}`;
+  }, [schedulingResult, scheduledCompletionDate, projectRun?.schedule_events, targetDate]);
 
   return (
     <>

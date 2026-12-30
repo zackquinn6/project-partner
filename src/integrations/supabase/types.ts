@@ -3359,6 +3359,7 @@ export type Database = {
           id: string
           is_linked: boolean | null
           is_standard: boolean | null
+          linked_flow_type: string | null
           name: string
           position_rule: string | null
           position_value: number | null
@@ -3375,6 +3376,7 @@ export type Database = {
           id?: string
           is_linked?: boolean | null
           is_standard?: boolean | null
+          linked_flow_type?: string | null
           name: string
           position_rule?: string | null
           position_value?: number | null
@@ -3390,6 +3392,7 @@ export type Database = {
           id?: string
           is_linked?: boolean | null
           is_standard?: boolean | null
+          linked_flow_type?: string | null
           name?: string
           position_rule?: string | null
           position_value?: number | null

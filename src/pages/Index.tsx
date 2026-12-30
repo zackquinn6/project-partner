@@ -859,17 +859,19 @@ const Index = () => {
           return (
             <div className="flex h-[100dvh] min-h-0 flex-col">
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <UserView
-                  resetToListing={resetUserView && !currentProjectRun}
-                  forceListingMode={forceListingMode}
-                  onProjectSelected={() => {
-                    setForceListingMode(false);
-                    setResetUserView(false);
-                    setMobileView('workflow');
-                  }}
-                  projectRunId={location.state?.projectRunId}
-                  showProfile={location.state?.showProfile}
-                />
+                <ProjectNavigationErrorBoundary fallbackMessage="Failed to load project view. Please refresh the page.">
+                  <UserView
+                    resetToListing={resetUserView && !currentProjectRun}
+                    forceListingMode={forceListingMode}
+                    onProjectSelected={() => {
+                      setForceListingMode(false);
+                      setResetUserView(false);
+                      setMobileView('workflow');
+                    }}
+                    projectRunId={location.state?.projectRunId}
+                    showProfile={location.state?.showProfile}
+                  />
+                </ProjectNavigationErrorBoundary>
               </div>
             </div>
           );

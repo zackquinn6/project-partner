@@ -630,57 +630,68 @@ export async function syncShoppingBudgetForRun(projectRunId: string): Promise<vo
     wanted.set(row.id, row);
   }
 
+  // Written as one request each: a tile run has well over a hundred lines, and saving them
+  // one at a time kept Budget on its loading message for many seconds.
+  const toInsert: RunBudgetLineInsert[] = [];
+  const toUpdate: RunBudgetLineInsert[] = [];
+  const toDelete: string[] = [];
+
   let displayOrder = 100;
   for (const row of wanted.values()) {
     const insert = shoppingInsert(projectRunId, row, displayOrder, tier);
     displayOrder += 1;
     const current = existingShopping.get(row.id);
     if (!insert) {
-      if (current && !current.tier_overridden) {
-        const { error } = await supabase.from('project_run_budget_lines').delete().eq('id', current.id);
-        if (error) throw error;
-      }
+      if (current && !current.tier_overridden) toDelete.push(current.id);
       continue;
     }
     if (!current) {
-      const { error } = await supabase.from('project_run_budget_lines').insert(insert);
-      if (error) throw error;
+      toInsert.push(insert);
       continue;
     }
 
     const quantity = storedNumber(insert.quantity);
-    const selectedUnitCost = current.tier_overridden
+    // An override only counts while it holds a price. An empty one must not hide a later price.
+    const keepsOwnPrice = current.tier_overridden && storedNumber(current.selected_unit_cost) != null;
+    const selectedUnitCost = keepsOwnPrice
       ? storedNumber(current.selected_unit_cost)
       : insert.selected_unit_cost;
-    const { error } = await supabase
-      .from('project_run_budget_lines')
-      .update({
-        line_title: insert.line_title,
-        line_description: insert.line_description,
-        category: insert.category,
-        display_order: insert.display_order,
-        material_id: insert.material_id,
-        quantity,
-        quantity_overridden: insert.quantity_overridden,
-        tier_overridden: current.tier_overridden || insert.tier_overridden,
-        selected_unit_cost: selectedUnitCost,
-        catalog_unit_cost: insert.catalog_unit_cost,
-        calculated_amount: calculateLineAmount(selectedUnitCost, quantity),
-        unit_cost_min: insert.unit_cost_min,
-        unit_cost_max: insert.unit_cost_max,
-        unit_cost_economy: insert.unit_cost_economy,
-        unit_cost_mid: insert.unit_cost_mid,
-        unit_cost_premium: insert.unit_cost_premium,
-        selected_quality_tier: current.tier_overridden ? current.selected_quality_tier : insert.selected_quality_tier,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', current.id);
-    if (error) throw error;
+    toUpdate.push({
+      ...current,
+      line_title: insert.line_title,
+      line_description: insert.line_description,
+      category: insert.category,
+      display_order: insert.display_order,
+      material_id: insert.material_id,
+      quantity,
+      quantity_overridden: insert.quantity_overridden,
+      tier_overridden: keepsOwnPrice || insert.tier_overridden,
+      selected_unit_cost: selectedUnitCost,
+      catalog_unit_cost: insert.catalog_unit_cost,
+      calculated_amount: calculateLineAmount(selectedUnitCost, quantity),
+      unit_cost_min: insert.unit_cost_min,
+      unit_cost_max: insert.unit_cost_max,
+      unit_cost_economy: insert.unit_cost_economy,
+      unit_cost_mid: insert.unit_cost_mid,
+      unit_cost_premium: insert.unit_cost_premium,
+      selected_quality_tier: keepsOwnPrice ? current.selected_quality_tier : insert.selected_quality_tier,
+      updated_at: new Date().toISOString(),
+    });
+  }
+  for (const [key, line] of existingShopping) {
+    if (!wanted.has(key)) toDelete.push(line.id);
   }
 
-  for (const [key, line] of existingShopping) {
-    if (wanted.has(key)) continue;
-    const { error } = await supabase.from('project_run_budget_lines').delete().eq('id', line.id);
+  if (toInsert.length > 0) {
+    const { error } = await supabase.from('project_run_budget_lines').insert(toInsert);
+    if (error) throw error;
+  }
+  if (toUpdate.length > 0) {
+    const { error } = await supabase.from('project_run_budget_lines').upsert(toUpdate);
+    if (error) throw error;
+  }
+  if (toDelete.length > 0) {
+    const { error } = await supabase.from('project_run_budget_lines').delete().in('id', toDelete);
     if (error) throw error;
   }
 }

@@ -524,9 +524,7 @@ export const ProjectToolsStep: React.FC<ProjectToolsStepProps> = ({
                 <span
                   className={cn(
                     'text-muted-foreground',
-                    compact
-                      ? 'line-clamp-2 text-[11px] leading-snug lg:line-clamp-1 lg:text-[10px]'
-                      : 'line-clamp-2 text-xs leading-snug'
+                    compact ? 'text-[11px] leading-snug' : 'text-xs leading-snug'
                   )}
                 >
                   {benefit}

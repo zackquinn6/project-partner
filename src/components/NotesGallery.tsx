@@ -273,11 +273,19 @@ export function NotesGallery({
             </DialogTitle>
             <div className="flex items-center gap-2">
               <Button
+                size="sm"
+                onClick={() => void saveNow()}
+                disabled={saving || !dirty}
+                className="h-9 px-3 text-xs md:h-8"
+              >
+                Save
+              </Button>
+              <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => handleDialogOpenChange(false)}
                 disabled={saving}
-                className="h-7 px-2 text-[9px] md:text-xs"
+                className="h-9 px-3 text-xs md:h-8"
               >
                 Close
               </Button>

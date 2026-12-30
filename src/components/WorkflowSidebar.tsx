@@ -825,6 +825,13 @@ export function WorkflowSidebar({
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           className="text-xs gap-2 cursor-pointer"
+                          onClick={() => openAppByActionKey('communication-plan')}
+                        >
+                          <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                          Comms
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          className="text-xs gap-2 cursor-pointer"
                           onClick={() => onProjectVisualizerClick?.()}
                         >
                           <Eye className="h-3.5 w-3.5 shrink-0" />

@@ -45,6 +45,8 @@ import { getPlanningToolById } from '../KickoffSteps/ProjectToolsStep';
 import { formatProjectSizeDetail } from '@/utils/projectRunDisplayName';
 import { ensureDefaultHomeForUser, getDefaultHomeIdForUser } from '@/utils/ensureDefaultHome';
 import { parseCustomizationDecisions } from '@/utils/customizationDecisions';
+import { reevaluateProjectRunRiskLogic } from '@/utils/applyProjectRiskLogic';
+import { reportUserFacingError } from '@/utils/errorReporting';
 import { parseProjectCustomWorkExamples } from '@/utils/projectCustomWorkExamples';
 import { cn } from '@/lib/utils';
 import { useSteppedAutoAdvance } from '@/hooks/useSteppedAutoAdvance';
@@ -1248,7 +1250,23 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         } as ProjectRun['customization_decisions'],
         updatedAt: new Date()
       }));
-      
+
+      // Scope decides which steps are on the plan, so risks tied to a removed step must be
+      // excluded before any risk surface reads the list again.
+      try {
+        await reevaluateProjectRunRiskLogic(currentProjectRun.id);
+      } catch (error) {
+        await reportUserFacingError({
+          source: 'planning_workflow',
+          operation: 'reevaluate_risk_after_scope',
+          userId: user?.id,
+          projectRunId: currentProjectRun.id,
+          error,
+          userMessage: 'Scope is saved, but the risk list still reflects your earlier choices.',
+          notificationTitle: 'Risks not updated after Scope',
+        });
+      }
+
       // Dispatch refresh event for workflow navigation
       window.dispatchEvent(new CustomEvent('project-customizer-updated', {
         detail: { projectRunId: currentProjectRun.id }

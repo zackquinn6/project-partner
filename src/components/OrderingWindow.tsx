@@ -337,6 +337,9 @@ export function OrderingWindow({
           await applyShoppingPriceToBudgetLine(projectRun.id, rowId, price);
         }
         await syncShoppingBudgetForRun(projectRun.id);
+        window.dispatchEvent(
+          new CustomEvent('project-budget-updated', { detail: { projectRunId: projectRun.id } })
+        );
       }
     } catch (error) {
       await reportUserFacingError({

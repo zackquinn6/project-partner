@@ -12,6 +12,7 @@ import {
   type PfmeaAggregateMetrics,
   type PfmeaFailureModeLike,
 } from '@/utils/pfmeaRiskMetrics';
+import { countRisksByLevel, loadRunRiskRegister, type RunRegisterRisk } from '@/utils/runRiskRegister';
 import { useActionPriorityTable } from '@/hooks/useActionPriorityTable';
 import { cn } from '@/lib/utils';
 import { Switch } from '@/components/ui/switch';
@@ -31,49 +32,19 @@ type ProjectRiskRow = {
   severity: string | null;
 };
 
-type RunVisualizerRisk = {
-  operation_step_id: string | null;
-  severity: string | null;
-  excluded_by_customization: boolean;
-  hidden_from_register: boolean;
-};
-
-function runRiskSeverity(severity: string | null): 'high' | 'medium' | 'low' {
-  if (severity === 'high' || severity === 'medium' || severity === 'low') return severity;
-  throw new Error('Run risk severity is missing');
-}
-
 function metricsFromRunRisks(
-  risks: RunVisualizerRisk[],
-  stepIds: Set<string> | null,
-  runStepIds: Set<string>,
+  risks: RunRegisterRisk[],
+  stepIds: Set<string>,
 ): PfmeaAggregateMetrics {
-  let high = 0;
-  let medium = 0;
-  let low = 0;
-  let lineCount = 0;
-  for (const risk of risks) {
-    if (risk.excluded_by_customization || risk.hidden_from_register) continue;
-    if (risk.operation_step_id) {
-      if (!runStepIds.has(risk.operation_step_id)) continue;
-      if (stepIds && !stepIds.has(risk.operation_step_id)) continue;
-    } else if (stepIds) {
-      continue;
-    }
-    const severity = runRiskSeverity(risk.severity);
-    lineCount += 1;
-    if (severity === 'high') high += 1;
-    else if (severity === 'medium') medium += 1;
-    else low += 1;
-  }
+  const counted = risks.filter(
+    (risk) => risk.operation_step_id != null && stepIds.has(risk.operation_step_id)
+  );
   return {
     maxRpn: null,
-    lineCount,
+    lineCount: counted.length,
     uniqueRpnCount: 0,
-    high,
-    medium,
-    low,
-    failureModeCount: lineCount,
+    ...countRisksByLevel(counted),
+    failureModeCount: counted.length,
     preventionGapCount: 0,
   };
 }
@@ -223,7 +194,7 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
 }) => {
   const [mode, setMode] = useState<ViewMode>('phases');
   const [failureModes, setFailureModes] = useState<PfmeaFailureModeLike[]>([]);
-  const [runRisks, setRunRisks] = useState<RunVisualizerRisk[]>([]);
+  const [runRisks, setRunRisks] = useState<RunRegisterRisk[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [riskRadarSummary, setRiskRadarSummary] = useState<
@@ -253,12 +224,7 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
     try {
       if (runScoped) {
         if (!projectRunId) throw new Error('A project run is required for the homeowner visualizer.');
-        const { data, error: runRiskError } = await supabase
-          .from('project_run_risks')
-          .select('operation_step_id, severity, excluded_by_customization, hidden_from_register')
-          .eq('project_run_id', projectRunId);
-        if (runRiskError) throw runRiskError;
-        setRunRisks((data ?? []) as RunVisualizerRisk[]);
+        setRunRisks(await loadRunRiskRegister(projectRunId));
         setFailureModes([]);
         return;
       }
@@ -297,29 +263,14 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
     try {
       if (runScoped) {
         if (!projectRunId) throw new Error('A project run is required for the homeowner visualizer.');
-        const { data, error: runRiskError } = await supabase
-          .from('project_run_risks')
-          .select(
-            'schedule_impact_low_days, schedule_impact_high_days, budget_impact_low, budget_impact_high, severity, risk_title, operation_step_id, excluded_by_customization, hidden_from_register'
-          )
-          .eq('project_run_id', projectRunId)
-          .order('display_order', { ascending: true });
-        if (runRiskError) throw runRiskError;
-        const visible = ((data ?? []) as Array<ProjectRiskRow & {
-          risk_title: string;
-          operation_step_id: string | null;
-          excluded_by_customization: boolean;
-          hidden_from_register: boolean;
-        }>).filter((row) => {
-          if (row.excluded_by_customization || row.hidden_from_register) return false;
-          if (row.operation_step_id && !runStepIds.has(row.operation_step_id)) return false;
-          return true;
-        });
-        const base = summarizeRiskRadarRows(visible);
+        const register = await loadRunRiskRegister(projectRunId);
+        const base = summarizeRiskRadarRows(
+          register.map((risk) => ({ ...risk, severity: risk.level }))
+        );
         setRiskRadarSummary({
           ...base,
-          generalCount: visible.filter((row) => row.operation_step_id == null).length,
-          projectSpecificCount: visible.filter((row) => row.operation_step_id != null).length,
+          generalCount: register.filter((risk) => risk.operation_step_id == null).length,
+          projectSpecificCount: register.filter((risk) => risk.operation_step_id != null).length,
         });
         return;
       }
@@ -387,7 +338,7 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
     } finally {
       setRiskRadarLoading(false);
     }
-  }, [projectId, projectRunId, runScoped, runStepIds]);
+  }, [projectId, projectRunId, runScoped]);
 
   useEffect(() => {
     void loadFailureModes();
@@ -410,7 +361,7 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
 
   const aggregateForStepIds = useCallback(
     (stepIds: Set<string>) => {
-      if (runScoped) return metricsFromRunRisks(runRisks, stepIds, runStepIds);
+      if (runScoped) return metricsFromRunRisks(runRisks, stepIds);
       if (!actionPriorityTable) return null;
       const list: PfmeaFailureModeLike[] = [];
       for (const sid of stepIds) {
@@ -419,12 +370,12 @@ export const ProjectVisualizer: React.FC<ProjectVisualizerProps> = ({
       }
       return aggregatePfmeaMetrics(list, actionPriorityTable, 'quality');
     },
-    [failureModesByStep, actionPriorityTable, runScoped, runRisks, runStepIds]
+    [failureModesByStep, actionPriorityTable, runScoped, runRisks]
   );
 
   const projectPfmeaTotals = useMemo(
     () => {
-      if (runScoped) return metricsFromRunRisks(runRisks, null, runStepIds);
+      if (runScoped) return metricsFromRunRisks(runRisks, runStepIds);
       return actionPriorityTable
         ? aggregatePfmeaMetrics(failureModes, actionPriorityTable, 'quality')
         : null;

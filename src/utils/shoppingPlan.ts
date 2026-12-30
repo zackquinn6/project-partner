@@ -133,9 +133,12 @@ async function loadMaterialLibrary(libraryIds: string[]): Promise<Map<string, Ma
   return library;
 }
 
-async function loadToolPrices(libraryIds: string[]): Promise<Map<string, number | null>> {
+async function loadToolLibrary(
+  libraryIds: string[]
+): Promise<{ prices: Map<string, number | null>; coreIds: Map<string, string> }> {
   const prices = new Map<string, number | null>();
-  if (libraryIds.length === 0) return prices;
+  const coreIds = new Map<string, string>();
+  if (libraryIds.length === 0) return { prices, coreIds };
 
   const { data: variations, error } = await supabase
     .from('tool_variations')
@@ -146,6 +149,7 @@ async function loadToolPrices(libraryIds: string[]): Promise<Map<string, number 
   const grouped = new Map<string, number[]>();
   for (const id of libraryIds) grouped.set(id, []);
   for (const row of variations ?? []) {
+    if (grouped.has(row.id)) coreIds.set(row.id, row.core_item_id);
     const price = lowestStoredToolPrice(row.pricing);
     if (price == null) continue;
     if (grouped.has(row.id)) grouped.get(row.id)!.push(price);
@@ -154,7 +158,7 @@ async function loadToolPrices(libraryIds: string[]): Promise<Map<string, number 
   for (const [id, values] of grouped) {
     prices.set(id, values.length === 0 ? null : Math.min(...values));
   }
-  return prices;
+  return { prices, coreIds };
 }
 
 function libraryIdsFromRun(run: ProjectRun): { materials: string[]; tools: string[] } {
@@ -178,16 +182,17 @@ function libraryIdsFromRun(run: ProjectRun): { materials: string[]; tools: strin
 export async function loadShoppingRollupForRun(run: ProjectRun): Promise<ShoppingRollup> {
   if (!run.id) throw new Error('Shopping rollup needs a saved project run.');
   const ids = libraryIdsFromRun(run);
-  const [measurements, materialLibrary, toolPrices] = await Promise.all([
+  const [measurements, materialLibrary, toolLibrary] = await Promise.all([
     loadShoppingMeasurements(run.id),
     loadMaterialLibrary(ids.materials),
-    loadToolPrices(ids.tools),
+    loadToolLibrary(ids.tools),
   ]);
   return buildShoppingRollup({
     run,
     measurements,
     materialLibrary,
-    toolPrices,
+    toolPrices: toolLibrary.prices,
+    toolCoreIds: toolLibrary.coreIds,
     preferences: readShoppingPreferences(run.shopping_checklist_data),
   });
 }
