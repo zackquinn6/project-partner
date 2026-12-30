@@ -4,6 +4,8 @@ import test from 'node:test';
 const { computeMaterialQuantity } = await import('../../src/utils/materialQuantity');
 const {
   buildShoppingRollup,
+  mergeRowOverrides,
+  readShoppingPreferences,
   selectedShoppingChoice,
   shoppingRowIsOrdered,
   shoppingSummaryCounts,
@@ -71,6 +73,8 @@ const emptyPrefs = {
   qualityTierPreference: null,
   selectedAlternatives: {},
   unitPrices: {},
+  quantityOverrides: {},
+  customItems: [],
   orderedItemIds: [],
 };
 
@@ -172,6 +176,96 @@ test('alternatives stay nested and only the selected option is counted', () => {
   });
   assert.equal(selectedShoppingChoice(switched.materials[0]).name, 'Tile Leveling Clip');
   assert.equal(selectedShoppingChoice(switched.materials[0]).quantity, 3);
+
+  const overridden = buildShoppingRollup({
+    run,
+    measurements: { sizingByUnit: {}, missingUnits: [] },
+    materialLibrary: new Map(),
+    toolPrices: new Map(),
+    preferences: {
+      ...emptyPrefs,
+      selectedAlternatives: { [primary.materials[0].id]: primary.materials[0].alternatives[0].id },
+      quantityOverrides: { [primary.materials[0].id]: 7 },
+    },
+  });
+  assert.equal(selectedShoppingChoice(overridden.materials[0]).quantity, 7);
+  assert.equal(selectedShoppingChoice(overridden.materials[0]).quantityOverridden, true);
+  assert.equal(overridden.materials[0].quantity, 2);
+});
+
+test('a buy quantity replaces the calculated one until it is cleared', () => {
+  const run = runWithItems([
+    { id: 'mat-1', library_id: 'lib-chalk', name: 'Marking Chalk', unit: 'bottle', quantity: 1 },
+  ]);
+  const build = (quantityOverrides: Record<string, number>) =>
+    buildShoppingRollup({
+      run,
+      measurements: { sizingByUnit: {}, missingUnits: [] },
+      materialLibrary: new Map(),
+      toolPrices: new Map(),
+      preferences: { ...emptyPrefs, quantityOverrides },
+    }).materials[0];
+
+  const calculated = build({});
+  const set = mergeRowOverrides({}, { [calculated.id]: 9 });
+  assert.equal(build(set).quantity, 9);
+  assert.equal(build(set).quantityOverridden, true);
+
+  const cleared = build(mergeRowOverrides(set, { [calculated.id]: null }));
+  assert.equal(cleared.quantity, calculated.quantity);
+  assert.equal(cleared.quantityOverridden, false);
+});
+
+test('a homeowner price leaves the catalog price as it was', () => {
+  const run = runWithItems([
+    { id: 'mat-1', library_id: 'lib-chalk', name: 'Marking Chalk', unit: 'bottle', quantity: 1 },
+  ]);
+  const build = (unitPrices: Record<string, number>) =>
+    buildShoppingRollup({
+      run,
+      measurements: { sizingByUnit: {}, missingUnits: [] },
+      materialLibrary: new Map([
+        [
+          'lib-chalk',
+          { unit: 'bottle', coveragePerUnit: null, coverageUnit: null, wasteFactor: null, packSize: null, unitPrice: 5 },
+        ],
+      ]),
+      toolPrices: new Map(),
+      preferences: { ...emptyPrefs, unitPrices },
+    }).materials[0];
+
+  const catalog = build({});
+  assert.equal(catalog.unitPrice, 5);
+  assert.equal(catalog.catalogUnitPrice, 5);
+
+  const priced = build({ [catalog.id]: 8 });
+  assert.equal(priced.unitPrice, 8);
+  assert.equal(priced.catalogUnitPrice, 5);
+});
+
+test('custom items join the list with their saved quantity and price', () => {
+  const preferences = readShoppingPreferences({
+    orderedItems: [],
+    unitPrices: { 'custom:1': 12.5 },
+    quantityOverrides: { 'custom:1': 4 },
+    customItems: [
+      { id: 'custom:1', kind: 'material', name: 'Floor Paper', unit: 'roll' },
+      { id: 'custom:2', kind: 'tool', name: 'Knee Pads', unit: null },
+    ],
+  });
+  const rollup = buildShoppingRollup({
+    run: runWithItems([]),
+    measurements: { sizingByUnit: {}, missingUnits: [] },
+    materialLibrary: new Map(),
+    toolPrices: new Map(),
+    preferences,
+  });
+  assert.equal(rollup.listedItemCount, 2);
+  assert.equal(rollup.materials[0].quantity, 4);
+  assert.equal(rollup.materials[0].unitPrice, 12.5);
+  assert.equal(rollup.materials[0].isCustom, true);
+  assert.equal(rollup.tools[0].quantity, null);
+  assert.match(String(rollup.tools[0].quantityError), /Knee Pads/);
 });
 
 test('tile waste aggregates before package rounding and chalk stays at stated quantity', () => {

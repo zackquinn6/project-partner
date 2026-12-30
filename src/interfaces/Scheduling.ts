@@ -32,6 +32,13 @@ export interface Task {
   empiricalWeight?: number;
   /** Cure and other zero-worker waits consume calendar time, not availability slots. */
   isCalendarWait?: boolean;
+  /** Dates and worker set by hand. The engine keeps them and plans other work around them. */
+  pinned?: {
+    start: Date;
+    end: Date;
+    workerId: string;
+    workBlocks: Array<{ start: Date; end: Date }>;
+  };
 }
 
 export interface TimeSlot {

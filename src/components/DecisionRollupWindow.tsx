@@ -12,7 +12,6 @@ import { Separator } from '@/components/ui/separator';
 import { CheckCircle, AlertCircle, Clock, HelpCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Phase, WorkflowStep, DecisionPoint } from '@/interfaces/Project';
-import { MaterialsAdjustmentWindow } from './MaterialsAdjustmentWindow';
 
 interface DecisionRollupWindowProps {
   open: boolean;
@@ -56,7 +55,6 @@ export const DecisionRollupWindow: React.FC<DecisionRollupWindowProps> = ({
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [selectedAudibleOption, setSelectedAudibleOption] = useState<string>('');
-  const [showMaterialsWindow, setShowMaterialsWindow] = useState(false);
 
   // Extract all decision points from phases
   useEffect(() => {
@@ -311,19 +309,6 @@ export const DecisionRollupWindow: React.FC<DecisionRollupWindowProps> = ({
           </div>
         </DialogContent>
       </Dialog>
-    );
-  }
-
-  // Materials adjustment window
-  if (showMaterialsWindow) {
-    return (
-      <MaterialsAdjustmentWindow
-        open={showMaterialsWindow}
-        onOpenChange={setShowMaterialsWindow}
-        onComplete={() => {
-          setShowMaterialsWindow(false);
-        }}
-      />
     );
   }
 

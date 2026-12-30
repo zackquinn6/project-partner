@@ -10,7 +10,7 @@ import { useGuest } from './GuestContext';
 import { toast } from '@/components/ui/use-toast';
 import { KICKOFF_UI_STEP_IDS } from '@/utils/projectUtils';
 import { useOptimizedState } from '@/hooks/useOptimizedState';
-import { mergeQualityControlSettings, parseQualityControlSettingsColumn } from '@/utils/qualityControlSettings';
+import { mergeQualityControlSettings } from '@/utils/qualityControlSettings';
 import {
   isAlreadyReportedError,
   reportAndThrowUserFacingError,
@@ -26,9 +26,7 @@ import { getDefaultHomeIdForUser } from '@/utils/ensureDefaultHome';
 import { applyProjectRiskLogicToRun } from '@/utils/applyProjectRiskLogic';
 import { copyQualityLevelsToProjectRun } from '@/utils/projectQualityLevels';
 import { copyAssumptionsToProjectRun } from '@/utils/projectAssumptions';
-import { parseProjectCategoryField } from '@/utils/catalogProjectFilters';
-import { parseProjectChallengeItems } from '@/utils/projectChallengeItems';
-import { parseProjectCustomWorkExamples } from '@/utils/projectCustomWorkExamples';
+import { projectRunFromSupabaseRow } from '@/utils/projectRunFromSupabaseRow';
 import { assembleProjectRunBudget } from '@/utils/projectBudgetSync';
 
 function parseCompletedStepsColumn(value: unknown): string[] {
@@ -1471,6 +1469,15 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
                     : JSON.stringify(mergeQualityControlSettings(preservedQualityControlSettings))
               }
             : {}),
+          ...(projectRun.output_check_results !== undefined
+            ? { output_check_results: projectRun.output_check_results }
+            : {}),
+          ...(projectRun.step_hours_overrides !== undefined
+            ? { step_hours_overrides: projectRun.step_hours_overrides }
+            : {}),
+          ...(projectRun.stepCompletionPercentages !== undefined
+            ? { step_completion_percentages: projectRun.stepCompletionPercentages }
+            : {}),
           ...((projectRun as any).open_decision_count !== undefined
             ? { open_decision_count: (projectRun as any).open_decision_count }
             : {}),
@@ -1637,66 +1644,9 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
       if (fetchError) throw fetchError;
 
       if (freshRun) {
-        // Transform the data (handle JSON fields and snake_case to camelCase)
-        const transformedRun: ProjectRun = {
-          id: freshRun.id,
-          projectId: freshRun.project_id ?? '',
-          name: freshRun.name,
-          description: freshRun.description || '',
-          home_id: freshRun.home_id || undefined,
-          status: freshRun.status as ProjectRun['status'],
-          createdAt: new Date(freshRun.created_at),
-          updatedAt: new Date(freshRun.updated_at),
-          startDate: new Date(freshRun.start_date),
-          planEndDate: new Date(freshRun.plan_end_date),
-          endDate: freshRun.end_date ? new Date(freshRun.end_date) : undefined,
-          phases: typeof freshRun.phases === 'string' ? JSON.parse(freshRun.phases) : freshRun.phases,
-          currentPhaseId: freshRun.current_phase_id,
-          currentOperationId: freshRun.current_operation_id,
-          currentStepId: freshRun.current_step_id,
-          completedSteps: typeof freshRun.completed_steps === 'string' ? JSON.parse(freshRun.completed_steps) : freshRun.completed_steps || [],
-          progress: freshRun.progress || 0,
-          category: (() => {
-            const categories = parseProjectCategoryField(freshRun.category);
-            return categories.length > 0 ? categories : undefined;
-          })(),
-          estimatedTime: freshRun.estimated_time,
-          effortLevel: freshRun.effort_level as 'Low' | 'Medium' | 'High',
-          skillLevel: freshRun.skill_level as 'Beginner' | 'Intermediate' | 'Advanced',
-          projectChallenges: freshRun.project_challenges,
-          projectChallengeItems: parseProjectChallengeItems(freshRun.project_challenge_items),
-          customWorkExamples: parseProjectCustomWorkExamples(freshRun.custom_work_examples),
-          projectLeader: freshRun.project_leader,
-          customProjectName: freshRun.custom_project_name,
-          accountabilityPartner: freshRun.accountability_partner,
-          budget_data: typeof freshRun.budget_data === 'string' ? JSON.parse(freshRun.budget_data) : freshRun.budget_data,
-          phase_ratings: typeof freshRun.phase_ratings === 'string' ? JSON.parse(freshRun.phase_ratings) : freshRun.phase_ratings,
-          issue_reports: typeof freshRun.issue_reports === 'string' ? JSON.parse(freshRun.issue_reports) : freshRun.issue_reports,
-          shopping_checklist_data: typeof freshRun.shopping_checklist_data === 'string' ? JSON.parse(freshRun.shopping_checklist_data) : freshRun.shopping_checklist_data,
-          schedule_events: typeof freshRun.schedule_events === 'string' ? JSON.parse(freshRun.schedule_events) : freshRun.schedule_events,
-          customization_decisions: typeof freshRun.customization_decisions === 'string' ? JSON.parse(freshRun.customization_decisions) : freshRun.customization_decisions,
-          instruction_level_preference: freshRun.instruction_level_preference as 'beginner' | 'intermediate' | 'advanced' | undefined,
-          progress_reporting_style: freshRun.progress_reporting_style
-            ? (freshRun.progress_reporting_style as 'linear' | 'exponential' | 'time-based')
-            : undefined,
-          // CRITICAL: Include initial_budget, initial_timeline, initial_sizing, initial_quality_goal from database
-          initial_budget: freshRun.initial_budget || null,
-          initial_timeline: freshRun.initial_timeline || null,
-          initial_sizing: (freshRun.initial_sizing as any) || null,
-          initial_quality_goal: (freshRun.initial_quality_goal as 'good' | 'great' | 'professional' | null) || null,
-          firstScheduleFinishAt: freshRun.first_schedule_finish_at
-            ? new Date(freshRun.first_schedule_finish_at)
-            : undefined,
-          quality_control_settings: parseQualityControlSettingsColumn(freshRun.quality_control_settings),
-          planningCompletedAt: freshRun.planning_completed_at
-            ? new Date(freshRun.planning_completed_at)
-            : undefined,
-          planningScopeBaseline:
-            freshRun.planning_scope_baseline != null &&
-            typeof freshRun.planning_scope_baseline === 'object'
-              ? (freshRun.planning_scope_baseline as Record<string, unknown>)
-              : undefined
-        };
+        // The same mapping every other load uses. A field left out here would be saved back as empty.
+        const transformedRun = projectRunFromSupabaseRow(freshRun as unknown as Record<string, unknown>);
+        if (!transformedRun) throw new Error('The refreshed project run has no id.');
 
         // Update cache and current project run
         const updatedProjectRuns = projectRuns.map(run => 

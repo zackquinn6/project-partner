@@ -19,16 +19,22 @@ import { supabase } from "@/integrations/supabase/client";
 import { useResponsive } from "@/hooks/useResponsive";
 import { useProject } from "@/contexts/ProjectContext";
 import { toast } from "sonner";
+import { EditableTable, type EditableColumn, type EditableRowEdit, type EditableValues } from "@/components/EditableTable";
+import { TableViewSwitch } from "@/components/TableViewSwitch";
+import { useTableView } from "@/hooks/useTableView";
 import { extractNeedDatesFromSchedule, detectScheduleChanges, createScheduleSnapshot } from "@/utils/shoppingUtils";
 import { loadShoppingRollupForRun } from "@/utils/shoppingPlan";
 import {
+  mergeRowOverrides,
   readShoppingPreferences,
   selectedShoppingChoice,
   shoppingRowIsOrdered,
+  type CustomShoppingItem,
+  type ShoppingItemKind,
   type ShoppingRollup,
   type ShoppingRollupRow,
 } from "@/utils/shoppingRollup";
-import { persistShoppingUnitPrice, syncShoppingBudgetForRun } from "@/utils/projectBudgetSync";
+import { applyShoppingPriceToBudgetLine, syncShoppingBudgetForRun } from "@/utils/projectBudgetSync";
 import { format } from "date-fns";
 import { reportUserFacingError } from "@/utils/errorReporting";
 import { PLANNING_TOOL_PRIMARY_CTA_CLASSNAME } from "@/components/PlanningWizardSteps/planningToolWindowChrome";
@@ -45,7 +51,7 @@ import { isMaterialRiskLevel } from "@/utils/materialQuantity";
 import { useAuth } from "@/contexts/AuthContext";
 import { openToolioForProjectRun } from "@/utils/toolioHandoff";
 import { usePartnerAppSettings } from "@/hooks/usePartnerAppSettings";
-import { isBudgetMaterialTier } from "@/utils/projectBudget";
+import { calculateLineAmount, isBudgetMaterialTier } from "@/utils/projectBudget";
 
 interface OrderingWindowProps {
   open: boolean;
@@ -160,6 +166,9 @@ export function OrderingWindow({
   const [qualityTierPreference, setQualityTierPreference] = useState<QualityTierPreference | null>(null);
   const [selectedAlternatives, setSelectedAlternatives] = useState<Record<string, string>>({});
   const [unitPrices, setUnitPrices] = useState<Record<string, number>>({});
+  const [quantityOverrides, setQuantityOverrides] = useState<Record<string, number>>({});
+  const [customItems, setCustomItems] = useState<CustomShoppingItem[]>([]);
+  const [view, setView] = useTableView(open);
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [shoppingRollup, setShoppingRollup] = useState<ShoppingRollup | null>(null);
   const [shoppingLoadError, setShoppingLoadError] = useState<string | null>(null);
@@ -205,6 +214,8 @@ export function OrderingWindow({
       setQualityTierPreference(null);
       setSelectedAlternatives({});
       setUnitPrices({});
+      setQuantityOverrides({});
+      setCustomItems([]);
       shoppedToolsRef.current = new Set();
       shoppedMaterialsRef.current = new Set();
       setShoppedTools(new Set());
@@ -219,6 +230,8 @@ export function OrderingWindow({
     setQualityTierPreference(preferences.qualityTierPreference);
     setSelectedAlternatives(preferences.selectedAlternatives);
     setUnitPrices(preferences.unitPrices);
+    setQuantityOverrides(preferences.quantityOverrides);
+    setCustomItems(preferences.customItems);
     if (savedData.orderedItems && Array.isArray(savedData.orderedItems)) {
       const shoppedToolIds = new Set<string>();
       const shoppedMaterialIds = new Set<string>();
@@ -243,7 +256,10 @@ export function OrderingWindow({
       materialRiskLevel?: MaterialRiskLevel;
       qualityTierPreference?: QualityTierPreference;
       selectedAlternatives?: Record<string, string>;
-      unitPrices?: Record<string, number>;
+      /** Row id to its new price, or null to return to the catalog price. */
+      priceChanges?: Record<string, number | null>;
+      quantityOverrides?: Record<string, number>;
+      customItems?: CustomShoppingItem[];
     }
   ) => {
     const runSave = async () => {
@@ -253,7 +269,9 @@ export function OrderingWindow({
       const nextMaterialRiskLevel = overrides?.materialRiskLevel ?? materialRiskLevel;
       const nextQualityTierPreference = overrides?.qualityTierPreference ?? qualityTierPreference;
       const nextSelectedAlternatives = overrides?.selectedAlternatives ?? selectedAlternatives;
-      const nextUnitPrices = overrides?.unitPrices ?? unitPrices;
+      const nextUnitPrices = overrides?.priceChanges
+        ? mergeRowOverrides(unitPrices, overrides.priceChanges)
+        : unitPrices;
 
       const orderedItems = [...Array.from(shoppedToolsSet).map(toolId => {
         const tool = uniqueTools.find(t => t.id === toolId);
@@ -277,7 +295,18 @@ export function OrderingWindow({
       const allItemsOrdered = orderedItems.length >= uniqueTools.length + uniqueMaterials.length;
 
       // Create schedule snapshot if scheduled
-      const scheduleSnapshot = isScheduled ? createScheduleSnapshot(needDates) : null;
+      // A lead time changed here is the homeowner's own edit, so it is part of the new snapshot.
+      const scheduleSnapshot = isScheduled
+        ? createScheduleSnapshot(
+            extractNeedDatesFromSchedule({
+              ...projectRun,
+              shopping_checklist_data: {
+                ...projectRun.shopping_checklist_data,
+                materialLeadTimes: nextMaterialLeadTimes,
+              },
+            })
+          )
+        : null;
       await updateProjectRun((current) => ({
         ...current,
         shopping_checklist_data: {
@@ -290,16 +319,23 @@ export function OrderingWindow({
           ...(nextQualityTierPreference ? { qualityTierPreference: nextQualityTierPreference } : {}),
           selectedAlternatives: nextSelectedAlternatives,
           unitPrices: nextUnitPrices,
+          ...(overrides?.quantityOverrides ? { quantityOverrides: overrides.quantityOverrides } : {}),
+          ...(overrides?.customItems ? { customItems: overrides.customItems } : {}),
         }
       }));
 
       const budgetNeedsSync = Boolean(
-        overrides?.unitPrices ||
+        overrides?.priceChanges ||
+        overrides?.quantityOverrides ||
+        overrides?.customItems ||
         overrides?.selectedAlternatives ||
         overrides?.qualityTierPreference ||
         overrides?.materialRiskLevel
       );
       if (budgetNeedsSync && projectRun.id) {
+        for (const [rowId, price] of Object.entries(overrides?.priceChanges ?? {})) {
+          await applyShoppingPriceToBudgetLine(projectRun.id, rowId, price);
+        }
         await syncShoppingBudgetForRun(projectRun.id);
       }
     } catch (error) {
@@ -375,6 +411,8 @@ export function OrderingWindow({
             ...(qualityTierPreference ? { qualityTierPreference } : {}),
             selectedAlternatives,
             unitPrices,
+            quantityOverrides,
+            customItems,
           },
         });
         if (!cancelled) {
@@ -391,7 +429,7 @@ export function OrderingWindow({
     return () => {
       cancelled = true;
     };
-  }, [open, projectRun?.id, projectRun?.phases, projectRun?.shopping_checklist_data, materialRiskLevel, qualityTierPreference, selectedAlternatives, unitPrices]);
+  }, [open, projectRun?.id, projectRun?.phases, projectRun?.shopping_checklist_data, materialRiskLevel, qualityTierPreference, selectedAlternatives, unitPrices, quantityOverrides, customItems]);
 
   const shoppingRowsReady = shoppingRollup != null;
   const uniqueTools = useMemo(() => (shoppingRollup?.tools ?? []).map((row) => {
@@ -439,6 +477,8 @@ export function OrderingWindow({
     const ids = new Set<string>();
     uniqueTools.forEach((tool: ToolRequirementLike & { id: string }) => {
       const row = (tool as { row?: ShoppingRollupRow }).row;
+      // A tool added by hand is a deliberate purchase, even when one like it is owned.
+      if (row?.isCustom) return;
     const ownedPrimary = isToolRequirementOwned(tool, resolvedOwnedTools);
     const ownedAlternative = row?.alternatives.some((alternative) =>
       isToolRequirementOwned(
@@ -581,24 +621,250 @@ export function OrderingWindow({
 
   const saveUnitPrice = (rowId: string, rawValue: string) => {
     const trimmed = rawValue.trim();
-    if (!trimmed) {
-      const nextPrices = { ...unitPrices };
-      delete nextPrices[rowId];
-      setUnitPrices(nextPrices);
-      saveShoppingData(shoppedTools, shoppedMaterials, { unitPrices: nextPrices });
-      if (projectRun?.id) void persistShoppingUnitPrice(projectRun.id, rowId, null);
-      return;
-    }
-    const parsed = Number.parseFloat(trimmed);
-    if (!Number.isFinite(parsed) || parsed < 0) {
+    const price = trimmed ? Number.parseFloat(trimmed) : null;
+    if (price != null && (!Number.isFinite(price) || price < 0)) {
       toast.error('Enter a unit price of 0 or greater.');
       return;
     }
-    const nextPrices = { ...unitPrices, [rowId]: parsed };
-    setUnitPrices(nextPrices);
-    saveShoppingData(shoppedTools, shoppedMaterials, { unitPrices: nextPrices });
-    if (projectRun?.id) void persistShoppingUnitPrice(projectRun.id, rowId, parsed);
+    const priceChanges = { [rowId]: price };
+    setUnitPrices(mergeRowOverrides(unitPrices, priceChanges));
+    void saveShoppingData(shoppedTools, shoppedMaterials, { priceChanges });
   };
+
+  /** A buy quantity was entered for the option on the row, so it does not carry to another one. */
+  const chooseAlternative = (rowId: string, optionId: string) => {
+    const nextAlternatives = { ...selectedAlternatives };
+    if (optionId === rowId) delete nextAlternatives[rowId];
+    else nextAlternatives[rowId] = optionId;
+    const nextQuantities = mergeRowOverrides(quantityOverrides, { [rowId]: null });
+    setSelectedAlternatives(nextAlternatives);
+    setQuantityOverrides(nextQuantities);
+    void saveShoppingData(shoppedTools, shoppedMaterials, {
+      selectedAlternatives: nextAlternatives,
+      quantityOverrides: nextQuantities,
+    });
+  };
+
+  const tableRows: ShoppingRollupRow[] = [
+    ...uniqueMaterials.map((material) => material.row),
+    ...uniqueTools.filter((tool) => !ownedToolIds.has(tool.id)).map((tool) => tool.row),
+  ];
+
+  const isRowOrdered = (row: ShoppingRollupRow) =>
+    shoppingRowIsOrdered(row, row.kind === 'tool' ? shoppedTools : shoppedMaterials);
+
+  const setShopped = (tools: Set<string>, materials: Set<string>) => {
+    shoppedToolsRef.current = tools;
+    shoppedMaterialsRef.current = materials;
+    setShoppedTools(tools);
+    setShoppedMaterials(materials);
+  };
+
+  const saveTableEdits = async (edits: EditableRowEdit<ShoppingRollupRow>[]) => {
+    const priceChanges: Record<string, number | null> = {};
+    const quantityChanges: Record<string, number | null> = {};
+    const leadChanges: Record<string, number | null> = {};
+    const nextTools = new Set(shoppedToolsRef.current);
+    const nextMaterials = new Set(shoppedMaterialsRef.current);
+    let nextCustomItems = customItems;
+
+    for (const { row, values } of edits) {
+      if ('unitPrice' in values) priceChanges[row.id] = values.unitPrice as number | null;
+      if ('quantity' in values) quantityChanges[row.id] = values.quantity as number | null;
+      if ('leadDays' in values) leadChanges[row.id] = (values.leadDays as number | null) || null;
+      if ('ordered' in values) {
+        const shopped = row.kind === 'tool' ? nextTools : nextMaterials;
+        if (values.ordered === true) shopped.add(row.id);
+        else shopped.delete(row.id);
+      }
+      if ('name' in values || 'unit' in values) {
+        nextCustomItems = nextCustomItems.map((item) =>
+          item.id === row.id
+            ? {
+                ...item,
+                ...('name' in values ? { name: String(values.name) } : {}),
+                ...('unit' in values ? { unit: values.unit as string | null } : {}),
+              }
+            : item
+        );
+      }
+    }
+
+    const pricesChanged = Object.keys(priceChanges).length > 0;
+    const quantitiesChanged = Object.keys(quantityChanges).length > 0;
+    const leadTimesChanged = Object.keys(leadChanges).length > 0;
+    const nextQuantities = mergeRowOverrides(quantityOverrides, quantityChanges);
+    const nextLeadTimes = mergeRowOverrides(materialLeadTimes, leadChanges);
+
+    if (pricesChanged) {
+      setUnitPrices(mergeRowOverrides(unitPrices, priceChanges));
+      setPriceDrafts((drafts) =>
+        Object.fromEntries(Object.entries(drafts).filter(([rowId]) => !(rowId in priceChanges)))
+      );
+    }
+    if (quantitiesChanged) setQuantityOverrides(nextQuantities);
+    if (leadTimesChanged) setMaterialLeadTimes(nextLeadTimes);
+    if (nextCustomItems !== customItems) setCustomItems(nextCustomItems);
+    setShopped(nextTools, nextMaterials);
+
+    await saveShoppingData(nextTools, nextMaterials, {
+      ...(pricesChanged ? { priceChanges } : {}),
+      ...(quantitiesChanged ? { quantityOverrides: nextQuantities } : {}),
+      ...(leadTimesChanged ? { materialLeadTimes: nextLeadTimes } : {}),
+      ...(nextCustomItems !== customItems ? { customItems: nextCustomItems } : {}),
+    });
+  };
+
+  const addCustomItems = async (rows: EditableValues[]) => {
+    const priceChanges: Record<string, number | null> = {};
+    const quantityChanges: Record<string, number | null> = {};
+    const leadChanges: Record<string, number | null> = {};
+    const added = rows.map((values): CustomShoppingItem => {
+      const id = `custom:${crypto.randomUUID()}`;
+      const kind = values.kind as ShoppingItemKind;
+      quantityChanges[id] = values.quantity as number;
+      if (values.unitPrice != null) priceChanges[id] = values.unitPrice as number;
+      if (kind === 'material' && values.leadDays) leadChanges[id] = values.leadDays as number;
+      return {
+        id,
+        kind,
+        name: String(values.name),
+        unit: typeof values.unit === 'string' ? values.unit : null,
+      };
+    });
+    const nextCustomItems = [...customItems, ...added];
+    const nextQuantities = mergeRowOverrides(quantityOverrides, quantityChanges);
+    const nextLeadTimes = mergeRowOverrides(materialLeadTimes, leadChanges);
+    setCustomItems(nextCustomItems);
+    setQuantityOverrides(nextQuantities);
+    setMaterialLeadTimes(nextLeadTimes);
+    setUnitPrices(mergeRowOverrides(unitPrices, priceChanges));
+    await saveShoppingData(shoppedToolsRef.current, shoppedMaterialsRef.current, {
+      customItems: nextCustomItems,
+      quantityOverrides: nextQuantities,
+      materialLeadTimes: nextLeadTimes,
+      priceChanges,
+    });
+  };
+
+  const deleteCustomItem = async (row: ShoppingRollupRow) => {
+    const nextTools = new Set(shoppedToolsRef.current);
+    const nextMaterials = new Set(shoppedMaterialsRef.current);
+    nextTools.delete(row.id);
+    nextMaterials.delete(row.id);
+    const nextCustomItems = customItems.filter((item) => item.id !== row.id);
+    const nextQuantities = mergeRowOverrides(quantityOverrides, { [row.id]: null });
+    const nextLeadTimes = mergeRowOverrides(materialLeadTimes, { [row.id]: null });
+    const priceChanges = { [row.id]: null };
+    setShopped(nextTools, nextMaterials);
+    setCustomItems(nextCustomItems);
+    setQuantityOverrides(nextQuantities);
+    setMaterialLeadTimes(nextLeadTimes);
+    setUnitPrices(mergeRowOverrides(unitPrices, priceChanges));
+    await saveShoppingData(nextTools, nextMaterials, {
+      customItems: nextCustomItems,
+      quantityOverrides: nextQuantities,
+      materialLeadTimes: nextLeadTimes,
+      priceChanges,
+    });
+  };
+
+  const tableColumns: EditableColumn<ShoppingRollupRow>[] = [
+    {
+      id: 'name',
+      header: 'Item',
+      type: 'text',
+      required: true,
+      value: (row) => selectedShoppingChoice(row).name,
+      editable: (row) => row.isCustom,
+      className: 'min-w-[14rem]',
+    },
+    {
+      id: 'kind',
+      header: 'Kind',
+      type: 'select',
+      required: true,
+      options: [
+        { value: 'material', label: 'Material' },
+        { value: 'tool', label: 'Tool' },
+      ],
+      value: (row) => row.kind,
+      editable: () => false,
+      className: 'min-w-[6rem]',
+    },
+    {
+      id: 'quantity',
+      header: 'Qty',
+      type: 'number',
+      min: 0,
+      required: true,
+      value: (row) => selectedShoppingChoice(row).quantity,
+      // Emptying a catalog item returns it to the calculated quantity.
+      clearable: (row) => !row.isCustom,
+      overridden: (row) => selectedShoppingChoice(row).quantityOverridden,
+      className: 'min-w-[5rem]',
+    },
+    {
+      id: 'unit',
+      header: 'Unit',
+      type: 'text',
+      value: (row) => {
+        const detail = selectedShoppingChoice(row).quantityDetail;
+        return detail?.packSize != null ? 'pack' : selectedShoppingChoice(row).unit;
+      },
+      editable: (row) => row.isCustom,
+      className: 'min-w-[5rem]',
+    },
+    {
+      id: 'unitPrice',
+      header: 'Unit price',
+      type: 'number',
+      min: 0,
+      value: (row) => selectedShoppingChoice(row).unitPrice,
+      overridden: (row) => !row.isCustom && unitPrices[row.id] != null,
+      className: 'min-w-[6rem]',
+    },
+    {
+      id: 'extended',
+      header: 'Extended',
+      type: 'number',
+      value: (row) => {
+        const choice = selectedShoppingChoice(row);
+        return calculateLineAmount(choice.unitPrice, choice.quantity);
+      },
+      editable: () => false,
+      inNewRow: false,
+      className: 'min-w-[6rem]',
+    },
+    {
+      id: 'leadDays',
+      header: 'Lead days',
+      type: 'number',
+      min: 0,
+      value: (row) => materialLeadTimes[row.id] ?? null,
+      editable: (row) => row.kind === 'material',
+      className: 'min-w-[5rem]',
+    },
+    {
+      id: 'neededBy',
+      header: 'Needed by',
+      type: 'text',
+      value: (row) => {
+        const startDate = getNeedDate(row.id, selectedShoppingChoice(row).name, row.kind)?.startDate;
+        return startDate ? format(startDate, 'MM/dd/yyyy') : null;
+      },
+      editable: () => false,
+      inNewRow: false,
+      className: 'min-w-[6rem]',
+    },
+    {
+      id: 'ordered',
+      header: 'Ordered',
+      type: 'checkbox',
+      value: isRowOrdered,
+      inNewRow: false,
+    },
+  ];
 
   if (shoppingLoadError) {
     return (
@@ -632,7 +898,7 @@ export function OrderingWindow({
   }
 
   // Handle case where no tools or materials exist
-  if (uniqueTools.length === 0 && uniqueMaterials.length === 0) {
+  if (view === 'cards' && uniqueTools.length === 0 && uniqueMaterials.length === 0) {
     return (
       <ResponsiveDialog
         open={open}
@@ -645,6 +911,7 @@ export function OrderingWindow({
           <ShoppingCart className="w-16 h-16 mx-auto mb-4 opacity-50" />
           <h3 className="text-lg font-medium mb-2">No Items to Order</h3>
           <p className="text-sm text-center">This project doesn&apos;t have any tools or materials defined.</p>
+          <TableViewSwitch view={view} onViewChange={setView} className="mt-4" />
         </div>
       </ResponsiveDialog>
     );
@@ -891,6 +1158,7 @@ export function OrderingWindow({
                   <Badge variant="outline" className="text-xs">
                     {orderedItemCount} ordered
                   </Badge>
+                  <TableViewSwitch view={view} onViewChange={setView} />
                 </div>
 
                 {onOrderingComplete && !planningReview && <Button onClick={onOrderingComplete} disabled={!shoppingRequirementsMet} className={`${PLANNING_TOOL_PRIMARY_CTA_CLASSNAME} text-xs px-3 py-1.5 h-auto`} size="sm">
@@ -899,6 +1167,19 @@ export function OrderingWindow({
                   </Button>}
               </div>
 
+              {view === 'table' ? (
+                <EditableTable
+                  label="Shopping list"
+                  columns={tableColumns}
+                  rows={tableRows}
+                  getRowId={(row) => row.id}
+                  onEdit={saveTableEdits}
+                  onAdd={addCustomItems}
+                  addLabel="Add custom item"
+                  canDelete={(row) => row.isCustom}
+                  onDelete={deleteCustomItem}
+                />
+              ) : (
               <div className="flex-1 min-h-0">
                 <Tabs defaultValue="materials" className="flex flex-col h-full">
                   <TabsList className="grid w-full grid-cols-2 mb-4">
@@ -957,13 +1238,7 @@ export function OrderingWindow({
                                   <Label className="text-[10px] text-muted-foreground">Option</Label>
                                   <Select
                                     value={material.selectedAlternativeId ?? material.id}
-                                    onValueChange={(value) => {
-                                      const next = { ...selectedAlternatives };
-                                      if (value === material.id) delete next[material.id];
-                                      else next[material.id] = value;
-                                      setSelectedAlternatives(next);
-                                      saveShoppingData(shoppedTools, shoppedMaterials, { selectedAlternatives: next });
-                                    }}
+                                    onValueChange={(value) => chooseAlternative(material.id, value)}
                                   >
                                     <SelectTrigger className="mt-1 h-8 text-xs">
                                       <SelectValue />
@@ -1043,13 +1318,7 @@ export function OrderingWindow({
                                   <Label className="text-[10px] text-muted-foreground">Option</Label>
                                   <Select
                                     value={tool.selectedAlternativeId ?? tool.id}
-                                    onValueChange={(value) => {
-                                      const next = { ...selectedAlternatives };
-                                      if (value === tool.id) delete next[tool.id];
-                                      else next[tool.id] = value;
-                                      setSelectedAlternatives(next);
-                                      saveShoppingData(shoppedTools, shoppedMaterials, { selectedAlternatives: next });
-                                    }}
+                                    onValueChange={(value) => chooseAlternative(tool.id, value)}
                                   >
                                     <SelectTrigger className="mt-1 h-8 text-xs">
                                       <SelectValue />
@@ -1113,6 +1382,7 @@ export function OrderingWindow({
             </TabsContent>
           </Tabs>
         </div>
+              )}
             </AccordionContent>
           </AccordionItem>
         </Accordion>

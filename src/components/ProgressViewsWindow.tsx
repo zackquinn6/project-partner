@@ -10,23 +10,24 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { BarChart3, CheckCircle, ChevronRight, LayoutGrid, Workflow } from 'lucide-react';
+import { ProgressStepsTable, type ProgressStep as StepLike } from '@/components/ProgressStepsTable';
+import { TableViewSwitch } from '@/components/TableViewSwitch';
+import { useTableView } from '@/hooks/useTableView';
 import type { Phase } from '@/interfaces/Project';
+import type { ProjectRun } from '@/interfaces/ProjectRun';
 import { isStepCompleted } from '@/utils/projectUtils';
-
-interface StepLike {
-  id: string;
-  step: string;
-  description?: string;
-  spaceId?: string;
-}
 
 interface ProgressViewsWindowProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  projectRun: ProjectRun | null;
+  spaces: Array<{ id: string }>;
+  /** Runs the workflow's completion checks. False when a check still blocks the step. */
+  onCompleteStep: (stepIndex: number) => Promise<boolean>;
   allSteps: StepLike[];
   completedSteps: Set<string>;
   currentStep: { id: string; spaceId?: string } | undefined;
-  onStepClick?: (stepIndex: number) => void;
+  onStepClick: (stepIndex: number) => void;
   /** Workflow phases (template snapshot) for process map; optional when empty. */
   workflowPhases?: Phase[];
 }
@@ -121,6 +122,9 @@ function ProcessMapPanel({ workflowPhases }: { workflowPhases: Phase[] }) {
 export function ProgressViewsWindow({
   open,
   onOpenChange,
+  projectRun,
+  spaces,
+  onCompleteStep,
   allSteps,
   completedSteps,
   currentStep,
@@ -128,6 +132,7 @@ export function ProgressViewsWindow({
   workflowPhases = [],
 }: ProgressViewsWindowProps) {
   const [mainTab, setMainTab] = useState('gantt');
+  const [view, setView] = useTableView(open);
 
   useEffect(() => {
     if (open) setMainTab('gantt');
@@ -165,16 +170,32 @@ export function ProgressViewsWindow({
 
         <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="text-lg font-semibold">Progress views</h2>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onOpenChange(false)}
-            className="min-h-11 md:h-8 px-3 text-xs self-start sm:self-auto"
-          >
-            Close
-          </Button>
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            {projectRun ? <TableViewSwitch view={view} onViewChange={setView} /> : null}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onOpenChange(false)}
+              className="min-h-11 md:h-8 px-3 text-xs"
+            >
+              Close
+            </Button>
+          </div>
         </div>
 
+        {view === 'table' && projectRun ? (
+          <div className="min-h-0 flex-1 overflow-auto p-4">
+            <ProgressStepsTable
+              projectRun={projectRun}
+              steps={allSteps}
+              spaces={spaces}
+              completedSteps={completedSteps}
+              currentStep={currentStep}
+              onStepClick={onStepClick}
+              onCompleteStep={onCompleteStep}
+            />
+          </div>
+        ) : (
         <Tabs value={mainTab} onValueChange={setMainTab} className="flex flex-1 flex-col min-h-0 overflow-hidden">
           <div className="border-b px-4">
             <TabsList className="h-auto w-full justify-start gap-1 bg-transparent p-0 py-2 flex-wrap">
@@ -315,6 +336,7 @@ export function ProgressViewsWindow({
             </TabsContent>
           </div>
         </Tabs>
+        )}
       </DialogContent>
     </Dialog>
   );

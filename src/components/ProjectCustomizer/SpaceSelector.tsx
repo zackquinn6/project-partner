@@ -10,7 +10,10 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/components/ui/use-toast';
 import type { ScopeMeasurementsController } from '@/hooks/useScopeMeasurements';
 import type { ScopeMeasurement } from '@/utils/scopeMeasurements';
+import { TableViewSwitch } from '@/components/TableViewSwitch';
+import { useTableView } from '@/hooks/useTableView';
 import { ScopeMeasurementInputs } from './ScopeMeasurementInputs';
+import { ScopeMeasurementTable } from './ScopeMeasurementTable';
 
 export interface ProjectSpace {
   id: string;
@@ -49,6 +52,7 @@ export const SpaceSelector: React.FC<SpaceSelectorProps> = ({
   measurements,
   measurementsBySpace,
 }) => {
+  const [view, setView] = useTableView(true);
   const [homeSpaces, setHomeSpaces] = useState<any[]>([]);
   const [showCustomSpaceForm, setShowCustomSpaceForm] = useState(false);
   const [customSpaceName, setCustomSpaceName] = useState('');
@@ -414,13 +418,34 @@ export const SpaceSelector: React.FC<SpaceSelectorProps> = ({
       {selectedSpaces.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base font-semibold">Selected Spaces ({selectedSpaces.length})</CardTitle>
-            <p className="text-xs text-muted-foreground mt-1">
-              Set priority order: higher priority spaces (lower numbers) are completed first. Use arrows to reorder.
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <CardTitle className="text-base font-semibold">Selected Spaces ({selectedSpaces.length})</CardTitle>
+              <TableViewSwitch view={view} onViewChange={setView} />
+            </div>
+            {view === 'table' ? null : (
+              <p className="text-xs text-muted-foreground mt-1">
+                Set priority order: higher priority spaces (lower numbers) are completed first. Use arrows to reorder.
+              </p>
+            )}
           </CardHeader>
           <CardContent className="space-y-3">
-            {[...selectedSpaces]
+            {view === 'table' ? (
+              <ScopeMeasurementTable
+                spaces={selectedSpaces}
+                measurementsBySpace={measurementsBySpace}
+                controller={measurements}
+                projectUnit={projectScaleUnit}
+                onPrimarySaved={(values, unit) =>
+                  onSpacesChange(
+                    selectedSpaces.map((s) => {
+                      const value = values.get(s.id);
+                      if (value === undefined) return s;
+                      return { ...s, scaleValue: value === null ? undefined : value, scaleUnit: unit };
+                    })
+                  )
+                }
+              />
+            ) : [...selectedSpaces]
               .sort((a, b) => {
                 const priorityA = a.priority || 999;
                 const priorityB = b.priority || 999;

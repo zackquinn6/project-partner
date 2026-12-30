@@ -1,5 +1,5 @@
 import { ProjectRun } from '@/interfaces/ProjectRun';
-import { buildShoppingRollup, readShoppingPreferences } from '@/utils/shoppingRollup';
+import { buildShoppingRollup, readShoppingPreferences, shoppingRowId } from '@/utils/shoppingRollup';
 // Removed deprecated addStandardPhasesToProjectRun import - project runs already have standard phases
 
 interface NeedDate {
@@ -28,8 +28,13 @@ interface ScheduleSnapshot {
   needDates: NeedDate[];
 }
 
+/** A snapshot read back from the database holds its dates as text. */
+function dateMs(value: Date | string | null | undefined): number {
+  return value ? new Date(value).getTime() : 0;
+}
+
 /**
- * Extracts need-dates for all tools and materials based on scheduled events
+ * Need dates for every tool and material on the saved schedule, keyed by shopping row id.
  */
 export function extractNeedDatesFromSchedule(projectRun: ProjectRun): NeedDate[] {
   const scheduleEvents = projectRun.schedule_events?.events || [];
@@ -45,11 +50,11 @@ export function extractNeedDatesFromSchedule(projectRun: ProjectRun): NeedDate[]
   const toolDates = new Map<string, { name: string; dates: Date[]; stepIds: string[] }>();
 
   // Process each scheduled event
-  scheduleEvents.forEach((event: any) => {
-    if (!event.stepId || !event.start) return;
+  scheduleEvents.forEach((event) => {
+    if (!event.stepId || !event.startTime || !event.endTime) return;
 
-    const eventStart = new Date(event.start);
-    const eventEnd = event.end ? new Date(event.end) : eventStart;
+    const eventStart = new Date(event.startTime);
+    const eventEnd = new Date(event.endTime);
 
     // Find the step in the project phases to get its materials and tools
     // Project runs already have standard phases from the database, no need to add them
@@ -63,7 +68,7 @@ export function extractNeedDatesFromSchedule(projectRun: ProjectRun): NeedDate[]
           if (stepId === event.stepId) {
             // Process materials
             step.materials?.forEach((material) => {
-              const key = material.id || material.name;
+              const key = shoppingRowId('material', material.library_id!, material.unit || null);
               if (!materialDates.has(key)) {
                 materialDates.set(key, { name: material.name, dates: [], stepIds: [] });
               }
@@ -74,7 +79,7 @@ export function extractNeedDatesFromSchedule(projectRun: ProjectRun): NeedDate[]
 
             // Process tools
             step.tools?.forEach((tool) => {
-              const key = tool.id || tool.name;
+              const key = shoppingRowId('tool', tool.library_id!, null);
               if (!toolDates.has(key)) {
                 toolDates.set(key, { name: tool.name, dates: [], stepIds: [] });
               }
@@ -149,10 +154,10 @@ export function detectScheduleChanges(
     if (!previous) return;
 
     // Check for date changes
-    const currentStart = current.startDate?.getTime() || 0;
-    const previousStart = previous.startDate?.getTime() || 0;
-    const currentEnd = current.endDate?.getTime() || 0;
-    const previousEnd = previous.endDate?.getTime() || 0;
+    const currentStart = dateMs(current.startDate);
+    const previousStart = dateMs(previous.startDate);
+    const currentEnd = dateMs(current.endDate);
+    const previousEnd = dateMs(previous.endDate);
 
     if (current.itemType === 'material') {
       // Materials: check if needed date moved

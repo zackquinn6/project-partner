@@ -20,6 +20,7 @@ import {
   filterPrerequisitesForDeclinedIfNecessary,
   parsePrerequisites,
 } from '@/utils/schedulingPrerequisiteDeps';
+import { pinScheduledTasks } from '@/utils/scheduleEventEdits';
 import { SchedulingEngine } from '@/utils/schedulingEngine';
 import { usHolidaysInRange } from '@/utils/usHolidays';
 
@@ -168,7 +169,7 @@ export async function autoRegenerateSchedule(params: {
       targetCompletionDate: goalDate,
       dropDeadDate: latestDate,
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      tasks,
+      tasks: pinScheduledTasks(tasks, saved.events),
       workers: saved.teamMembers.map((member) =>
         toEngineWorker(member, rangeStart, rangeEnd, holidays)
       ),

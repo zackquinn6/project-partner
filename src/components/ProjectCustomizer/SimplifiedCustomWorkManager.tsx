@@ -123,12 +123,12 @@ export const SimplifiedCustomWorkManager: React.FC<SimplifiedCustomWorkManagerPr
     // Create default structure or use custom operations
     const operations = showAdvancedOptions && customOperations.length > 0 
       ? customOperations.map((op, opIndex) => ({
-          id: `op-${opIndex}`,
+          id: crypto.randomUUID(),
           name: op.name || `Operation ${opIndex + 1}`,
           description: op.description,
           estimatedTime: op.estimatedTime,
           steps: op.steps.map((step, stepIndex) => ({
-            id: `step-${opIndex}-${stepIndex}`,
+            id: crypto.randomUUID(),
             step: step.step || `Step ${stepIndex + 1}`,
             description: step.description,
             contentType: 'text' as const,
@@ -141,12 +141,12 @@ export const SimplifiedCustomWorkManager: React.FC<SimplifiedCustomWorkManagerPr
           }))
         }))
       : [{
-          id: 'op-0',
+          id: crypto.randomUUID(),
           name: 'Operation 1',
           description: '',
           estimatedTime: '',
           steps: [{
-            id: 'step-0-0',
+            id: crypto.randomUUID(),
             step: 'Step 1',
             description: '',
             contentType: 'text' as const,

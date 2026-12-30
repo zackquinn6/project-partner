@@ -521,6 +521,7 @@ function shoppingLineCoveredByTemplate(
   templateLines: RunBudgetLine[]
 ): boolean {
   const choice = selectedShoppingChoice(row);
+  if (choice.libraryId == null) return false;
   return templateLines.some(
     (line) =>
       line.source_kind === 'template' &&
@@ -530,6 +531,8 @@ function shoppingLineCoveredByTemplate(
 }
 
 function toolRowOwned(row: ShoppingRollupRow, ownedTools: Awaited<ReturnType<typeof loadUserOwnedTools>>): boolean {
+  // A tool added by hand is a deliberate purchase, even when one like it is owned.
+  if (row.isCustom) return false;
   const choice = selectedShoppingChoice(row);
   if (
     isToolRequirementOwned(
@@ -556,8 +559,8 @@ function shoppingInsert(
   const choice = selectedShoppingChoice(row);
   const quantity = choice.quantity;
   if (quantity == null) return null;
-  const catalogUnitCost = choice.unitPrice;
-  const selectedUnitCost = catalogUnitCost;
+  const catalogUnitCost = choice.catalogUnitPrice;
+  const selectedUnitCost = choice.unitPrice;
   return {
     project_run_id: projectRunId,
     template_budget_line_id: null,
@@ -576,10 +579,10 @@ function shoppingInsert(
     quantity_per_scaling_unit: quantity,
     base_quantity: quantity,
     selected_quality_tier: tier,
-    tier_overridden: false,
+    tier_overridden: selectedUnitCost !== catalogUnitCost,
     selected_unit_cost: selectedUnitCost,
     quantity,
-    quantity_overridden: false,
+    quantity_overridden: choice.quantityOverridden,
     calculated_amount: calculateLineAmount(selectedUnitCost, quantity),
     catalog_unit_cost: catalogUnitCost,
     shopping_item_key: row.id,
@@ -589,7 +592,8 @@ function shoppingInsert(
 
 /**
  * Generate or refresh shopping-sourced budget lines from the consolidated list.
- * Homeowner price and quantity edits stay in place.
+ * Homeowner prices stay on the line. Homeowner quantities come through the shopping list,
+ * so Budget and Shopping always show the same number.
  */
 export async function syncShoppingBudgetForRun(projectRunId: string): Promise<void> {
   const { data: rawRun, error: runError } = await supabase
@@ -632,7 +636,7 @@ export async function syncShoppingBudgetForRun(projectRunId: string): Promise<vo
     displayOrder += 1;
     const current = existingShopping.get(row.id);
     if (!insert) {
-      if (current && !current.quantity_overridden && !current.tier_overridden) {
+      if (current && !current.tier_overridden) {
         const { error } = await supabase.from('project_run_budget_lines').delete().eq('id', current.id);
         if (error) throw error;
       }
@@ -644,7 +648,7 @@ export async function syncShoppingBudgetForRun(projectRunId: string): Promise<vo
       continue;
     }
 
-    const quantity = current.quantity_overridden ? storedNumber(current.quantity) : insert.quantity;
+    const quantity = storedNumber(insert.quantity);
     const selectedUnitCost = current.tier_overridden
       ? storedNumber(current.selected_unit_cost)
       : insert.selected_unit_cost;
@@ -657,6 +661,8 @@ export async function syncShoppingBudgetForRun(projectRunId: string): Promise<vo
         display_order: insert.display_order,
         material_id: insert.material_id,
         quantity,
+        quantity_overridden: insert.quantity_overridden,
+        tier_overridden: current.tier_overridden || insert.tier_overridden,
         selected_unit_cost: selectedUnitCost,
         catalog_unit_cost: insert.catalog_unit_cost,
         calculated_amount: calculateLineAmount(selectedUnitCost, quantity),
@@ -679,37 +685,16 @@ export async function syncShoppingBudgetForRun(projectRunId: string): Promise<vo
   }
 }
 
-export async function persistShoppingUnitPrice(
+/**
+ * Put a shopping price on its budget line. The price itself is stored with the run's shopping
+ * data first, through updateProjectRun. Clearing it hands the line back to the catalog price
+ * on the next shopping sync.
+ */
+export async function applyShoppingPriceToBudgetLine(
   projectRunId: string,
   shoppingItemKey: string,
   unitPrice: number | null
 ): Promise<void> {
-  const { data: rawRun, error: runError } = await supabase
-    .from('project_runs')
-    .select('shopping_checklist_data')
-    .eq('id', projectRunId)
-    .single();
-  if (runError) throw runError;
-
-  const shopping =
-    typeof rawRun.shopping_checklist_data === 'string'
-      ? JSON.parse(rawRun.shopping_checklist_data)
-      : rawRun.shopping_checklist_data;
-  const preferences = readShoppingPreferences(shopping);
-  const nextPrices = { ...preferences.unitPrices };
-  if (unitPrice == null) delete nextPrices[shoppingItemKey];
-  else nextPrices[shoppingItemKey] = unitPrice;
-
-  const nextShopping = {
-    ...(shopping && typeof shopping === 'object' ? shopping : { orderedItems: [] }),
-    unitPrices: nextPrices,
-  };
-  const { error: saveError } = await supabase
-    .from('project_runs')
-    .update({ shopping_checklist_data: JSON.stringify(nextShopping) })
-    .eq('id', projectRunId);
-  if (saveError) throw saveError;
-
   const { data: line, error: lineError } = await supabase
     .from('project_run_budget_lines')
     .select('id, quantity')
@@ -724,7 +709,7 @@ export async function persistShoppingUnitPrice(
       .update({
         selected_unit_cost: unitPrice,
         calculated_amount: calculateLineAmount(unitPrice, quantity),
-        tier_overridden: true,
+        tier_overridden: unitPrice != null,
         updated_at: new Date().toISOString(),
       })
       .eq('id', line.id);

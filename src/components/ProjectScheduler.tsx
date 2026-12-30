@@ -39,6 +39,21 @@ import {
   RemediationSuggestion,
 } from '@/interfaces/Scheduling';
 import { ScheduleResultsAccordion } from '@/components/Scheduler/ScheduleResultsAccordion';
+import { PlannedHoursTable, ScheduleEventsTable } from '@/components/Scheduler/ScheduleTables';
+import type { EditableRowEdit } from '@/components/EditableTable';
+import { TableViewSwitch } from '@/components/TableViewSwitch';
+import { useTableView } from '@/hooks/useTableView';
+import type { ProjectSchedulingTask } from '@/utils/buildSchedulingTasks';
+import { appendSinglePlanningChangeEvent } from '@/utils/planningChangeTracking';
+import { getStepCompletionKey } from '@/utils/projectUtils';
+import {
+  editScheduleEvent,
+  isEditableScheduleEvent,
+  type EditableScheduleEvent,
+  type ScheduleEvent,
+  type ScheduleEventChange,
+} from '@/utils/scheduleEventEdits';
+import { mergeRowOverrides } from '@/utils/shoppingRollup';
 import { supabase } from '@/integrations/supabase/client';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { PhaseAssignment } from '@/components/PhaseAssignment';
@@ -195,6 +210,8 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
   } = useResponsive();
   const { user } = useAuth();
   const { aiSchedulerAvailabilityEnabled } = useAiFeatureSettings();
+
+  const [view, setView] = useTableView(open);
 
   // Assign work dialog state
   const [showPhaseAssignment, setShowPhaseAssignment] = useState(false);
@@ -1351,6 +1368,113 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
     }
   };
 
+  const savePlannedHours = async (edits: EditableRowEdit<ProjectSchedulingTask>[]) => {
+    const changes = Object.fromEntries(
+      edits.map(({ row, values }) => [
+        getStepCompletionKey(row.stepId!, row.metadata.spaceId),
+        values.hours as number | null,
+      ])
+    );
+    await updateProjectRun((current) => ({
+      ...current,
+      step_hours_overrides: mergeRowOverrides(current.step_hours_overrides ?? {}, changes),
+    }));
+    await appendSinglePlanningChangeEvent({
+      projectRunId: projectRun.id,
+      userId: user?.id,
+      planningCompletedAt: projectRun.planningCompletedAt,
+      event: {
+        planning_tool: 'schedule',
+        change_summary:
+          edits.length === 1
+            ? `Planned hours changed for "${edits[0].row.title}".`
+            : `Planned hours changed for ${edits.length} steps.`,
+        change_detail: { kind: 'planned_hours', hours: changes },
+      },
+    });
+  };
+
+  const saveScheduleEdits = async (edits: EditableRowEdit<ScheduleEvent>[]) => {
+    const changed = new Map<string, EditableScheduleEvent>();
+    let rejected = 0;
+    let scheduleEvents: ProjectRun['schedule_events'];
+
+    const applyEdits = (current: ProjectRun): ProjectRun => {
+      changed.clear();
+      rejected = 0;
+      const saved = current.schedule_events!;
+      const events = saved.events.map((event) => {
+        const edit = edits.find(({ row }) => row.id === event.id);
+        if (!edit || !isEditableScheduleEvent(event)) return event;
+        const next = editScheduleEvent(event, edit.values as ScheduleEventChange);
+        if (!next) {
+          rejected += 1;
+          return event;
+        }
+        changed.set(next.id, next);
+        return next;
+      });
+      if (changed.size === 0) return current;
+      scheduleEvents = { ...saved, events };
+      const finishAt = finishDateFromScheduleEventsBlob(scheduleEvents)!;
+      return {
+        ...current,
+        schedule_events: scheduleEvents,
+        planEndDate: finishAt,
+        firstScheduleFinishAt: current.planningCompletedAt
+          ? (current.firstScheduleFinishAt ?? finishAt)
+          : finishAt,
+      };
+    };
+
+    await updateProjectRun(applyEdits);
+
+    if (rejected > 0) {
+      toast({
+        title: rejected === 1 ? 'End time not changed' : `${rejected} end times not changed`,
+        description: 'The end has to come after the last work session starts.',
+        variant: 'destructive',
+      });
+    }
+    if (!scheduleEvents) return;
+
+    // The generated result on screen is what Save and Close stores, so it takes the same edits.
+    setSchedulingResult((result) =>
+      result
+        ? {
+            ...result,
+            scheduledTasks: result.scheduledTasks.map((task) => {
+              const event = changed.get(task.taskId);
+              if (!event) return task;
+              const endTime = new Date(event.endTime);
+              return {
+                ...task,
+                workerId: event.assignedTo!,
+                startTime: new Date(event.startTime),
+                endTime,
+                targetCompletionDate: endTime,
+                isManualEdit: event.pinned === true,
+                workBlocks: event.workBlocks.map((block) => ({
+                  start: new Date(block.start),
+                  end: new Date(block.end),
+                })),
+              };
+            }),
+          }
+        : result
+    );
+    await recordProjectScheduleRevision({
+      projectRunId: projectRun.id,
+      scheduleEvents,
+      source: 'manual',
+      currentFirstScheduleFinishAt: projectRun.firstScheduleFinishAt,
+      planningCompletedAt: projectRun.planningCompletedAt,
+    });
+    window.dispatchEvent(
+      new CustomEvent('project-scheduler-updated', { detail: { projectRunId: projectRun.id } })
+    );
+  };
+
   const saveSchedule = async () => {
     if (!schedulingResult) return;
     const ok = await persistScheduleToProject(schedulingResult, teamMembers, allowNightWork);
@@ -1655,6 +1779,7 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
             </div>
           </div>
           <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
+            <TableViewSwitch view={view} onViewChange={setView} />
             {schedulingResult && (
               <>
                 <Button
@@ -1741,7 +1866,35 @@ export const ProjectScheduler: React.FC<ProjectSchedulerProps> = ({
 
         <ScrollArea className={cn('min-h-0 flex-1', PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME)}>
           <div className="space-y-6">
-            {schedulingResult ? (
+            {view === 'table' ? (
+              <>
+                {projectRun.schedule_events?.events?.length ? (
+                  <section id="project-scheduler-schedule-output-anchor" className="scroll-mt-4 space-y-2">
+                    <h3 className="text-sm font-medium">Schedule</h3>
+                    <ScheduleEventsTable
+                      events={projectRun.schedule_events.events}
+                      workers={projectRun.schedule_events.teamMembers}
+                      onEdit={saveScheduleEdits}
+                    />
+                  </section>
+                ) : null}
+                <section className="space-y-2">
+                  <h3 className="text-sm font-medium">Planned hours</h3>
+                  <p className="text-xs text-muted-foreground">
+                    New hours move dates the next time the schedule is generated or updates on its own.
+                  </p>
+                  <PlannedHoursTable
+                    tasks={schedulingTasks}
+                    phases={project.phases}
+                    spaces={spaces}
+                    overrides={projectRun.step_hours_overrides}
+                    onEdit={savePlannedHours}
+                  />
+                </section>
+              </>
+            ) : null}
+
+            {schedulingResult && view === 'cards' ? (
               <ScheduleResultsAccordion
                 open={scheduleAccordionOpen}
                 onOpenChange={setScheduleAccordionOpen}

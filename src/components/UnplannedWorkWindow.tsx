@@ -8,9 +8,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { CheckCircle, Plus, GripVertical, Trash2, AlertTriangle, Layers, X } from 'lucide-react';
+import { CustomWorkTable } from '@/components/CustomWorkTable';
+import { TableViewSwitch } from '@/components/TableViewSwitch';
 import { useProject } from '@/contexts/ProjectContext';
+import { useTableView } from '@/hooks/useTableView';
 import { Phase, Operation, WorkflowStep } from '@/interfaces/Project';
 import { supabase } from '@/integrations/supabase/client';
+import { addCustomWork, createCustomPhase } from '@/utils/customWork';
 import { getBlockedPhaseIdsFromSchedulingPrerequisites } from '@/utils/decisionTreeSchedulingPrereqs';
 
 interface UnplannedWorkWindowProps {
@@ -33,6 +37,7 @@ export const UnplannedWorkWindow: React.FC<UnplannedWorkWindowProps> = ({
     projects
   } = useProject();
 
+  const [view, setView] = useTableView(isOpen);
   const [selectedPhases, setSelectedPhases] = useState<Phase[]>([]);
   const [isManualPhaseDialogOpen, setIsManualPhaseDialogOpen] = useState(false);
   const [manualPhaseForm, setManualPhaseForm] = useState({
@@ -195,16 +200,14 @@ export const UnplannedWorkWindow: React.FC<UnplannedWorkWindowProps> = ({
   };
 
   const handleAddManualPhase = () => {
-    if (!manualPhaseForm.name.trim()) return;
-    
-    const newPhase: Phase = {
-      id: `manual-${Date.now()}`,
-      name: manualPhaseForm.name,
-      description: manualPhaseForm.description,
-      operations: [],
-      isCustom: true
-    };
-    
+    const name = manualPhaseForm.name.trim();
+    if (!name) return;
+
+    // The workflow only shows steps, so the phase starts with one the user can complete.
+    const [newPhase] = addCustomWork(
+      [createCustomPhase(name, manualPhaseForm.description)],
+      [{ phase: name, operation: name, step: name, hours: null }]
+    );
     setSelectedPhases(prev => [...prev, newPhase]);
     setManualPhaseForm({ name: '', description: '' });
     setIsManualPhaseDialogOpen(false);
@@ -238,12 +241,31 @@ export const UnplannedWorkWindow: React.FC<UnplannedWorkWindowProps> = ({
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="!w-[90vw] !h-[90vh] !max-w-[90vw] !max-h-[90vh] p-0 [&>button]:hidden overflow-hidden flex flex-col !fixed !left-[50%] !top-[50%] !translate-x-[-50%] !translate-y-[-50%]">
         <DialogHeader className="px-6 pt-6 pb-4 border-b flex-shrink-0">
-          <DialogTitle className="text-xl font-bold">Add Unplanned Work</DialogTitle>
+          <div className="flex items-center justify-between gap-2">
+            <DialogTitle className="text-xl font-bold">Add Unplanned Work</DialogTitle>
+            {currentProjectRun ? <TableViewSwitch view={view} onViewChange={setView} /> : null}
+          </div>
           <DialogDescription className="text-base">
             Add additional phases to handle unexpected work discovered during your project
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col flex-1 min-h-0 px-6 pb-6">
+          {view === 'table' && currentProjectRun ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pt-4">
+              <Alert className="border-warning-soft/40 bg-warning-soft/10">
+                <AlertTriangle className="w-4 h-4" />
+                <AlertDescription>
+                  Adding custom work ends success guarantee coverage for this run.
+                </AlertDescription>
+              </Alert>
+              <CustomWorkTable projectRun={currentProjectRun} />
+              <div className="flex justify-end">
+                <Button variant="outline" onClick={onClose}>
+                  Close
+                </Button>
+              </div>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 flex-1 min-h-0 overflow-hidden">
             {/* Available Phases Library */}
             <Card className="flex flex-col min-h-0">
@@ -479,7 +501,7 @@ export const UnplannedWorkWindow: React.FC<UnplannedWorkWindowProps> = ({
                                 <div className="flex-1 min-w-0">
                                   <h4 className="font-medium text-sm truncate">
                                     {phase.name}
-                                    {phase.id.startsWith('manual-') && (
+                                    {phase.isCustom === true && (
                                       <Badge variant="outline" className="ml-2 text-xs border-warning-soft/40 text-warning-soft">
                                         Custom
                                       </Badge>
@@ -540,6 +562,7 @@ export const UnplannedWorkWindow: React.FC<UnplannedWorkWindowProps> = ({
               </CardContent>
             </Card>
           </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>

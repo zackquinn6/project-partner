@@ -111,7 +111,7 @@ export class SchedulingEngine {
 
   /** Core schedule without remediation simulation (avoids recursion). */
   private computeScheduleCore(inputs: SchedulingInputs): SchedulingResult {
-    const availableSlots = this.expandAvailability(inputs);
+    const availableSlots = this.withoutPinnedWork(this.expandAvailability(inputs), inputs.tasks);
     const sortedTasks = this.validateAndSortTasks(inputs.tasks);
     const bufferedTasks = this.applyBuffers(sortedTasks, inputs.scheduleTempo);
     const scheduledTasks = this.forwardPlacement(bufferedTasks, availableSlots, inputs);
@@ -194,6 +194,28 @@ export class SchedulingEngine {
 
     // Earliest-first for ASAP placement
     return slots.sort((a, b) => a.start.getTime() - b.start.getTime());
+  }
+
+  /** Time taken by pinned work is not offered to other tasks. */
+  private withoutPinnedWork(slots: TimeSlot[], tasks: Task[]): TimeSlot[] {
+    const taken = tasks.flatMap((task) =>
+      task.pinned
+        ? task.pinned.workBlocks.map((block) => ({ ...block, workerId: task.pinned!.workerId }))
+        : []
+    );
+    return taken.reduce(
+      (open, block) =>
+        open.flatMap((slot) => {
+          if (slot.workerId !== block.workerId || block.end <= slot.start || block.start >= slot.end) {
+            return [slot];
+          }
+          return [
+            { ...slot, end: block.start },
+            { ...slot, start: block.end },
+          ].filter((part) => part.end > part.start);
+        }),
+      slots
+    );
   }
 
   private validateAndSortTasks(tasks: Task[]): Task[] {
@@ -298,6 +320,24 @@ export class SchedulingEngine {
     const now = new Date();
 
     for (const task of tasks) {
+      if (task.pinned) {
+        scheduledTasks.push({
+          taskId: task.id,
+          workerId: task.pinned.workerId,
+          startTime: task.pinned.start,
+          endTime: task.pinned.end,
+          targetCompletionDate: task.pinned.end,
+          latestCompletionDate: goal,
+          status: 'confirmed',
+          bufferApplied: 0,
+          isManualEdit: true,
+          workBlocks: task.pinned.workBlocks,
+          isWait: task.isCalendarWait === true
+        });
+        taskEndTimes.set(task.id, task.pinned.end);
+        continue;
+      }
+
       const workerType = this.getRequiredWorkerType(task, inputs);
       const taskDurationMs = task.estimatedHours * MS_PER_HOUR;
 

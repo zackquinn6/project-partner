@@ -1,5 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import {
+  EditableTable,
+  type EditableColumn,
+  type EditableRowEdit,
+  type EditableValues,
+} from '@/components/EditableTable';
 import { ResponsiveDialog } from '@/components/ResponsiveDialog';
+import { TableViewSwitch } from '@/components/TableViewSwitch';
+import { useTableView } from '@/hooks/useTableView';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -35,6 +43,65 @@ const CATEGORIES: BudgetLineCategory[] = [
   'other',
 ];
 
+const lineColumns: EditableColumn<TemplateBudgetLine>[] = [
+  { id: 'line_title', header: 'Title', type: 'text', required: true, value: (line) => line.line_title, className: 'min-w-[11rem]' },
+  {
+    id: 'category',
+    header: 'Category',
+    type: 'select',
+    required: true,
+    options: CATEGORIES.map((category) => ({ value: category, label: category })),
+    value: (line) => line.category,
+    className: 'min-w-[7rem]',
+  },
+  { id: 'section_label', header: 'Section', type: 'text', value: (line) => line.section_label, className: 'min-w-[8rem]' },
+  { id: 'cost_unit', header: 'Cost unit', type: 'text', required: true, value: (line) => line.cost_unit, className: 'min-w-[6rem]' },
+  { id: 'unit_cost_min', header: 'Min $', type: 'number', min: 0, required: true, value: (line) => line.unit_cost_min, className: 'min-w-[5rem]' },
+  { id: 'unit_cost_max', header: 'Max $', type: 'number', min: 0, required: true, value: (line) => line.unit_cost_max, className: 'min-w-[5rem]' },
+  ...BUDGET_MATERIAL_TIER_OPTIONS.map<EditableColumn<TemplateBudgetLine>>((tier) => {
+    const id = `unit_cost_${tier.value}` as 'unit_cost_economy' | 'unit_cost_mid' | 'unit_cost_premium';
+    return {
+      id,
+      header: `${tier.label} $`,
+      type: 'number',
+      min: 0,
+      clearable: () => false,
+      value: (line) => line[id],
+      className: 'min-w-[5rem]',
+    };
+  }),
+  { id: 'scales_with_project', header: 'Scales', type: 'checkbox', value: (line) => line.scales_with_project },
+  {
+    id: 'quantity',
+    header: 'Quantity',
+    type: 'number',
+    min: 0,
+    required: true,
+    value: (line) => (line.scales_with_project ? line.quantity_per_scaling_unit : line.base_quantity),
+    className: 'min-w-[5rem]',
+  },
+  { id: 'line_description', header: 'Description', type: 'text', value: (line) => line.line_description, className: 'min-w-[14rem]' },
+];
+
+/** Quantity is stored per size unit for lines that scale, and as a fixed amount for the rest. */
+function lineChanges({ quantity, ...values }: EditableValues, line: TemplateBudgetLine | null) {
+  const scales = 'scales_with_project' in values ? values.scales_with_project === true : line?.scales_with_project === true;
+  const min = values.unit_cost_min ?? line?.unit_cost_min;
+  const max = values.unit_cost_max ?? line?.unit_cost_max;
+  return {
+    ...('unit_cost_min' in values || 'unit_cost_max' in values
+      ? deriveTierFromMinMax(min as number, max as number)
+      : {}),
+    ...values,
+    ...(quantity === undefined
+      ? {}
+      : scales
+        ? { quantity_per_scaling_unit: quantity as number }
+        : { base_quantity: quantity as number }),
+    updated_at: new Date().toISOString(),
+  };
+}
+
 const emptyDraft = () => ({
   line_title: '',
   line_description: '',
@@ -58,6 +125,7 @@ export const ProjectBudgetLinesEditor: React.FC<ProjectBudgetLinesEditorProps> =
   projectDisplayName,
 }) => {
   const { toast } = useToast();
+  const [view, setView] = useTableView(open);
   const [lines, setLines] = useState<TemplateBudgetLine[]>([]);
   const [draft, setDraft] = useState(emptyDraft());
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -183,6 +251,56 @@ export const ProjectBudgetLinesEditor: React.FC<ProjectBudgetLinesEditorProps> =
     }
   };
 
+  const reportTableSaveError = (error: unknown) =>
+    reportUserFacingError({
+      source: 'budget_lines_editor',
+      operation: 'save_template_budget_table',
+      projectId,
+      error,
+      userMessage: 'Could not save budget lines.',
+      notificationTitle: 'Budget line save failed',
+    });
+
+  const saveTableEdits = async (edits: EditableRowEdit<TemplateBudgetLine>[]) => {
+    try {
+      for (const { row, values } of edits) {
+        const { error } = await supabase
+          .from('project_budget_lines')
+          .update(lineChanges(values, row))
+          .eq('id', row.id);
+        if (error) throw error;
+      }
+    } catch (error) {
+      await reportTableSaveError(error);
+    }
+    await loadLines();
+  };
+
+  const addTableRows = async (rows: EditableValues[]) => {
+    try {
+      const { error } = await supabase.from('project_budget_lines').insert(
+        rows.map((values, index) => ({
+          // Grades left empty come from the min and max.
+          ...lineChanges(
+            {
+              ...Object.fromEntries(Object.entries(values).filter(([, value]) => value != null)),
+              scales_with_project: values.scales_with_project === true,
+            },
+            null
+          ),
+          line_title: values.line_title as string,
+          project_id: projectId,
+          display_order: lines.length + index,
+        }))
+      );
+      if (error) throw error;
+    } catch (error) {
+      await reportTableSaveError(error);
+      throw error;
+    }
+    await loadLines();
+  };
+
   const deleteLine = async (id: string) => {
     try {
       const { error } = await supabase.from('project_budget_lines').delete().eq('id', id);
@@ -209,11 +327,28 @@ export const ProjectBudgetLinesEditor: React.FC<ProjectBudgetLinesEditorProps> =
       title={projectDisplayName ? `Budget lines - ${projectDisplayName}` : 'Budget lines'}
     >
       <div className="space-y-4">
-        <p className="text-sm text-muted-foreground">
-          Pre-define cost drivers for this project (unit ranges and material grades). Runs copy these at
-          start.
-        </p>
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-sm text-muted-foreground">
+            Pre-define cost drivers for this project (unit ranges and material grades). Runs copy these at
+            start.
+          </p>
+          <TableViewSwitch view={view} onViewChange={setView} />
+        </div>
 
+        {view === 'table' ? (
+          <EditableTable
+            label="Template budget lines"
+            columns={lineColumns}
+            rows={lines}
+            getRowId={(line) => line.id}
+            onEdit={saveTableEdits}
+            onAdd={addTableRows}
+            addLabel="Add line"
+            canDelete={() => true}
+            onDelete={(line) => deleteLine(line.id)}
+          />
+        ) : (
+          <>
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base">
@@ -420,6 +555,8 @@ export const ProjectBudgetLinesEditor: React.FC<ProjectBudgetLinesEditorProps> =
             </Card>
           ))}
         </div>
+          </>
+        )}
 
         <div className="flex justify-end">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

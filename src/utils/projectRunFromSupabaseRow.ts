@@ -159,6 +159,12 @@ export function projectRunFromSupabaseRow(freshRun: Record<string, unknown>): Pr
     shopping_checklist_data: parseJsonField(freshRun.shopping_checklist_data, 'shopping_checklist_data'),
     schedule_events: parseJsonField(freshRun.schedule_events, 'schedule_events'),
     time_tracking: parseJsonField(freshRun.time_tracking, 'time_tracking'),
+    output_check_results: parseJsonField(freshRun.output_check_results, 'output_check_results'),
+    step_hours_overrides: parseJsonField(freshRun.step_hours_overrides, 'step_hours_overrides'),
+    stepCompletionPercentages: parseJsonField(
+      freshRun.step_completion_percentages,
+      'step_completion_percentages'
+    ),
     project_photos: parseJsonField(freshRun.project_photos, 'project_photos'),
     schedule_optimization_method: freshRun.schedule_optimization_method as
       | 'single-piece-flow'

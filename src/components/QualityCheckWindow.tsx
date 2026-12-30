@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import {
@@ -105,6 +106,37 @@ const OUTPUT_TYPE_LABELS: Record<Output['type'], string> = {
   'performance-durability': 'Strength and durability',
   safety: 'Safety',
 };
+
+type OutputResultField = 'measured' | 'notes';
+
+function OutputResultInput({
+  label,
+  value,
+  onSave,
+}: {
+  label: string;
+  value: string | undefined;
+  onSave: (value: string) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <Input
+      aria-label={label}
+      className="h-8 text-xs"
+      value={draft ?? value ?? ''}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => {
+        if (draft == null) return;
+        const next = draft.trim();
+        if (next === (value ?? '')) {
+          setDraft(null);
+          return;
+        }
+        void onSave(next).finally(() => setDraft(null));
+      }}
+    />
+  );
+}
 
 type QualityOutputRow = {
   key: string;
@@ -349,6 +381,18 @@ export function QualityCheckWindow({
       });
   };
 
+  const saveOutputResult = (rowKey: string, field: OutputResultField, value: string) =>
+    updateProjectRun((current) => {
+      const { [field]: _previous, ...rest } = current.output_check_results?.[rowKey] ?? {};
+      return {
+        ...current,
+        output_check_results: {
+          ...current.output_check_results,
+          [rowKey]: value ? { ...rest, [field]: value } : rest,
+        },
+      };
+    });
+
   const outputRows = useMemo<QualityOutputRow[]>(() => {
     const qc = mergeQualityControlSettings(projectRun?.quality_control_settings);
     const rows: QualityOutputRow[] = [];
@@ -411,6 +455,7 @@ export function QualityCheckWindow({
         const typeLabel = OUTPUT_TYPE_LABELS[r.output.type];
         return {
           ...r,
+          spaceName: space?.space_name,
           outputTypeLabel: typeLabel,
           description: r.output.description,
           requirement:
@@ -889,6 +934,8 @@ export function QualityCheckWindow({
                               <TableHead>Output</TableHead>
                               <TableHead className="w-32">Type</TableHead>
                               <TableHead className="w-28">Status</TableHead>
+                              <TableHead className="min-w-[8rem]">Measured</TableHead>
+                              <TableHead className="min-w-[12rem]">Notes</TableHead>
                               <TableHead className="w-[200px]">Actions</TableHead>
                             </TableRow>
                           </TableHeader>
@@ -899,6 +946,7 @@ export function QualityCheckWindow({
                                   <div className="text-sm font-medium leading-snug">{row.phaseName || '-'}</div>
                                   <div className="text-xs text-muted-foreground leading-snug mt-0.5">
                                     {row.operationStepName}
+                                    {row.spaceName ? ` - ${row.spaceName}` : null}
                                   </div>
                                 </TableCell>
                                 <TableCell className="block p-0 align-top text-sm font-medium md:table-cell md:min-w-[16rem] md:p-4">
@@ -945,6 +993,15 @@ export function QualityCheckWindow({
                                     </Badge>
                                   )}
                                 </TableCell>
+                                {(['measured', 'notes'] as const).map((field) => (
+                                  <TableCell key={field} className="hidden align-top md:table-cell md:p-4">
+                                    <OutputResultInput
+                                      label={`${field === 'measured' ? 'Measured value' : 'Notes'} for ${row.outputName}${row.spaceName ? `, ${row.spaceName}` : ''}`}
+                                      value={projectRun?.output_check_results?.[row.key]?.[field]}
+                                      onSave={(value) => saveOutputResult(row.key, field, value)}
+                                    />
+                                  </TableCell>
+                                ))}
                                 <TableCell className="block p-0 align-top md:table-cell md:p-4">
                                   {!row.isComplete ? (
                                     <div className="flex items-center gap-2">

@@ -36,15 +36,29 @@ export type ShoppingAlternative = {
   unit: string | null;
   quantity: number | null;
   quantityError: string | null;
+  /** True when the homeowner's buy quantity stands in for the calculated one. */
+  quantityOverridden: boolean;
+  /** The homeowner's price when they set one, otherwise the catalog price. */
   unitPrice: number | null;
+  catalogUnitPrice: number | null;
   materialData: MaterialMeasurementData | null;
   quantityDetail: ComputedMaterialQuantity | null;
+};
+
+/** A material or tool the homeowner added. Its quantity and price live with the row overrides. */
+export type CustomShoppingItem = {
+  id: string;
+  kind: ShoppingItemKind;
+  name: string;
+  unit: string | null;
 };
 
 export type ShoppingRollupRow = {
   id: string;
   kind: ShoppingItemKind;
-  libraryId: string;
+  isCustom: boolean;
+  /** Null for custom items, which have no catalog entry. */
+  libraryId: string | null;
   name: string;
   description: string;
   category: string;
@@ -54,7 +68,10 @@ export type ShoppingRollupRow = {
   /** Consumed materials sum; reusable tools use the maximum needed at once. */
   quantity: number | null;
   quantityError: string | null;
+  quantityOverridden: boolean;
+  /** The homeowner's price when they set one, otherwise the catalog price. */
   unitPrice: number | null;
+  catalogUnitPrice: number | null;
   materialData: MaterialMeasurementData | null;
   quantityDetail: ComputedMaterialQuantity | null;
   alternatives: ShoppingAlternative[];
@@ -72,6 +89,9 @@ export type ShoppingPreferenceState = {
   qualityTierPreference: 'economy' | 'mid' | 'premium' | null;
   selectedAlternatives: Record<string, string>;
   unitPrices: Record<string, number>;
+  /** Shopping row id to buy quantity. */
+  quantityOverrides: Record<string, number>;
+  customItems: CustomShoppingItem[];
   orderedItemIds: string[];
 };
 
@@ -113,6 +133,11 @@ export function readShoppingPreferences(raw: unknown): ShoppingPreferenceState {
     data?.unitPrices && typeof data.unitPrices === 'object' && !Array.isArray(data.unitPrices)
       ? (data.unitPrices as Record<string, number>)
       : {};
+  const quantities =
+    data?.quantityOverrides && typeof data.quantityOverrides === 'object' && !Array.isArray(data.quantityOverrides)
+      ? (data.quantityOverrides as Record<string, number>)
+      : {};
+  const customItems = Array.isArray(data?.customItems) ? (data.customItems as CustomShoppingItem[]) : [];
   const ordered = Array.isArray(data?.orderedItems) ? data.orderedItems : [];
   const orderedItemIds: string[] = [];
   for (const item of ordered) {
@@ -125,8 +150,23 @@ export function readShoppingPreferences(raw: unknown): ShoppingPreferenceState {
     qualityTierPreference: tier === 'economy' || tier === 'mid' || tier === 'premium' ? tier : null,
     selectedAlternatives: selected,
     unitPrices: prices,
+    quantityOverrides: quantities,
+    customItems,
     orderedItemIds,
   };
+}
+
+/** Merge per-row edits into a stored map. A null value removes the override. */
+export function mergeRowOverrides(
+  current: Record<string, number>,
+  changes: Record<string, number | null>,
+): Record<string, number> {
+  const next = { ...current };
+  for (const [rowId, value] of Object.entries(changes)) {
+    if (value == null) delete next[rowId];
+    else next[rowId] = value;
+  }
+  return next;
 }
 
 function numericOrNull(value: unknown): number | null {
@@ -290,14 +330,18 @@ export function buildShoppingRollup(params: {
     }
   }
 
-  const priceFor = (item: RawItem): number | null => {
-    const saved = params.preferences.unitPrices[groupKey(item)];
-    if (typeof saved === 'number' && Number.isFinite(saved) && saved >= 0) return saved;
+  const catalogPriceFor = (item: RawItem): number | null => {
     if (item.kind === 'material') {
       const library = params.materialLibrary.get(item.libraryId);
       return library ? library.unitPrice : null;
     }
     return params.toolPrices.has(item.libraryId) ? params.toolPrices.get(item.libraryId) ?? null : null;
+  };
+
+  const priceFor = (item: RawItem): number | null => {
+    const saved = params.preferences.unitPrices[groupKey(item)];
+    if (typeof saved === 'number' && Number.isFinite(saved) && saved >= 0) return saved;
+    return catalogPriceFor(item);
   };
 
   const buildMaterialQuantity = (members: RawItem[]): {
@@ -397,7 +441,9 @@ export function buildShoppingRollup(params: {
         unit: first.unit,
         quantity: qty.quantity,
         quantityError: qty.error,
+        quantityOverridden: false,
         unitPrice: priceFor(first),
+        catalogUnitPrice: catalogPriceFor(first),
         materialData: null,
         quantityDetail: null,
       };
@@ -413,7 +459,9 @@ export function buildShoppingRollup(params: {
       unit: first.unit,
       quantity: qty.quantity,
       quantityError: qty.quantityError,
+      quantityOverridden: false,
       unitPrice: priceFor(first),
+      catalogUnitPrice: catalogPriceFor(first),
       materialData: qty.materialData,
       quantityDetail: qty.quantityDetail,
     };
@@ -452,9 +500,23 @@ export function buildShoppingRollup(params: {
       materialData = qty.materialData;
     }
 
+    // A buy quantity belongs to whichever option is chosen on the row.
+    const override = params.preferences.quantityOverrides[key];
+    const quantityOverridden = typeof override === 'number' && Number.isFinite(override);
+    if (quantityOverridden) {
+      const chosen = alternatives.find((alternative) => alternative.id === selectedAlternativeId);
+      if (chosen) {
+        Object.assign(chosen, { quantity: override, quantityError: null, quantityOverridden: true });
+      } else {
+        quantity = override;
+        quantityError = null;
+      }
+    }
+
     rows.push({
       id: key,
       kind: first.kind,
+      isCustom: false,
       libraryId: first.libraryId,
       name: first.name,
       description: first.description,
@@ -464,11 +526,39 @@ export function buildShoppingRollup(params: {
       usedInSteps,
       quantity,
       quantityError,
+      quantityOverridden: quantityOverridden && selectedAlternativeId == null,
       unitPrice: priceFor(first),
+      catalogUnitPrice: catalogPriceFor(first),
       materialData,
       quantityDetail,
       alternatives,
       selectedAlternativeId,
+    });
+  }
+
+  for (const item of params.preferences.customItems) {
+    const quantity = params.preferences.quantityOverrides[item.id];
+    const unitPrice = params.preferences.unitPrices[item.id];
+    rows.push({
+      id: item.id,
+      kind: item.kind,
+      isCustom: true,
+      libraryId: null,
+      name: item.name,
+      description: '',
+      category: '',
+      unit: item.unit,
+      originalItemIds: [],
+      usedInSteps: [],
+      quantity: quantity == null ? null : quantity,
+      quantityError: quantity == null ? `Quantity is missing for ${item.name}.` : null,
+      quantityOverridden: false,
+      unitPrice: unitPrice == null ? null : unitPrice,
+      catalogUnitPrice: null,
+      materialData: null,
+      quantityDetail: null,
+      alternatives: [],
+      selectedAlternativeId: null,
     });
   }
 

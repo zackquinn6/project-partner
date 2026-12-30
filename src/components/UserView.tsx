@@ -2123,15 +2123,15 @@ export default function UserView({
     openWorkflowAtFirstIncompleteStep(completed);
   };
 
-  const handleStepComplete = async () => {
-    if (!currentStep) return;
+  /** Complete a step through its contractor, output, and photo checks. False when one still blocks it. */
+  const completeStep = async (target: (typeof allSteps)[number]): Promise<boolean> => {
     
     // Set flag to prevent useEffect from overwriting state during completion
     isCompletingStepRef.current = true;
     
     try {
-      if (currentProjectRun?.id && currentStep.id !== 'celebrate-step') {
-        const currentPhaseForGate = getCurrentPhase();
+      if (currentProjectRun?.id && target.id !== 'celebrate-step') {
+        const currentPhaseForGate = getPhaseOfStep(target);
         if (currentPhaseForGate) {
           const assignments = await loadContractorAssignmentsForRun(currentProjectRun.id);
           const phasesForGate = (
@@ -2144,15 +2144,15 @@ export default function UserView({
           });
           if (previousBlock) {
             toast.error(previousBlock);
-            return;
+            return false;
           }
           const phaseSteps = getAllStepsInPhase(currentPhaseForGate);
           const remaining = phaseSteps.filter(
             (step: { id: string }) =>
               !isStepCompleted(completedSteps, step.id, (step as { spaceId?: string }).spaceId) &&
               !(
-                step.id === currentStep.id &&
-                (step as { spaceId?: string }).spaceId === (currentStep as { spaceId?: string }).spaceId
+                step.id === target.id &&
+                (step as { spaceId?: string }).spaceId === (target as { spaceId?: string }).spaceId
               ),
           ).length;
           const signOffBlock = contractorSignOffBlocksPhaseComplete({
@@ -2162,18 +2162,18 @@ export default function UserView({
           });
           if (signOffBlock && remaining === 0) {
             toast.error(signOffBlock);
-            return;
+            return false;
           }
         }
       }
 
       const qc = mergeQualityControlSettings(currentProjectRun?.quality_control_settings);
-      const gateBypassed = bypassedGateStepIds.has(currentStep.id);
-      const stepOutputsList = currentStep.outputs || [];
+      const gateBypassed = bypassedGateStepIds.has(target.id);
+      const stepOutputsList = target.outputs || [];
       const requiredOutputs = stepOutputsList.filter((o) =>
         isOutputInQualityScope(o, qc.require_all_outputs)
       );
-      const stepCheckedOutputs = checkedOutputs[currentStep.id] || new Set();
+      const stepCheckedOutputs = checkedOutputs[target.id] || new Set();
       const allOutputsCompleted =
         gateBypassed ||
         requiredOutputs.length === 0 ||
@@ -2182,26 +2182,26 @@ export default function UserView({
       const photosRequired = stepRequiresPhotoForQc({
         requirePhotosPerStep: qc.require_photos_per_step,
         requirePhotosOnStandardPhases,
-        phaseIsStandard: getCurrentPhase()?.isStandard === true,
+        phaseIsStandard: getPhaseOfStep(target)?.isStandard === true,
       });
       if (photosRequired && currentProjectRun && !gateBypassed) {
         const { count, error: photoCountError } = await supabase
           .from('project_run_photos')
           .select('id', { count: 'exact' })
           .eq('project_run_id', currentProjectRun.id)
-          .eq('step_title', currentStep.step);
+          .eq('step_title', target.step);
         if (photoCountError) {
           await reportUserFacingError({
             source: 'project_workflow',
             operation: 'verify_required_step_photos',
             userId: user?.id,
             projectRunId: currentProjectRun.id,
-            stepId: currentStep.id,
+            stepId: target.id,
             error: photoCountError,
             userMessage: 'Could not verify photos for this step.',
             notificationTitle: 'Workflow photo verification failed',
           });
-          return;
+          return false;
         }
         if (count === null) {
           await reportUserFacingError({
@@ -2209,16 +2209,16 @@ export default function UserView({
             operation: 'verify_required_step_photos',
             userId: user?.id,
             projectRunId: currentProjectRun.id,
-            stepId: currentStep.id,
+            stepId: target.id,
             error: new Error('Photo count check returned no count'),
             userMessage: 'Could not verify photos for this step.',
             notificationTitle: 'Workflow photo verification failed',
           });
-          return;
+          return false;
         }
         if (count < 1) {
           toast.error('Add at least one photo tagged to this step before completing it (Quality Control setting).');
-          return;
+          return false;
         }
       }
 
@@ -2227,8 +2227,8 @@ export default function UserView({
         // Add step to completed steps with immediate persistence
         // Use composite key (stepId:spaceId) when spaceId exists for per-space tracking
         const stepCompletionKey = getStepCompletionKey(
-          currentStep.id, 
-          (currentStep as any).spaceId
+          target.id, 
+          (target as any).spaceId
         );
         const newCompletedSteps = [...new Set([...completedSteps, stepCompletionKey])];
         setCompletedSteps(new Set(newCompletedSteps));
@@ -2261,7 +2261,7 @@ export default function UserView({
               operation: 'calculate_step_completion_progress',
               userId: user?.id,
               projectRunId: currentProjectRun.id,
-              stepId: currentStep.id,
+              stepId: target.id,
               error,
               userMessage: 'Project progress settings are missing for this run.',
               notificationTitle: 'Workflow step progress calculation failed',
@@ -2282,11 +2282,11 @@ export default function UserView({
           
         }
         
-        const runtimeStepKey = getStepCompletionKey(currentStep.id, (currentStep as any).spaceId);
-        await endUserProjectRuntime(currentStep.id, runtimeStepKey);
+        const runtimeStepKey = getStepCompletionKey(target.id, (target as any).spaceId);
+        await endUserProjectRuntime(target.id, runtimeStepKey);
         
         // Check if this completes a phase - FIXED VERSION
-        const currentPhase = getCurrentPhase();
+        const currentPhase = getPhaseOfStep(target);
         
         if (currentPhase && currentProjectRun) {
           const phaseSteps = getAllStepsInPhase(currentPhase);
@@ -2334,21 +2334,24 @@ export default function UserView({
           }));
           
           setProjectCompletionOpen(true);
-        } else if (currentStepIndex < allSteps.length - 1) {
+        } else if (target === currentStep && currentStepIndex < allSteps.length - 1) {
           handleNext();
         }
+        return true;
       }
+      return false;
     } catch (error) {
       await reportUserFacingError({
         source: 'project_workflow',
         operation: 'complete_workflow_step',
         userId: user?.id,
         projectRunId: currentProjectRun?.id,
-        stepId: currentStep?.id ?? null,
+        stepId: target?.id ?? null,
         error,
         userMessage: 'Failed to complete workflow step.',
         notificationTitle: 'Workflow step completion failed',
       });
+      return false;
     } finally {
       // Clear the flag regardless of success or failure
       // Use setTimeout to ensure database update propagates before clearing
@@ -2358,23 +2361,27 @@ export default function UserView({
     }
   };
 
+  const handleStepComplete = async () => {
+    if (currentStep) await completeStep(currentStep);
+  };
+
   // Helper functions for phase completion check - FIXED VERSION
-  const getCurrentPhase = () => {
-    if (!currentStep || !activeProject) {
+  const getPhaseOfStep = (step: (typeof allSteps)[number] | undefined) => {
+    if (!step || !activeProject) {
       return null;
     }
     
     // CRITICAL FIX: Use the step's stored phaseName first as it's most reliable
-    if (currentStep.phaseName) {
+    if (step.phaseName) {
       const processedPhases = activeProject.phases;
       if (!Array.isArray(processedPhases)) {
-        console.error("❌ getCurrentPhase: project phases missing or not an array", {
-          stepId: currentStep.id,
+        console.error("❌ getPhaseOfStep: project phases missing or not an array", {
+          stepId: step.id,
           projectId: activeProject.id,
         });
         return null;
       }
-      const phaseByName = processedPhases.find(phase => phase.name === currentStep.phaseName);
+      const phaseByName = processedPhases.find(phase => phase.name === step.phaseName);
       
       if (phaseByName) {
         return phaseByName;
@@ -2382,16 +2389,18 @@ export default function UserView({
     }
     
     // If phase not found by name, step data is invalid
-    console.error("❌ getCurrentPhase: Step phaseName not found in project phases!", {
-      stepId: currentStep.id,
-      stepName: currentStep.step,
-      stepPhaseName: currentStep.phaseName,
+    console.error("❌ getPhaseOfStep: Step phaseName not found in project phases!", {
+      stepId: step.id,
+      stepName: step.step,
+      stepPhaseName: step.phaseName,
       availablePhases: Array.isArray(activeProject.phases)
         ? activeProject.phases.map(p => p.name)
         : []
     });
     return null;
   };
+
+  const getCurrentPhase = () => getPhaseOfStep(currentStep);
 
   const getAllStepsInPhase = (phase: any) => {
     if (!phase) return [];
@@ -4424,6 +4433,9 @@ export default function UserView({
       <ProgressViewsWindow
         open={progressViewsOpen}
         onOpenChange={setProgressViewsOpen}
+        projectRun={currentProjectRun}
+        spaces={projectSpaces}
+        onCompleteStep={(stepIndex) => completeStep(allSteps[stepIndex])}
         allSteps={allSteps}
         completedSteps={completedSteps}
         currentStep={currentStep}

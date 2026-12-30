@@ -4714,6 +4714,7 @@ export type Database = {
           notes_data: NonNullable<Json>
           open_decision_count: number | null
           outdoor_season_conflict: boolean | null
+          output_check_results: Json | null
           permit_required: boolean | null
           phase_ratings: Json | null
           phases: Json | null
@@ -4736,6 +4737,8 @@ export type Database = {
           skill_level: string | null
           start_date: string | null
           status: string | null
+          step_completion_percentages: Json | null
+          step_hours_overrides: Json | null
           time_tracking: Json | null
           trade_lead_time_days: number | null
           typical_project_size: string | null
@@ -4783,6 +4786,7 @@ export type Database = {
           notes_data?: NonNullable<Json>
           open_decision_count?: number | null
           outdoor_season_conflict?: boolean | null
+          output_check_results?: Json | null
           permit_required?: boolean | null
           phase_ratings?: Json | null
           phases?: Json | null
@@ -4805,6 +4809,8 @@ export type Database = {
           skill_level?: string | null
           start_date?: string | null
           status?: string | null
+          step_completion_percentages?: Json | null
+          step_hours_overrides?: Json | null
           time_tracking?: Json | null
           trade_lead_time_days?: number | null
           typical_project_size?: string | null
@@ -4851,6 +4857,7 @@ export type Database = {
           notes_data?: NonNullable<Json>
           open_decision_count?: number | null
           outdoor_season_conflict?: boolean | null
+          output_check_results?: Json | null
           permit_required?: boolean | null
           phase_ratings?: Json | null
           phases?: Json | null
@@ -4873,6 +4880,8 @@ export type Database = {
           skill_level?: string | null
           start_date?: string | null
           status?: string | null
+          step_completion_percentages?: Json | null
+          step_hours_overrides?: Json | null
           time_tracking?: Json | null
           trade_lead_time_days?: number | null
           typical_project_size?: string | null

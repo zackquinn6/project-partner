@@ -17,6 +17,7 @@ import { Card } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Edit, Trash2, Plus, Info } from 'lucide-react';
@@ -1100,23 +1101,29 @@ export function RiskRegisterList<T extends RiskRegisterListRisk>({
                                           />
                                         ) : null}
                                         <div className="flex min-w-0 flex-1 flex-col">
-                                          {!readOnly && !String(ma.action).trim() ? (
-                                            <Input
-                                              className="h-8 text-xs"
+                                          {readOnly ? (
+                                            <span className="font-medium">{ma.action}</span>
+                                          ) : (
+                                            <Textarea
+                                              key={ma.action}
+                                              rows={1}
+                                              aria-label={`Mitigation ${idx + 1} for ${risk.risk}`}
                                               placeholder="Describe this mitigation"
-                                              defaultValue=""
+                                              defaultValue={ma.action}
+                                              className="min-h-0 resize-none border-transparent bg-transparent px-1 py-0 text-sm font-medium text-foreground shadow-none [field-sizing:content] hover:border-input focus:bg-background"
                                               onBlur={(e) => void onMitigationActionTextBlur(risk, idx, e.target.value)}
                                               onClick={(e) => e.stopPropagation()}
-                                              onKeyDown={(e) => e.stopPropagation()}
+                                              onKeyDown={(e) => {
+                                                e.stopPropagation();
+                                                if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+                                                e.preventDefault();
+                                                e.currentTarget.blur();
+                                              }}
                                             />
-                                          ) : (
-                                            <>
-                                              <span className="font-medium">{ma.action}</span>
-                                              {ma.benefit ? (
-                                                <span className="text-xs text-muted-foreground">{ma.benefit}</span>
-                                              ) : null}
-                                            </>
                                           )}
+                                          {ma.benefit ? (
+                                            <span className="px-1 text-xs text-muted-foreground">{ma.benefit}</span>
+                                          ) : null}
                                         </div>
                                       </div>
                                     ))

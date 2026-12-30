@@ -5,7 +5,7 @@ import { format } from 'date-fns';
 import type { EmpiricalDurationStats } from '@/utils/durationStatistics';
 import { blendStepDuration } from '@/utils/executionLearning';
 import { enforceStandardPhaseOrdering } from '@/utils/phaseOrderingUtils';
-import { isStepCompleted } from '@/utils/projectUtils';
+import { getStepCompletionKey, isStepCompleted } from '@/utils/projectUtils';
 import {
   DEFAULT_QUALITY_GOAL,
   filterPhasesForQualityGoal,
@@ -150,9 +150,12 @@ export function buildSchedulingTasks({
       leftOut.add(id);
     }
 
-    const isCalendarWait = step.workersNeeded === 0;
+    const plannedHours = projectRun.step_hours_overrides?.[getStepCompletionKey(step.id, space?.id)];
+    const isOverridden = plannedHours !== undefined;
+    // A wait set to zero is skipped. A wait with no time on record still needs one.
+    const isCalendarWait = step.workersNeeded === 0 && plannedHours !== 0;
     const learned =
-      executionLearningOn && !isCalendarWait
+      executionLearningOn && !isCalendarWait && !isOverridden
         ? blendStepDuration(theoretical, stepStats, step.id, scheduleTempo)
         : null;
     const tempoHours =
@@ -166,10 +169,17 @@ export function buildSchedulingTasks({
     tasks.push({
       id,
       title: space ? `${step.step} - ${space.space_name}` : step.step,
-      estimatedHours: (learned ? learned.selectedHours : tempoHours) * pace,
+      estimatedHours: isOverridden
+        ? plannedHours
+        : (learned ? learned.selectedHours : tempoHours) * pace,
       minContiguousHours: isCalendarWait
         ? 0
-        : Math.min((learned ? learned.plan.buckets.medium : theoretical.medium) * pace, 2),
+        : Math.min(
+            isOverridden
+              ? plannedHours
+              : (learned ? learned.plan.buckets.medium : theoretical.medium) * pace,
+            2
+          ),
       isCalendarWait,
       dependencies,
       tags: [
@@ -177,7 +187,8 @@ export function buildSchedulingTasks({
         `phase:${phase.id}`,
         `workers:${step.workersNeeded}`,
       ],
-      confidence: learned ? learned.plan.confidence : 0.7,
+      // Hours set by the homeowner are used as entered, with no buffer added.
+      confidence: isOverridden ? 1 : learned ? learned.plan.confidence : 0.7,
       percentileContingencyHours: learned ? learned.contingencyHours * pace : undefined,
       sokLevel: learned?.plan.sok.level,
       p50Hours: learned ? learned.plan.p50 * pace : undefined,
@@ -300,6 +311,14 @@ export function scheduleEventsFromResult(
         operationId: task.operationId,
         duration: Math.round((scheduled.endTime.getTime() - scheduled.startTime.getTime()) / 60000),
         notes: task.title,
+        stepId: task.stepId,
+        assignedTo: scheduled.workerId,
+        workBlocks: scheduled.workBlocks.map((block) => ({
+          start: block.start.toISOString(),
+          end: block.end.toISOString(),
+        })),
+        isWait: scheduled.isWait,
+        ...(scheduled.isManualEdit ? { pinned: true } : {}),
       };
     });
 }

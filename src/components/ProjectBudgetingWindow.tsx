@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import {
@@ -43,6 +43,9 @@ import {
   PLANNING_TOOL_WINDOW_HEADER_CLASSNAME,
   PLANNING_TOOL_WINDOW_TITLE_CLASSNAME,
 } from '@/components/PlanningWizardSteps/planningToolWindowChrome';
+import { EditableTable, type EditableColumn, type EditableRowEdit, type EditableValues } from '@/components/EditableTable';
+import { TableViewSwitch } from '@/components/TableViewSwitch';
+import { useTableView } from '@/hooks/useTableView';
 import { useToast } from '@/hooks/use-toast';
 import { useProject } from '@/contexts/ProjectContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -67,11 +70,12 @@ import {
   type BudgetMaterialTier,
 } from '@/utils/projectBudget';
 import { parseQualityGoalColumn, qualityGoalLabel } from '@/utils/qualityGoal';
+import { appendSinglePlanningChangeEvent } from '@/utils/planningChangeTracking';
+import { mergeRowOverrides } from '@/utils/shoppingRollup';
 import {
   applyShoppingQualityTierToBudgetLines,
   buildHydrateContextFromRun,
   loadRunBudgetLines,
-  persistShoppingUnitPrice,
   refreshBudgetLineQuantities,
   syncProfileContingencyBudgetLine,
   syncRiskContingencyBudgetLine,
@@ -79,6 +83,11 @@ import {
 } from '@/utils/projectBudgetSync';
 
 type RunBudgetLine = Database['public']['Tables']['project_run_budget_lines']['Row'];
+type RunBudgetLineUpdate = Database['public']['Tables']['project_run_budget_lines']['Update'];
+
+function isContingencyLine(line: RunBudgetLine): boolean {
+  return line.source_kind === 'risk_contingency' || line.source_kind === 'profile_contingency';
+}
 
 interface ActualEntry {
   id: string;
@@ -115,7 +124,11 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
   const { user } = useAuth();
   const { currentProjectRun, updateProjectRun } = useProject();
 
+  const [view, setView] = useTableView(open);
   const [runLines, setRunLines] = useState<RunBudgetLine[]>([]);
+  /** Newest saved lines and spend, for edits that queue up faster than React renders. */
+  const runLinesRef = useRef<RunBudgetLine[]>([]);
+  const actualEntriesRef = useRef<ActualEntry[]>([]);
   /** False until the lines match the current shopping list, so a stale plan is never shown. */
   const [linesReady, setLinesReady] = useState(false);
   const [actualEntries, setActualEntries] = useState<ActualEntry[]>([]);
@@ -168,6 +181,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
     }
     try {
       const lines = await loadRunBudgetLines(currentProjectRun.id);
+      runLinesRef.current = lines;
       setRunLines(lines);
     } catch (error) {
       await reportUserFacingError({
@@ -208,6 +222,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
         notes: entry.notes,
       })
     );
+    actualEntriesRef.current = normalizedEntries;
     setActualEntries(normalizedEntries);
 
     const shopping = currentProjectRun.shopping_checklist_data as
@@ -313,8 +328,11 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
     (line) => line.source_kind === 'risk_contingency' || line.source_kind === 'profile_contingency'
   );
 
-  const saveActualEntries = async (entries: ActualEntry[]) => {
+  const saveActualEntries = async (update: (entries: ActualEntry[]) => ActualEntry[]) => {
     if (!currentProjectRun) return;
+    const entries = update(actualEntriesRef.current);
+    actualEntriesRef.current = entries;
+    setActualEntries(entries);
     await updateProjectRun((current) => ({
       ...current,
       budget_data: {
@@ -323,7 +341,6 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
         lastUpdated: new Date().toISOString(),
       },
     }));
-    setActualEntries(entries);
   };
 
   const applyProjectBudgetGoal = async () => {
@@ -454,6 +471,179 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
     await handleProjectMaterialTierChange(lower);
   };
 
+  const logPlanLineChange = (summary: string, detail: Record<string, unknown>) =>
+    appendSinglePlanningChangeEvent({
+      projectRunId: currentProjectRun!.id,
+      userId: user?.id,
+      planningCompletedAt: currentProjectRun!.planningCompletedAt,
+      event: { planning_tool: 'budget', change_summary: summary, change_detail: detail },
+    });
+
+  /** The one write path for plan-line edits, from the cards and the table. */
+  const saveLineEdits = async (edits: EditableRowEdit<RunBudgetLine>[]) => {
+    if (!currentProjectRun?.id) return;
+    const runId = currentProjectRun.id;
+    const priceChanges: Record<string, number | null> = {};
+    const quantityChanges: Record<string, number | null> = {};
+    const patches: Array<{ id: string; patch: RunBudgetLineUpdate }> = [];
+    let recalculateQuantities = false;
+
+    try {
+      for (const { row, values } of edits) {
+        const line = runLinesRef.current.find((item) => item.id === row.id);
+        if (!line) throw new Error(`Budget line ${row.id} is no longer on the plan.`);
+        const patch: RunBudgetLineUpdate = {};
+        let unitCost = line.selected_unit_cost;
+        let quantity: number | null = line.quantity;
+
+        if (typeof values.title === 'string') patch.line_title = values.title;
+        if (typeof values.category === 'string') patch.category = values.category;
+        if ('section' in values) patch.section_label = values.section as string | null;
+        if (isBudgetMaterialTier(values.grade)) {
+          const gradeCost = clampUnitCost(unitCostForTier(line, values.grade), line.unit_cost_min, line.unit_cost_max);
+          patch.selected_quality_tier = values.grade;
+          unitCost = gradeCost;
+          patch.tier_overridden = true;
+        }
+        if ('unitCost' in values) {
+          unitCost = values.unitCost as number | null;
+          patch.tier_overridden = line.shopping_item_key ? unitCost != null : true;
+          if (line.shopping_item_key) priceChanges[line.shopping_item_key] = unitCost;
+          if (line.source_kind === 'user') {
+            patch.unit_cost_min = unitCost;
+            patch.unit_cost_max = unitCost;
+            patch.unit_cost_economy = unitCost;
+            patch.unit_cost_mid = unitCost;
+            patch.unit_cost_premium = unitCost;
+          }
+        }
+        if ('quantity' in values) {
+          const nextQuantity = values.quantity as number | null;
+          if (line.shopping_item_key) {
+            quantityChanges[line.shopping_item_key] = nextQuantity;
+          } else if (nextQuantity == null) {
+            patch.quantity_overridden = false;
+            recalculateQuantities = true;
+          } else {
+            quantity = nextQuantity;
+            patch.quantity = nextQuantity;
+            patch.quantity_overridden = true;
+          }
+        }
+        patch.selected_unit_cost = unitCost;
+        patch.calculated_amount = calculateLineAmount(unitCost, quantity);
+        patches.push({ id: line.id, patch });
+      }
+
+      const shoppingChanged =
+        Object.keys(priceChanges).length > 0 || Object.keys(quantityChanges).length > 0;
+      if (shoppingChanged) {
+        await updateProjectRun((current) => {
+          const shopping = current.shopping_checklist_data;
+          return {
+            ...current,
+            shopping_checklist_data: {
+              ...shopping,
+              orderedItems: shopping?.orderedItems ?? [],
+              unitPrices: mergeRowOverrides(shopping?.unitPrices ?? {}, priceChanges),
+              quantityOverrides: mergeRowOverrides(shopping?.quantityOverrides ?? {}, quantityChanges),
+            },
+          };
+        });
+      }
+      for (const { id, patch } of patches) {
+        const { error } = await supabase
+          .from('project_run_budget_lines')
+          .update({ ...patch, updated_at: new Date().toISOString() })
+          .eq('id', id);
+        if (error) throw error;
+      }
+      if (recalculateQuantities) {
+        await refreshBudgetLineQuantities(runId, await buildHydrateContextFromRun(runId));
+      }
+      if (shoppingChanged) await syncShoppingBudgetForRun(runId);
+
+      await logPlanLineChange(
+        edits.length === 1
+          ? `Plan line "${edits[0].row.line_title}" updated.`
+          : `${edits.length} plan lines updated.`,
+        {
+          kind: 'budget_lines',
+          lines: edits.map(({ row, values }) => ({ title: row.line_title, changes: values })),
+        }
+      );
+    } catch (error) {
+      await reportUserFacingError({
+        source: 'project_budgeting',
+        operation: 'save_plan_line_edits',
+        projectRunId: runId,
+        error,
+        userMessage: 'Could not save every change to the plan lines. The list shows what was saved.',
+        notificationTitle: 'Plan line save failed',
+      });
+    }
+    await reloadRunLines();
+  };
+
+  /** Reports a failure and rejects, so the caller can keep what was typed. */
+  const insertUserLines = async (
+    lines: Array<{
+      title: string;
+      section: string | null;
+      category: string;
+      costUnit: 'lump_sum' | 'per_unit';
+      quantity: number;
+      unitCost: number | null;
+    }>
+  ) => {
+    if (!currentProjectRun?.id) return;
+    try {
+      const firstOrder = runLinesRef.current.length;
+      const { error } = await supabase.from('project_run_budget_lines').insert(
+        lines.map((line, index) => ({
+          project_run_id: currentProjectRun.id,
+          template_budget_line_id: null,
+          line_title: line.title,
+          category: line.category,
+          section_label: line.section,
+          cost_unit: line.costUnit,
+          unit_cost_min: line.unitCost,
+          unit_cost_max: line.unitCost,
+          unit_cost_economy: line.unitCost,
+          unit_cost_mid: line.unitCost,
+          unit_cost_premium: line.unitCost,
+          selected_quality_tier: projectMaterialTier,
+          selected_unit_cost: line.unitCost,
+          quantity: line.quantity,
+          calculated_amount: calculateLineAmount(line.unitCost, line.quantity),
+          scales_with_project: false,
+          quantity_per_scaling_unit: line.quantity,
+          base_quantity: line.quantity,
+          tier_overridden: true,
+          quantity_overridden: true,
+          source_kind: 'user',
+          display_order: firstOrder + index,
+        }))
+      );
+      if (error) throw error;
+      await logPlanLineChange(
+        lines.length === 1 ? `Plan line "${lines[0].title}" added.` : `${lines.length} plan lines added.`,
+        { kind: 'budget_lines_added', titles: lines.map((line) => line.title) }
+      );
+      await reloadRunLines();
+    } catch (error) {
+      await reportUserFacingError({
+        source: 'project_budgeting',
+        operation: 'add_user_budget_line',
+        projectRunId: currentProjectRun.id,
+        error,
+        userMessage: 'Could not add budget line.',
+        notificationTitle: 'Budget line add failed',
+      });
+      throw error;
+    }
+  };
+
   const addUserBudgetLine = async () => {
     if (!currentProjectRun?.id || !newItemName.trim() || !newItemAmount) {
       toast({
@@ -467,44 +657,21 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
     if (!Number.isFinite(amount) || amount < 0) return;
 
     try {
-      const { error } = await supabase.from('project_run_budget_lines').insert({
-        project_run_id: currentProjectRun.id,
-        template_budget_line_id: null,
-        line_title: newItemName.trim(),
-        category: newItemCategory,
-        section_label: newItemSection || 'Unassigned',
-        cost_unit: 'lump_sum',
-        unit_cost_min: amount,
-        unit_cost_max: amount,
-        unit_cost_economy: amount,
-        unit_cost_mid: amount,
-        unit_cost_premium: amount,
-        selected_quality_tier: projectMaterialTier,
-        selected_unit_cost: amount,
-        quantity: 1,
-        calculated_amount: amount,
-        scales_with_project: false,
-        quantity_per_scaling_unit: 1,
-        base_quantity: 1,
-        tier_overridden: true,
-        quantity_overridden: true,
-        source_kind: 'user',
-        display_order: runLines.length,
-      });
-      if (error) throw error;
-      setNewItemName('');
-      setNewItemAmount('');
-      await reloadRunLines();
-    } catch (error) {
-      await reportUserFacingError({
-        source: 'project_budgeting',
-        operation: 'add_user_budget_line',
-        projectRunId: currentProjectRun.id,
-        error,
-        userMessage: 'Could not add budget line.',
-        notificationTitle: 'Budget line add failed',
-      });
+      await insertUserLines([
+        {
+          title: newItemName.trim(),
+          section: newItemSection,
+          category: newItemCategory,
+          costUnit: 'lump_sum',
+          quantity: 1,
+          unitCost: amount,
+        },
+      ]);
+    } catch {
+      return;
     }
+    setNewItemName('');
+    setNewItemAmount('');
   };
 
   const deleteUserBudgetLine = async (line: RunBudgetLine) => {
@@ -521,6 +688,10 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
         .delete()
         .eq('id', line.id);
       if (error) throw error;
+      await logPlanLineChange(`Plan line "${line.line_title}" removed.`, {
+        kind: 'budget_line_removed',
+        title: line.line_title,
+      });
       await reloadRunLines();
     } catch (error) {
       await reportUserFacingError({
@@ -530,40 +701,6 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
         error,
         userMessage: 'Could not delete budget line.',
         notificationTitle: 'Budget line delete failed',
-      });
-    }
-  };
-
-  const setLineTier = async (line: RunBudgetLine, tier: BudgetMaterialTier) => {
-    const unit = clampUnitCost(
-      unitCostForTier(
-        {
-          unit_cost_min: line.unit_cost_min,
-          unit_cost_max: line.unit_cost_max,
-          unit_cost_economy: line.unit_cost_economy,
-          unit_cost_mid: line.unit_cost_mid,
-          unit_cost_premium: line.unit_cost_premium,
-        },
-        tier
-      ),
-      line.unit_cost_min,
-      line.unit_cost_max
-    );
-    try {
-      await updateRunLine(line.id, {
-        selected_quality_tier: tier,
-        selected_unit_cost: unit,
-        calculated_amount: calculateLineAmount(unit, Number(line.quantity)),
-        tier_overridden: true,
-      });
-    } catch (error) {
-      await reportUserFacingError({
-        source: 'project_budgeting',
-        operation: 'set_line_tier',
-        projectRunId: currentProjectRun?.id,
-        error,
-        userMessage: 'Could not update line material grade.',
-        notificationTitle: 'Line update failed',
       });
     }
   };
@@ -580,36 +717,20 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
     const amount = parseFloat(newActualAmount);
     if (!Number.isFinite(amount)) return;
 
-    let entries: ActualEntry[];
-    if (editingActualId) {
-      entries = actualEntries.map((e) =>
-        e.id === editingActualId
-          ? {
-              ...e,
-              description: newActualDescription.trim(),
-              amount,
-              date: newActualDate,
-              category: newActualCategory,
-              lineItemId: selectedLineItemForActual || undefined,
-            }
-          : e
-      );
-    } else {
-      entries = [
-        ...actualEntries,
-        {
-          id: crypto.randomUUID(),
-          description: newActualDescription.trim(),
-          amount,
-          date: newActualDate,
-          category: newActualCategory,
-          lineItemId: selectedLineItemForActual || undefined,
-        },
-      ];
-    }
+    const fields = {
+      description: newActualDescription.trim(),
+      amount,
+      date: newActualDate,
+      category: newActualCategory,
+      lineItemId: selectedLineItemForActual || undefined,
+    };
 
     try {
-      await saveActualEntries(entries);
+      await saveActualEntries((entries) =>
+        editingActualId
+          ? entries.map((e) => (e.id === editingActualId ? { ...e, ...fields } : e))
+          : [...entries, { id: crypto.randomUUID(), ...fields }]
+      );
       setNewActualDescription('');
       setNewActualAmount('');
       setSelectedLineItemForActual('');
@@ -639,7 +760,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
 
   const deleteActual = async (id: string) => {
     try {
-      await saveActualEntries(actualEntries.filter((e) => e.id !== id));
+      await saveActualEntries((entries) => entries.filter((e) => e.id !== id));
       if (editingActualId === id) setEditingActualId(null);
     } catch (error) {
       await reportUserFacingError({
@@ -667,10 +788,9 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
       const { data: publicUrl } = supabase.storage
         .from('project-receipts')
         .getPublicUrl(path);
-      const entries = actualEntries.map((e) =>
-        e.id === entryId ? { ...e, receiptUrl: publicUrl.publicUrl } : e
+      await saveActualEntries((entries) =>
+        entries.map((e) => (e.id === entryId ? { ...e, receiptUrl: publicUrl.publicUrl } : e))
       );
-      await saveActualEntries(entries);
     } catch (error) {
       await reportUserFacingError({
         source: 'project_budgeting',
@@ -739,28 +859,139 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
       });
       return;
     }
-    try {
-      if (line.shopping_item_key && currentProjectRun?.id) {
-        await persistShoppingUnitPrice(currentProjectRun.id, line.shopping_item_key, parsed);
-      } else {
-        await updateRunLine(line.id, {
-          selected_unit_cost: parsed,
-          calculated_amount: calculateLineAmount(parsed, Number(line.quantity)),
-          tier_overridden: true,
-        });
-      }
-      await reloadRunLines();
-    } catch (error) {
-      await reportUserFacingError({
-        source: 'project_budgeting',
-        operation: 'save_line_unit_price',
-        projectRunId: currentProjectRun?.id,
-        error,
-        userMessage: 'Could not save the unit price.',
-        notificationTitle: 'Budget price save failed',
-      });
+    if (parsed !== line.selected_unit_cost) {
+      await saveLineEdits([{ row: line, values: { unitCost: parsed } }]);
     }
+    setPriceDrafts(({ [line.id]: _saved, ...rest }) => rest);
   };
+
+  const planLineColumns: EditableColumn<RunBudgetLine>[] = [
+    {
+      id: 'section',
+      header: 'Section',
+      type: 'select',
+      options: availablePhases.map((phase) => ({ value: phase.name, label: phase.name })),
+      value: (line) => line.section_label,
+      editable: (line) => line.source_kind === 'user',
+      className: 'min-w-[9rem]',
+    },
+    {
+      id: 'title',
+      header: 'Title',
+      type: 'text',
+      required: true,
+      value: (line) => line.line_title,
+      editable: (line) => line.source_kind === 'user',
+      className: 'min-w-[14rem]',
+    },
+    {
+      id: 'category',
+      header: 'Category',
+      type: 'select',
+      required: true,
+      options: CATEGORIES.map((category) => ({ value: category, label: category })),
+      value: (line) => line.category,
+      editable: (line) => line.source_kind === 'user',
+      className: 'min-w-[7rem]',
+    },
+    {
+      id: 'quantity',
+      header: 'Qty',
+      type: 'number',
+      min: 0,
+      required: true,
+      value: (line) => line.quantity,
+      editable: (line) => !isContingencyLine(line),
+      // Emptying a catalog or shopping quantity returns it to the calculated number.
+      clearable: (line) => line.source_kind !== 'user',
+      overridden: (line) => line.source_kind !== 'user' && line.quantity_overridden,
+      className: 'min-w-[5rem]',
+    },
+    {
+      id: 'unitCost',
+      header: 'Unit cost',
+      type: 'number',
+      min: 0,
+      value: (line) => line.selected_unit_cost,
+      editable: (line) => !isContingencyLine(line),
+      overridden: (line) => line.source_kind !== 'user' && line.tier_overridden,
+      className: 'min-w-[6rem]',
+    },
+    {
+      id: 'amount',
+      header: 'Amount',
+      type: 'number',
+      value: (line) => line.calculated_amount,
+      editable: () => false,
+      inNewRow: false,
+      className: 'min-w-[6rem]',
+    },
+    {
+      id: 'grade',
+      header: 'Grade',
+      type: 'select',
+      options: BUDGET_MATERIAL_TIER_OPTIONS.map(({ value, label }) => ({ value, label })),
+      value: (line) => line.selected_quality_tier,
+      // Added lines carry one price, so a grade would not change anything.
+      editable: (line) => !isContingencyLine(line) && line.source_kind !== 'user',
+      clearable: () => false,
+      inNewRow: false,
+      className: 'min-w-[8rem]',
+    },
+    {
+      id: 'source',
+      header: 'Source',
+      type: 'text',
+      value: (line) => budgetSourceLabel(line.source_kind),
+      editable: () => false,
+      inNewRow: false,
+      className: 'min-w-[7rem]',
+    },
+  ];
+
+  const spendColumns: EditableColumn<ActualEntry>[] = [
+    { id: 'date', header: 'Date', type: 'date', required: true, value: (entry) => entry.date },
+    {
+      id: 'description',
+      header: 'Description',
+      type: 'text',
+      required: true,
+      value: (entry) => entry.description,
+      className: 'min-w-[14rem]',
+    },
+    {
+      id: 'amount',
+      header: 'Amount',
+      type: 'number',
+      required: true,
+      value: (entry) => entry.amount,
+      className: 'min-w-[6rem]',
+    },
+    {
+      id: 'category',
+      header: 'Category',
+      type: 'select',
+      required: true,
+      options: CATEGORIES.map((category) => ({ value: category, label: category })),
+      value: (entry) => entry.category,
+      className: 'min-w-[7rem]',
+    },
+    {
+      id: 'lineItemId',
+      header: 'Plan line',
+      type: 'select',
+      options: runLines.map((line) => ({ value: line.id, label: line.line_title })),
+      value: (entry) => (runLines.some((line) => line.id === entry.lineItemId) ? entry.lineItemId! : null),
+      className: 'min-w-[12rem]',
+    },
+  ];
+
+  const spendFields = (values: EditableValues): Partial<ActualEntry> => ({
+    ...values,
+    ...('lineItemId' in values
+      ? { lineItemId: values.lineItemId == null ? undefined : String(values.lineItemId) }
+      : {}),
+  });
 
   const saveHomeownerContingency = async (mode: 'amount' | 'percent') => {
     if (!currentProjectRun?.id) return;
@@ -941,6 +1172,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                   </div>
                 </div>
               </div>
+              <TableViewSwitch view={view} onViewChange={setView} />
               <Button
                 variant="outline"
                 size="sm"
@@ -1120,6 +1352,31 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                       author lines on the project template.
                     </p>
                   )}
+                  {view === 'table' ? (
+                    <EditableTable
+                      label="Plan lines"
+                      columns={planLineColumns}
+                      rows={runLines}
+                      getRowId={(line) => line.id}
+                      onEdit={saveLineEdits}
+                      onAdd={(rows) =>
+                        insertUserLines(
+                          rows.map((values) => ({
+                            title: String(values.title),
+                            section: (values.section ?? null) as string | null,
+                            category: String(values.category),
+                            costUnit: 'per_unit',
+                            quantity: Number(values.quantity),
+                            unitCost: (values.unitCost ?? null) as number | null,
+                          }))
+                        )
+                      }
+                      addLabel="Add custom line"
+                      canDelete={(line) => line.source_kind === 'user'}
+                      onDelete={deleteUserBudgetLine}
+                    />
+                  ) : (
+                    <>
                   {runLines.map((line) => (
                     <Card key={line.id}>
                       <CardContent className="space-y-2 py-3">
@@ -1152,7 +1409,9 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                                     : undefined
                                 }
                                 onValueChange={(v) => {
-                                  if (isBudgetMaterialTier(v)) void setLineTier(line, v);
+                                  if (isBudgetMaterialTier(v)) {
+                                    void saveLineEdits([{ row: line, values: { grade: v } }]);
+                                  }
                                 }}
                               >
                                 <SelectTrigger className="h-9 w-[160px]">
@@ -1268,6 +1527,8 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                     <Plus className="mr-2 h-4 w-4" />
                     Add custom line
                   </Button>
+                    </>
+                  )}
                 </AccordionContent>
               </AccordionItem>
 
@@ -1319,6 +1580,34 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                   Actual spend
                 </AccordionTrigger>
                 <AccordionContent className="space-y-4 pb-4">
+                  {view === 'table' ? (
+                    <EditableTable
+                      label="Actual spend"
+                      columns={spendColumns}
+                      rows={actualEntries}
+                      getRowId={(entry) => entry.id}
+                      onEdit={(edits) =>
+                        saveActualEntries((entries) =>
+                          entries.map((entry) => {
+                            const change = edits.find((item) => item.row.id === entry.id);
+                            return change ? { ...entry, ...spendFields(change.values) } : entry;
+                          })
+                        )
+                      }
+                      onAdd={(rows) =>
+                        saveActualEntries((entries) => [
+                          ...entries,
+                          ...rows.map(
+                            (values) => ({ id: crypto.randomUUID(), ...spendFields(values) }) as ActualEntry
+                          ),
+                        ])
+                      }
+                      addLabel="Add spend"
+                      canDelete={() => true}
+                      onDelete={(entry) => deleteActual(entry.id)}
+                    />
+                  ) : (
+                    <>
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     <div>
                       <Label>Description</Label>
@@ -1465,6 +1754,8 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                       </Card>
                     ))}
                   </div>
+                    </>
+                  )}
                 </AccordionContent>
               </AccordionItem>
             </Accordion>

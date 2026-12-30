@@ -51,6 +51,10 @@ export interface ProjectRun {
   currentStepId?: string;
   completedSteps: string[];
   stepCompletionPercentages?: Record<string, number>; // stepId -> percentage (0-100)
+  /** Planned hours set by the homeowner, keyed by getStepCompletionKey. A missing key uses the calculated hours. */
+  step_hours_overrides?: Record<string, number>;
+  /** Quality results by step id, space id or "global", and output id, joined with colons. */
+  output_check_results?: Record<string, { measured?: string; notes?: string }>;
   progress: number; // 0-100
   
   // Copy of template data at time of creation (for consistency)
@@ -241,6 +245,10 @@ export interface ProjectRun {
     selectedAlternatives?: Record<string, string>;
     /** Shopping row id -> homeowner-entered unit price. */
     unitPrices?: Record<string, number>;
+    /** Shopping row id -> homeowner-entered buy quantity. */
+    quantityOverrides?: Record<string, number>;
+    /** Items the homeowner added that are not on the catalog rollup. */
+    customItems?: Array<{ id: string; kind: 'material' | 'tool'; name: string; unit: string | null }>;
   };
 
   // Step notes saved for the workflow (JSONB mapping stepId -> note text)
@@ -256,7 +264,14 @@ export interface ProjectRun {
       operationId?: string;
       duration: number;
       notes: string;
+      /** Team member id. */
       assignedTo?: string;
+      stepId?: string;
+      /** Hands-on sessions. Empty for waits such as curing. */
+      workBlocks?: Array<{ start: string; end: string }>;
+      isWait?: boolean;
+      /** Set by hand. Automatic schedule updates leave it in place. */
+      pinned?: boolean;
     }>;
     teamMembers: Array<{
       id: string;
