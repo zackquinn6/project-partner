@@ -1754,6 +1754,16 @@ const ProjectCatalog: React.FC<ProjectCatalogProps> = ({
             <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
               <Button
                 type="button"
+                variant="ghost"
+                onClick={() => {
+                  setResumeRunId(null);
+                  setResumeTemplate(null);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
                 variant="outline"
                 onClick={() => {
                   const template = resumeTemplate;

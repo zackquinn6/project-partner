@@ -92,7 +92,7 @@ export async function loadRunScaleTotal(projectRunId: string): Promise<number> {
   let total = 0;
   for (const row of data) {
     if (typeof row.scale_value !== 'number' || !Number.isFinite(row.scale_value)) {
-      throw new Error('A run space is missing scale, so extra-step hours cannot be computed.');
+      throw new Error('Save the project size to see the extra hours for this level.');
     }
     total += row.scale_value;
   }

@@ -8,6 +8,7 @@ import { FileText, Loader2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
+import { projectRunFromSupabaseRow } from '@/utils/projectRunFromSupabaseRow';
 
 type Mode = 'user' | 'admin';
 
@@ -20,12 +21,6 @@ type StepOption = {
   phaseName?: string;
   operationName?: string;
 };
-
-// Raw shapes coming back from `project_runs.phases` JSON.
-// Keep this intentionally narrow to avoid `any` while still parsing dynamically.
-type RawStep = { id: string; step?: string };
-type RawOperation = { name?: string; steps?: RawStep[] };
-type RawPhase = { name?: string; operations?: RawOperation[] };
 
 interface NotesGalleryProps {
   open: boolean;
@@ -62,7 +57,7 @@ export function NotesGallery({
   const [dirty, setDirty] = useState(false);
 
   const dirtyRef = useRef(false);
-  const savingRef = useRef(false);
+  const savePromiseRef = useRef<Promise<boolean> | null>(null);
   const draftRef = useRef('');
   const selectedStepIdRef = useRef('');
   const notesDataRef = useRef<Record<string, string>>({});
@@ -94,33 +89,23 @@ export function NotesGallery({
     try {
       const { data: projectRun, error } = await supabase
         .from('project_runs')
-        .select('phases')
+        .select('id, phases')
         .eq('id', projectRunId)
         .single();
 
       if (error) throw error;
 
-      const steps: StepOption[] = [];
-      if (projectRun?.phases && Array.isArray(projectRun.phases)) {
-        const phases = projectRun.phases as RawPhase[];
-
-        phases.forEach((phase) => {
-          if (!phase?.operations || !Array.isArray(phase.operations)) return;
-
-          phase.operations.forEach((operation) => {
-            if (!operation?.steps || !Array.isArray(operation.steps)) return;
-
-            operation.steps.forEach((step) => {
-              steps.push({
-                id: step.id,
-                step: step.step || '',
-                phaseName: phase.name,
-                operationName: operation.name
-              });
-            });
-          });
-        });
-      }
+      const phases = projectRunFromSupabaseRow(projectRun)?.phases ?? [];
+      const steps: StepOption[] = phases.flatMap((phase) =>
+        phase.operations.flatMap((operation) =>
+          operation.steps.map((step) => ({
+            id: step.id,
+            step: step.step,
+            phaseName: phase.name,
+            operationName: operation.name,
+          }))
+        )
+      );
 
       setAvailableSteps(steps);
       return steps;
@@ -133,8 +118,8 @@ export function NotesGallery({
     }
   };
 
-  const fetchNotesData = async () => {
-    if (!projectRunId || !user) return;
+  const fetchNotesData = async (): Promise<Record<string, string>> => {
+    if (!projectRunId || !user) return {};
     setLoadingNotes(true);
     try {
       const { data, error } = await supabase
@@ -148,48 +133,60 @@ export function NotesGallery({
 
       const nextNotesData = (data?.notes_data ?? {}) as Record<string, string>;
       setNotesData(nextNotesData);
+      return nextNotesData;
     } catch (err) {
       console.error('Error fetching notes:', err);
       toast.error('Failed to load existing notes');
+      return {};
     } finally {
       setLoadingNotes(false);
     }
   };
 
-  const saveNow = useCallback(async () => {
-    if (!projectRunId || !user) return;
+  /** Returns false only when the note could not be saved. */
+  const saveNow = useCallback(async (): Promise<boolean> => {
+    if (!projectRunId || !user) return true;
+    if (savePromiseRef.current) await savePromiseRef.current;
+
     const stepId = selectedStepIdRef.current;
-    if (!stepId) return;
+    if (!stepId || !dirtyRef.current) return true;
 
-    if (!dirtyRef.current) return;
-    if (savingRef.current) return;
+    const text = draftRef.current;
+    const write = async (): Promise<boolean> => {
+      setSaving(true);
+      try {
+        const nextNotesData = {
+          ...notesDataRef.current,
+          [stepId]: text
+        };
 
-    savingRef.current = true;
-    setSaving(true);
+        const { error } = await supabase
+          .from('project_runs')
+          .update({ notes_data: nextNotesData })
+          .eq('id', projectRunId)
+          .eq('user_id', user.id);
 
-    try {
-      const nextNotesData = {
-        ...notesDataRef.current,
-        [stepId]: draftRef.current
-      };
+        if (error) throw error;
 
-      const { error } = await supabase
-        .from('project_runs')
-        .update({ notes_data: nextNotesData })
-        .eq('id', projectRunId)
-        .eq('user_id', user.id);
+        notesDataRef.current = nextNotesData;
+        setNotesData(nextNotesData);
+        // Anything typed while the save was running is still waiting for the next one.
+        const stillDirty = draftRef.current !== text;
+        dirtyRef.current = stillDirty;
+        setDirty(stillDirty);
+        return true;
+      } catch (err) {
+        console.error('Error saving notes:', err);
+        toast.error('Failed to save notes');
+        return false;
+      } finally {
+        savePromiseRef.current = null;
+        setSaving(false);
+      }
+    };
 
-      if (error) throw error;
-
-      setNotesData(nextNotesData);
-      setDirty(false);
-    } catch (err) {
-      console.error('Error saving notes:', err);
-      toast.error('Failed to save notes');
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
+    savePromiseRef.current = write();
+    return savePromiseRef.current;
   }, [projectRunId, user]);
 
   // Load steps + notes when the dialog opens.
@@ -206,27 +203,18 @@ export function NotesGallery({
 
     const run = async () => {
       const steps = await fetchAvailableSteps();
-      await fetchNotesData();
-
-      if (initialStepId && steps.some(s => s.id === initialStepId)) {
-        setSelectedStepId(initialStepId);
-      } else {
-        setSelectedStepId(GENERAL_NOTES_STEP_ID);
-      }
+      const notes = await fetchNotesData();
+      const stepId =
+        initialStepId && steps.some(s => s.id === initialStepId)
+          ? initialStepId
+          : GENERAL_NOTES_STEP_ID;
+      setSelectedStepId(stepId);
+      setDraft(typeof notes[stepId] === 'string' ? notes[stepId] : '');
     };
 
     void run();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, projectRunId, user, isWorkflowNotes, initialStepId]);
-
-  // Keep the draft in sync when notesData and selection are ready.
-  useEffect(() => {
-    if (!isWorkflowNotes) return;
-    if (!selectedStepId) return;
-    const existing = notesData[selectedStepId];
-    setDraft(typeof existing === 'string' ? existing : '');
-    setDirty(false);
-  }, [isWorkflowNotes, selectedStepId, notesData]);
+  }, [open, projectRunId, user?.id, isWorkflowNotes, initialStepId]);
 
   // Autosave every 10 seconds.
   useEffect(() => {
@@ -248,16 +236,13 @@ export function NotesGallery({
 
     // Save immediately, then close. Keeping the dialog open until save completes prevents data loss.
     void (async () => {
-      await saveNow();
-      onOpenChange(false);
+      if (await saveNow()) onOpenChange(false);
     })();
   };
 
   const handleStepChange = async (nextStepId: string) => {
     if (nextStepId === selectedStepId) return;
-    if (dirtyRef.current) {
-      await saveNow();
-    }
+    if (!(await saveNow())) return;
     setSelectedStepId(nextStepId);
     const existing = notesDataRef.current[nextStepId];
     setDraft(typeof existing === 'string' ? existing : '');
@@ -295,6 +280,10 @@ export function NotesGallery({
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               Saving...
             </DialogDescription>
+          ) : dirty ? (
+            <DialogDescription className="text-xs text-muted-foreground mt-1">Not saved yet</DialogDescription>
+          ) : notesData[selectedStepId] ? (
+            <DialogDescription className="text-xs text-muted-foreground mt-1">Saved</DialogDescription>
           ) : null}
         </DialogHeader>
 
@@ -310,7 +299,7 @@ export function NotesGallery({
             <div className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="notes-step-select">Step</Label>
-                <Select value={selectedStepId} onValueChange={handleStepChange} disabled={saving}>
+                <Select value={selectedStepId} onValueChange={handleStepChange}>
                   <SelectTrigger id="notes-step-select">
                     <SelectValue placeholder="Select a step" />
                   </SelectTrigger>
@@ -343,7 +332,7 @@ export function NotesGallery({
                   placeholder="Write your note here..."
                   rows={14}
                   className="resize-none"
-                  disabled={!selectedStepId || saving}
+                  disabled={!selectedStepId}
                 />
               </div>
             </div>

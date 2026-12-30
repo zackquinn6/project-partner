@@ -66,6 +66,7 @@ import {
   type BudgetLineCategory,
   type BudgetMaterialTier,
 } from '@/utils/projectBudget';
+import { parseQualityGoalColumn, qualityGoalLabel } from '@/utils/qualityGoal';
 import {
   applyShoppingQualityTierToBudgetLines,
   buildHydrateContextFromRun,
@@ -93,6 +94,8 @@ interface ActualEntry {
 interface ProjectBudgetingWindowProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Called on Save and Close only, so Cancel never completes the planning tool. */
+  onPlanningToolSaved?: () => void;
 }
 
 const CATEGORIES: BudgetLineCategory[] = [
@@ -106,12 +109,15 @@ const CATEGORIES: BudgetLineCategory[] = [
 export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
   open,
   onOpenChange,
+  onPlanningToolSaved,
 }) => {
   const { toast } = useToast();
   const { user } = useAuth();
   const { currentProjectRun, updateProjectRun } = useProject();
 
   const [runLines, setRunLines] = useState<RunBudgetLine[]>([]);
+  /** False until the lines match the current shopping list, so a stale plan is never shown. */
+  const [linesReady, setLinesReady] = useState(false);
   const [actualEntries, setActualEntries] = useState<ActualEntry[]>([]);
   const [budgetGoal, setBudgetGoal] = useState<string | number | null>(null);
   const [projectBudgetDraft, setProjectBudgetDraft] = useState('');
@@ -212,9 +218,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
       : null;
     setProjectMaterialTier(tier);
     setQualityMismatchDismissed(false);
-
-    void reloadRunLines();
-  }, [open, currentProjectRun, reloadRunLines]);
+  }, [open, currentProjectRun]);
 
   useEffect(() => {
     if (!open || !currentProjectRun?.id || !user?.id) return;
@@ -289,6 +293,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
     });
   }, [runLines, totals.overGoalBy, sizeLabel]);
 
+  const installQualityGoal = parseQualityGoalColumn(currentProjectRun?.initial_quality_goal);
   const qualityAlignment = useMemo(
     () =>
       projectMaterialTier
@@ -310,15 +315,14 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
 
   const saveActualEntries = async (entries: ActualEntry[]) => {
     if (!currentProjectRun) return;
-    const budgetData = {
-      lineItems: currentProjectRun.budget_data?.lineItems ?? [],
-      actualEntries: entries,
-      lastUpdated: new Date().toISOString(),
-    };
-    await updateProjectRun({
-      ...currentProjectRun,
-      budget_data: budgetData,
-    });
+    await updateProjectRun((current) => ({
+      ...current,
+      budget_data: {
+        lineItems: current.budget_data?.lineItems ?? [],
+        actualEntries: entries,
+        lastUpdated: new Date().toISOString(),
+      },
+    }));
     setActualEntries(entries);
   };
 
@@ -335,10 +339,10 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
       return;
     }
     try {
-      await updateProjectRun({
-        ...currentProjectRun,
+      await updateProjectRun((current) => ({
+        ...current,
         initial_budget: asString,
-      });
+      }));
       setBudgetGoal(asString);
       toast({ title: 'Kickoff goal saved' });
     } catch (error) {
@@ -355,15 +359,14 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
 
   const persistShoppingTier = async (tier: BudgetMaterialTier) => {
     if (!currentProjectRun) return;
-    const prev = currentProjectRun.shopping_checklist_data || { orderedItems: [] };
-    await updateProjectRun({
-      ...currentProjectRun,
+    await updateProjectRun((current) => ({
+      ...current,
       shopping_checklist_data: {
-        ...prev,
-        orderedItems: prev.orderedItems ?? [],
+        ...current.shopping_checklist_data,
+        orderedItems: current.shopping_checklist_data?.orderedItems ?? [],
         qualityTierPreference: tier,
       },
-    });
+    }));
   };
 
   const handleProjectMaterialTierChange = async (tier: BudgetMaterialTier) => {
@@ -684,6 +687,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
   useEffect(() => {
     if (!open || !currentProjectRun?.id) return;
     let cancelled = false;
+    setLinesReady(false);
     void (async () => {
       try {
         const ctx = await buildHydrateContextFromRun(currentProjectRun.id);
@@ -697,10 +701,19 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
             contingencyPercent: null,
           });
         }
-        if (!cancelled) await reloadRunLines();
-      } catch {
-        if (!cancelled) await reloadRunLines();
+      } catch (error) {
+        await reportUserFacingError({
+          source: 'project_budgeting',
+          operation: 'refresh_budget_lines',
+          projectRunId: currentProjectRun.id,
+          error,
+          userMessage: 'Could not update the budget from your shopping list. Showing the last saved lines.',
+          notificationTitle: 'Budget refresh failed',
+        });
       }
+      if (cancelled) return;
+      await reloadRunLines();
+      if (!cancelled) setLinesReady(true);
     })();
     return () => {
       cancelled = true;
@@ -837,7 +850,10 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
             </div>
             <PlanningToolWindowHeaderActions
               onCancel={() => onOpenChange(false)}
-              onSaveAndClose={() => onOpenChange(false)}
+              onSaveAndClose={() => {
+                onPlanningToolSaved?.();
+                onOpenChange(false);
+              }}
             />
           </DialogHeader>
 
@@ -851,6 +867,12 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
               takeaway={getPlanningToolById('budget').keyTakeaway}
               className="mb-3"
             />
+            {!linesReady ? (
+              <p className="py-10 text-center text-sm text-muted-foreground" role="status">
+                Pulling in your shopping list...
+              </p>
+            ) : (
+            <>
             <PlanningToolContextBanner
               projectRun={currentProjectRun}
               label="Plan target"
@@ -909,11 +931,11 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                     Vs target
                   </div>
                   <div
-                    className={`text-xl font-bold md:text-2xl ${
-                      totals.varianceVsTarget >= 0
-                        ? 'text-success'
-                        : 'text-destructive-soft'
-                    }`}
+                    className={cn(
+                      'text-xl font-bold md:text-2xl',
+                      totals.actual > 0 &&
+                        (totals.varianceVsTarget >= 0 ? 'text-success' : 'text-destructive-soft')
+                    )}
                   >
                     ${totals.varianceVsTarget.toFixed(2)}
                   </div>
@@ -943,7 +965,7 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
               <div className="text-sm">
                 <span className="text-muted-foreground">Install quality: </span>
                 <span className="font-medium">
-                  {qualityAlignment?.installLabel ?? 'Not set'}
+                  {installQualityGoal ? qualityGoalLabel(installQualityGoal) : 'Not set'}
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -1109,6 +1131,12 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                               {line.section_label ? ` · ${line.section_label}` : ''}
                               {line.tier_overridden || line.quantity_overridden ? ' · overridden' : ''}
                             </div>
+                            {line.contingency_percent != null && missingPrices ? (
+                              <div className="text-xs text-warning-soft">
+                                {Number(line.contingency_percent)}% of priced items only. Items without a
+                                price are not covered yet.
+                              </div>
+                            ) : null}
                           </div>
                           <div className="text-right font-semibold">
                             {line.calculated_amount == null ? 'Price needed' : `$${Number(line.calculated_amount).toFixed(2)}`}
@@ -1440,6 +1468,8 @@ export const ProjectBudgetingWindow: React.FC<ProjectBudgetingWindowProps> = ({
                 </AccordionContent>
               </AccordionItem>
             </Accordion>
+            </>
+            )}
           </div>
       </DialogContent>
     </Dialog>

@@ -13,11 +13,13 @@ import {
   Printer,
   Target,
 } from 'lucide-react';
-import { format } from 'date-fns';
+import { format, isSameDay } from 'date-fns';
 import type { RemediationSuggestion, SchedulingResult, Task } from '@/interfaces/Scheduling';
+import { parseCalendarDate } from '@/utils/calendarDate';
 import { getScheduledFinishDate, scheduleMeetsGoal } from '@/utils/schedulingEngine';
 import { ScheduleGoalRemediationPanel } from '@/components/Scheduler/ScheduleGoalRemediationPanel';
 import { useToast } from '@/hooks/use-toast';
+import { scheduledWorkHours } from '@/utils/scheduleEntries';
 
 interface TeamMember {
   id: string;
@@ -49,11 +51,6 @@ interface ScheduleResultsAccordionProps {
   onEmailSchedule: () => void;
 }
 
-function formatDurationHours(start: Date, end: Date): string {
-  const hours = (end.getTime() - start.getTime()) / (1000 * 60 * 60);
-  return hours.toFixed(1);
-}
-
 export function buildScheduleTableRows(
   schedulingResult: SchedulingResult,
   schedulingTasks: Task[],
@@ -70,8 +67,10 @@ export function buildScheduleTableRows(
         task: task?.title || 'Unknown Task',
         worker: worker?.name || 'Unassigned',
         start: format(scheduledTask.startTime, 'h:mm a'),
-        end: format(scheduledTask.endTime, 'h:mm a'),
-        hours: formatDurationHours(scheduledTask.startTime, scheduledTask.endTime),
+        end: isSameDay(scheduledTask.startTime, scheduledTask.endTime)
+          ? format(scheduledTask.endTime, 'h:mm a')
+          : format(scheduledTask.endTime, 'MMM d, h:mm a'),
+        hours: scheduledTask.isWait ? 'Wait' : scheduledWorkHours([scheduledTask]).toFixed(1),
       };
     });
 }
@@ -197,7 +196,7 @@ export function ScheduleResultsAccordion({
                 <Button
                   type="button"
                   size="sm"
-                  className="h-8 text-xs"
+                  className="min-h-11 text-xs md:min-h-8"
                   onClick={handleCopyForExcel}
                 >
                   <ClipboardCopy className="mr-1.5 h-3.5 w-3.5" />
@@ -207,7 +206,7 @@ export function ScheduleResultsAccordion({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-8 text-xs"
+                  className="min-h-11 text-xs md:min-h-8"
                   onClick={onViewSchedule}
                 >
                   <CalendarIcon className="mr-1.5 h-3.5 w-3.5" />
@@ -217,7 +216,7 @@ export function ScheduleResultsAccordion({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-8 border-info/40 bg-info/10 text-xs text-info hover:bg-info/15 hover:text-info"
+                  className="min-h-11 md:min-h-8 border-info/40 bg-info/10 text-xs text-info hover:bg-info/15 hover:text-info"
                   onClick={onPrintPdf}
                 >
                   <Printer className="mr-1.5 h-3.5 w-3.5" />
@@ -227,7 +226,7 @@ export function ScheduleResultsAccordion({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="h-8 border-success/40 bg-success/10 text-xs text-success hover:bg-success/15 hover:text-success"
+                  className="min-h-11 md:min-h-8 border-success/40 bg-success/10 text-xs text-success hover:bg-success/15 hover:text-success"
                   onClick={onEmailSchedule}
                 >
                   <Mail className="mr-1.5 h-3.5 w-3.5" />
@@ -235,7 +234,29 @@ export function ScheduleResultsAccordion({
                 </Button>
               </div>
 
-              <div className="overflow-x-auto rounded-md border">
+              <ul className="space-y-2 md:hidden">
+                {rows.map((row, index) => (
+                  <li key={`${row.date}-${row.start}-${index}`} className="rounded-md border p-3 text-sm">
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="min-w-0 font-medium leading-snug">{row.task}</span>
+                      <span className="shrink-0 tabular-nums">
+                        {row.hours === 'Wait' ? row.hours : `${row.hours}h`}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+                      {format(parseCalendarDate(row.date), 'EEE, MMM d')}, {row.start} - {row.end}
+                    </p>
+                    <p className="text-xs text-muted-foreground">{row.worker}</p>
+                  </li>
+                ))}
+                {rows.length === 0 ? (
+                  <li className="py-6 text-center text-sm text-muted-foreground">
+                    No confirmed tasks in this schedule
+                  </li>
+                ) : null}
+              </ul>
+
+              <div className="hidden overflow-x-auto rounded-md border md:block">
                 <table className="w-full min-w-[40rem] border-collapse text-xs sm:text-sm">
                   <thead>
                     <tr className="border-b bg-muted/40 text-left text-[10px] uppercase tracking-wide text-muted-foreground sm:text-xs">

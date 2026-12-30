@@ -1315,7 +1315,7 @@ export const StructureManager: React.FC<StructureManagerProps> = ({ onBack }) =>
           structure_key: crypto.randomUUID(),
           project_id: currentProject.id,
           name: phaseName,
-          description: 'Phase description',
+          description: null,
           is_standard: isEditingStandardProject,
           position_rule: positionRule,
           position_value: positionValue

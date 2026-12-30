@@ -262,13 +262,28 @@ export interface ProjectRun {
       id: string;
       name: string;
       skillLevel: string;
+      type?: 'owner' | 'helper';
+      weekendsOnly?: boolean;
+      weekdaysAfterFivePm?: boolean;
+      workingHours?: { start: string; end: string };
+      availability?: Record<string, { start: string; end: string; available: boolean }[]>;
+      blackoutDates?: string[];
     }>;
     globalSettings: {
       quietHours?: {
         start: string;
         end: string;
       };
+      noWorkOnHolidays?: boolean;
+      allowNightWork?: boolean;
     };
+    lunchDuration?: number;
+    scheduleTempo?: 'extended' | 'steady' | 'fast_track';
+    planningMode?: 'quick' | 'standard' | 'detailed';
+    /** Last time the schedule was built, by the homeowner or automatically. */
+    lastGeneratedAt?: string;
+    /** Last time the homeowner built it in the Schedule window. */
+    lastScheduledAt?: string;
   };
 
   customization_decisions?: {

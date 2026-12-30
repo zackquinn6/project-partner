@@ -745,7 +745,7 @@ export function PlanningConfirmationStep({
                               No people identified for updates
                             </span>
                           ) : (
-                            `${stakeholderCount} people identified for updates`
+                            `${stakeholderCount} ${stakeholderCount === 1 ? 'person gets' : 'people get'} updates`
                           )}
                         </p>
                       </div>

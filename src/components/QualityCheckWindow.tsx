@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { WorkflowStep } from '@/interfaces/Project';
 import { ProjectRun } from '@/interfaces/ProjectRun';
+import type { ProjectRunUpdate } from '@/contexts/ProjectActionsContext';
 import { isStepCompleted } from '@/utils/projectUtils';
 import { cn } from '@/lib/utils';
 import {
@@ -134,9 +135,11 @@ function iconForDocumentName(fileName: string) {
 interface QualityCheckWindowProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Called on Save and Close only, so Cancel never completes the planning tool. */
+  onPlanningToolSaved?: () => void;
   appTitle: string;
   projectRun: ProjectRun | null | undefined;
-  updateProjectRun: (run: ProjectRun) => Promise<void>;
+  updateProjectRun: (update: ProjectRunUpdate) => Promise<void>;
   steps: StepInstance[];
   completedSteps: Set<string>;
   checkedOutputs: Record<string, Set<string>>;
@@ -163,6 +166,7 @@ export function QualityCheckWindow({
   onToggleOutputComplete,
   onRefresh,
   userDisplayName,
+  onPlanningToolSaved,
   expandSettingsAccordionWhenOpen = false,
   guarantee,
   onStartRecovery,
@@ -273,10 +277,10 @@ export function QualityCheckWindow({
       }
       setSavingSettings(true);
       try {
-        await updateProjectRun({
-          ...projectRun,
+        await updateProjectRun((current) => ({
+          ...current,
           quality_control_settings: next
-        });
+        }));
         advanceToChecklistAfterSettings();
               } catch (e) {
         console.error(e);
@@ -329,11 +333,11 @@ export function QualityCheckWindow({
     setSavingQualityGoal(true);
     void assertRunGoalMeetsSpaceConcerns(projectRun.id, value)
       .then(() =>
-        updateProjectRun({
-          ...projectRun,
+        updateProjectRun((current) => ({
+          ...current,
           initial_quality_goal: value,
           updatedAt: new Date(),
-        }),
+        })),
       )
       .catch((e) => {
         console.error(e);
@@ -513,30 +517,26 @@ export function QualityCheckWindow({
         .upload(storagePath, file, { upsert: false });
       if (uploadError) throw uploadError;
 
-      const existingIssueReports: Record<string, unknown> =
-        projectRun.issue_reports && typeof projectRun.issue_reports === 'object'
-          ? (projectRun.issue_reports as unknown as Record<string, unknown>)
-          : {};
-      const maybeDocuments = existingIssueReports.quality_control_documents;
-      const existingDocuments = Array.isArray(maybeDocuments)
-        ? maybeDocuments
-        : [];
-
-      const nextIssueReports = {
-        ...existingIssueReports,
-        quality_control_documents: [
-          ...existingDocuments,
-          {
-            name: file.name,
-            storage_path: storagePath,
-            uploaded_at: new Date().toISOString()
-          }
-        ]
-      };
-
-      await updateProjectRun({
-        ...projectRun,
-        issue_reports: nextIssueReports as unknown as ProjectRun['issue_reports']
+      await updateProjectRun((current) => {
+        const existingIssueReports: Record<string, unknown> =
+          current.issue_reports && typeof current.issue_reports === 'object'
+            ? (current.issue_reports as unknown as Record<string, unknown>)
+            : {};
+        const maybeDocuments = existingIssueReports.quality_control_documents;
+        return {
+          ...current,
+          issue_reports: {
+            ...existingIssueReports,
+            quality_control_documents: [
+              ...(Array.isArray(maybeDocuments) ? maybeDocuments : []),
+              {
+                name: file.name,
+                storage_path: storagePath,
+                uploaded_at: new Date().toISOString()
+              }
+            ]
+          } as unknown as ProjectRun['issue_reports']
+        };
       });
 
           } catch (e) {
@@ -612,7 +612,10 @@ export function QualityCheckWindow({
             <PlanningToolWindowHeaderActions
               className="flex-shrink-0"
               onCancel={() => onOpenChange(false)}
-              onSaveAndClose={() => onOpenChange(false)}
+              onSaveAndClose={() => {
+                onPlanningToolSaved?.();
+                onOpenChange(false);
+              }}
             />
           </DialogHeader>
 
@@ -745,7 +748,7 @@ export function QualityCheckWindow({
                             key={option.value}
                             htmlFor={`qc-quality-goal-${option.value}`}
                             className={cn(
-                              'flex cursor-pointer items-center justify-center rounded-md border px-2 py-2 text-sm font-medium transition-colors',
+                              'relative flex cursor-pointer items-center justify-center rounded-md border px-2 py-2 text-sm font-medium transition-colors',
                               localQualityGoal === option.value
                                 ? 'border-primary bg-primary/10 text-primary'
                                 : 'border-border bg-background text-muted-foreground hover:bg-muted/40',
@@ -879,8 +882,8 @@ export function QualityCheckWindow({
                       </div>
                     ) : (
                       <div className="rounded-lg border overflow-hidden overflow-x-auto">
-                        <Table>
-                          <TableHeader>
+                        <Table className="block md:table">
+                          <TableHeader className="hidden md:table-header-group">
                             <TableRow>
                               <TableHead className="min-w-[10rem] max-w-[18rem]">Phase &amp; step</TableHead>
                               <TableHead>Output</TableHead>
@@ -889,16 +892,16 @@ export function QualityCheckWindow({
                               <TableHead className="w-[200px]">Actions</TableHead>
                             </TableRow>
                           </TableHeader>
-                          <TableBody>
+                          <TableBody className="block md:table-row-group">
                             {visibleRows.map((row) => (
-                              <TableRow key={row.key}>
-                                <TableCell className="align-top">
+                              <TableRow key={row.key} className="flex flex-col gap-2 p-3 md:table-row md:p-0">
+                                <TableCell className="block p-0 align-top md:table-cell md:p-4">
                                   <div className="text-sm font-medium leading-snug">{row.phaseName || '-'}</div>
                                   <div className="text-xs text-muted-foreground leading-snug mt-0.5">
                                     {row.operationStepName}
                                   </div>
                                 </TableCell>
-                                <TableCell className="align-top text-sm font-medium min-w-[16rem]">
+                                <TableCell className="block p-0 align-top text-sm font-medium md:table-cell md:min-w-[16rem] md:p-4">
                                   <div>{row.outputName}</div>
                                   {row.description ? (
                                     <p className="mt-1 text-xs font-normal text-muted-foreground">{row.description}</p>
@@ -928,12 +931,12 @@ export function QualityCheckWindow({
                                     </details>
                                   ) : null}
                                 </TableCell>
-                                <TableCell className="align-top">
+                                <TableCell className="block p-0 align-top md:table-cell md:p-4">
                                   <Badge variant="outline" className="text-[10px]">
                                     {row.outputTypeLabel}
                                   </Badge>
                                 </TableCell>
-                                <TableCell className="align-top">
+                                <TableCell className="block p-0 align-top md:table-cell md:p-4">
                                   {row.isComplete ? (
                                     <Badge className={`${PLANNING_TOOL_PRIMARY_CTA_CLASSNAME} text-xs`}>Complete</Badge>
                                   ) : (
@@ -942,7 +945,7 @@ export function QualityCheckWindow({
                                     </Badge>
                                   )}
                                 </TableCell>
-                                <TableCell className="align-top">
+                                <TableCell className="block p-0 align-top md:table-cell md:p-4">
                                   {!row.isComplete ? (
                                     <div className="flex items-center gap-2">
                                       <TooltipProvider delayDuration={150}>
@@ -952,7 +955,7 @@ export function QualityCheckWindow({
                                               type="button"
                                               variant="outline"
                                               size="icon"
-                                              className="h-8 w-8"
+                                              className="h-11 w-11 md:h-8 md:w-8"
                                               onClick={() => {
                                                 onJumpToStep(row.stepId, row.spaceId ?? null);
                                                 onOpenChange(false);
@@ -970,7 +973,7 @@ export function QualityCheckWindow({
                                       <Button
                                         type="button"
                                         variant="default"
-                                        className={`${PLANNING_TOOL_PRIMARY_CTA_CLASSNAME} text-xs h-8`}
+                                        className={`${PLANNING_TOOL_PRIMARY_CTA_CLASSNAME} h-11 flex-1 text-xs md:h-8 md:flex-none`}
                                         onClick={() => onToggleOutputComplete(row.stepId, row.outputId)}
                                       >
                                         <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
@@ -978,7 +981,7 @@ export function QualityCheckWindow({
                                       </Button>
                                     </div>
                                   ) : (
-                                    <span className="text-xs text-muted-foreground">-</span>
+                                    <span className="hidden text-xs text-muted-foreground md:inline">-</span>
                                   )}
                                 </TableCell>
                               </TableRow>

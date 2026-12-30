@@ -1,4 +1,5 @@
 import { CheckCircle, Settings, Sparkles, Calendar, MessageCircle, Key, FileText, Image, BarChart3, Wrench, ChevronDown, ChevronLeft, Shield, DollarSign, ShoppingCart, ClipboardCheck, ClipboardList, Handshake, Crosshair, Trash2, Eye, Video, HelpCircle } from "lucide-react";
+import { isStepCompleted } from '@/utils/projectUtils';
 import * as LucideIcons from 'lucide-react';
 import { LucideIcon } from 'lucide-react';
 import { AppReference } from '@/interfaces/Project';
@@ -39,7 +40,6 @@ interface WorkflowSidebarProps {
   projectRunId?: string;
   projectRun?: ProjectRun;
   estimatedFinishDate?: Date | null;
-  estimatedFinishDateLoading?: boolean;
   onInstructionLevelChange: (level: 'beginner' | 'intermediate' | 'advanced') => void;
   onStepClick: (stepIndex: number, step: any) => void;
   onHelpClick?: () => void;
@@ -57,6 +57,14 @@ interface WorkflowSidebarProps {
   /** When true, Planning Studio is open — workflow tutorial must not auto-open. */
   projectPlanningWizardOpen?: boolean;
 }
+/** The same step appears once per room, so id alone does not identify a row. */
+function isSameStep(
+  a: { id: string; spaceId?: string } | null | undefined,
+  b: { id: string; spaceId?: string } | null | undefined
+): boolean {
+  return !!a && !!b && a.id === b.id && a.spaceId === b.spaceId;
+}
+
 export function WorkflowSidebar({
   allSteps,
   currentStep,
@@ -70,7 +78,6 @@ export function WorkflowSidebar({
   projectRunId,
   projectRun,
   estimatedFinishDate,
-  estimatedFinishDateLoading = false,
   onInstructionLevelChange,
   onStepClick,
   onHelpClick,
@@ -247,7 +254,7 @@ export function WorkflowSidebar({
           for (let i = 0; i < phaseOps.length; i++) {
             const [operation, opSteps] = phaseOps[i];
             if (Array.isArray(opSteps)) {
-              const hasCurrentStep = opSteps.some((step: any) => step.id === currentStep.id);
+              const hasCurrentStep = opSteps.some((step: any) => isSameStep(step, currentStep));
               if (hasCurrentStep) {
                 return { 
                   space: topLevelKey,
@@ -266,7 +273,7 @@ export function WorkflowSidebar({
         for (let i = 0; i < phaseOps.length; i++) {
           const [operation, opSteps] = phaseOps[i];
           if (Array.isArray(opSteps)) {
-            const hasCurrentStep = opSteps.some((step: any) => step.id === currentStep.id);
+            const hasCurrentStep = opSteps.some((step: any) => isSameStep(step, currentStep));
             if (hasCurrentStep) {
               return { 
                 phase: topLevelKey, 
@@ -345,7 +352,7 @@ export function WorkflowSidebar({
         Object.entries(topLevelValue as any).forEach(([phase, phaseValue]) => {
           Object.entries(phaseValue as any).forEach(([operation, opSteps]) => {
             if (Array.isArray(opSteps) && opSteps.length > 0) {
-              const allStepsCompleted = opSteps.every((step: any) => completedSteps.has(step.id));
+              const allStepsCompleted = opSteps.every((step: any) => isStepCompleted(completedSteps, step.id, step.spaceId));
               if (allStepsCompleted) {
                 completed.add(`${topLevelKey}-${phase}-${operation}`);
               }
@@ -356,7 +363,7 @@ export function WorkflowSidebar({
         // Regular phase: { "Phase": { "Operation": [steps] } }
         Object.entries(topLevelValue as any).forEach(([operation, opSteps]) => {
           if (Array.isArray(opSteps) && opSteps.length > 0) {
-            const allStepsCompleted = opSteps.every((step: any) => completedSteps.has(step.id));
+            const allStepsCompleted = opSteps.every((step: any) => isStepCompleted(completedSteps, step.id, step.spaceId));
             if (allStepsCompleted) {
               completed.add(`${topLevelKey}-${operation}`);
             }
@@ -379,7 +386,7 @@ export function WorkflowSidebar({
           const phaseOperations = Object.entries(phaseValue as any);
           const allOperationsCompleted = phaseOperations.every(([operation, opSteps]) => {
             if (!Array.isArray(opSteps) || opSteps.length === 0) return true;
-            return opSteps.every((step: any) => completedSteps.has(step.id));
+            return opSteps.every((step: any) => isStepCompleted(completedSteps, step.id, step.spaceId));
           });
           if (allOperationsCompleted && phaseOperations.length > 0) {
             completed.add(`${topLevelKey}-${phase}`);
@@ -390,7 +397,7 @@ export function WorkflowSidebar({
         const phaseOperations = Object.entries(topLevelValue as any);
         const allOperationsCompleted = phaseOperations.every(([operation, opSteps]) => {
           if (!Array.isArray(opSteps) || opSteps.length === 0) return true;
-          return opSteps.every((step: any) => completedSteps.has(step.id));
+          return opSteps.every((step: any) => isStepCompleted(completedSteps, step.id, step.spaceId));
         });
         if (allOperationsCompleted && phaseOperations.length > 0) {
           completed.add(topLevelKey);
@@ -406,8 +413,8 @@ export function WorkflowSidebar({
     if (!allSteps || allSteps.length === 0) return null;
     
     for (const step of allSteps) {
-      if (!completedSteps.has(step.id)) {
-        return step.id;
+      if (!isStepCompleted(completedSteps, step.id, step.spaceId)) {
+        return step;
       }
     }
     return null;
@@ -420,7 +427,7 @@ export function WorkflowSidebar({
     for (const [phase, operations] of Object.entries(groupedSteps)) {
       for (const [operation, opSteps] of Object.entries(operations as any)) {
         if (Array.isArray(opSteps)) {
-          const hasInProgressStep = opSteps.some((step: any) => step.id === inProgressStep);
+          const hasInProgressStep = opSteps.some((step: any) => isSameStep(step, inProgressStep));
           if (hasInProgressStep) {
             return `${phase}-${operation}`;
           }
@@ -440,26 +447,24 @@ export function WorkflowSidebar({
     [projectRun],
   );
   const goalFinishLabel = formatGoalFinishDate(goalFinishDate) ?? 'N/A';
-  const estFinishLabel = estimatedFinishDateLoading
-    ? 'Calculating...'
-    : estimatedFinishDate
-      ? formatEstimatedFinishDate(estimatedFinishDate)
-      : 'N/A';
+  const estFinishLabel = estimatedFinishDate
+    ? formatEstimatedFinishDate(estimatedFinishDate)
+    : 'N/A';
 
   const renderStepRows = (opSteps: any[]) => (
     <div className="space-y-1">
       {opSteps.map((step: any) => {
-        const stepIndex = allSteps.findIndex(s => s.id === step.id);
-        const isStepCompleted = completedSteps.has(step.id);
-        const isStepInProgress = inProgressStep === step.id;
+        const stepIndex = allSteps.findIndex(s => isSameStep(s, step));
+        const stepDone = isStepCompleted(completedSteps, step.id, step.spaceId);
+        const isStepInProgress = isSameStep(step, inProgressStep);
 
         return (
           <div
             key={step.id}
             className={`p-2 rounded text-xs cursor-pointer transition-fast border text-foreground ${
-              step.id === currentStep?.id
+              isSameStep(step, currentStep)
                 ? 'bg-primary/10 border-primary/20'
-                : isStepCompleted
+                : stepDone
                 ? 'bg-success/12 border-success/35'
                 : isStepInProgress
                 ? 'bg-warning-soft/15 border-warning-soft/40'
@@ -472,7 +477,7 @@ export function WorkflowSidebar({
             }}
           >
             <div className="flex items-center gap-1">
-              {isStepCompleted && (
+              {stepDone && (
                 <CheckCircle className="w-3 h-3 text-success flex-shrink-0" />
               )}
               <span className="truncate">{step.step}</span>
@@ -627,17 +632,13 @@ export function WorkflowSidebar({
                         <Calendar className="h-3 w-3" />
                         <span>Est. Finish</span>
                       </div>
-                      {estimatedFinishDateLoading ? (
-                        <span className="text-muted-foreground text-[10px]">{estFinishLabel}</span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={onViewScheduleClick}
-                          className="text-[10px] font-medium text-primary underline-offset-2 hover:underline"
-                        >
-                          {estFinishLabel}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={onViewScheduleClick}
+                        className="text-[10px] font-medium text-primary underline-offset-2 hover:underline"
+                      >
+                        {estFinishLabel}
+                      </button>
                     </div>
                   </div>
 

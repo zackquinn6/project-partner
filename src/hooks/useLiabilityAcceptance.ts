@@ -3,41 +3,40 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 
 export function useLiabilityAcceptance() {
-  const { user } = useAuth();
-  const [accepted, setAccepted] = useState<boolean | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user, loading: authLoading } = useAuth();
+  const userId = user?.id;
+  const [result, setResult] = useState<{
+    userId: string;
+    accepted: boolean;
+    error: string | null;
+  } | null>(null);
 
   const check = useCallback(async () => {
-    if (!user?.id) {
-      setAccepted(null);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    const timeoutId = window.setTimeout(() => setLoading(false), 5000);
-    try {
-      const { data, error } = await supabase
-        .from('usage_agreements')
-        .select('id')
-        .eq('user_id', user.id)
-        .eq('agreement_type', 'liability')
-        .limit(1);
-      if (error) {
-        setAccepted(false);
-      } else {
-        setAccepted(!!(data && data.length > 0));
-      }
-    } catch {
-      setAccepted(false);
-    } finally {
-      window.clearTimeout(timeoutId);
-      setLoading(false);
-    }
-  }, [user?.id]);
+    setResult(null);
+    if (!userId) return;
+    const { data, error } = await supabase
+      .from('usage_agreements')
+      .select('id')
+      .eq('user_id', userId)
+      .eq('agreement_type', 'liability')
+      .limit(1);
+    setResult({
+      userId,
+      accepted: !error && data.length > 0,
+      error: error ? error.message : null,
+    });
+  }, [userId]);
 
   useEffect(() => {
-    check();
+    void check();
   }, [check]);
 
-  return { accepted: accepted === true, loading, refetch: check };
+  const current = result && result.userId === userId ? result : null;
+
+  return {
+    accepted: current?.accepted === true,
+    error: current?.error ?? null,
+    loading: authLoading || (Boolean(userId) && current === null),
+    refetch: check,
+  };
 }

@@ -20,7 +20,7 @@ import { useResponsive } from "@/hooks/useResponsive";
 import { useProject } from "@/contexts/ProjectContext";
 import { toast } from "sonner";
 import { extractNeedDatesFromSchedule, detectScheduleChanges, createScheduleSnapshot } from "@/utils/shoppingUtils";
-import { loadShoppingRollupForRun, shoppingPlanSeed } from "@/utils/shoppingPlan";
+import { loadShoppingRollupForRun } from "@/utils/shoppingPlan";
 import {
   readShoppingPreferences,
   selectedShoppingChoice,
@@ -60,8 +60,8 @@ interface OrderingWindowProps {
   };
   onOrderingComplete?: () => void;
   expandSettingsAccordionWhenOpen?: boolean;
-  /** When true (e.g. opened from Planning Studio), all accordion sections start collapsed. */
-  collapseAllAccordionSectionsOnOpen?: boolean;
+  /** Opened from Planning Studio: finishing means the list was reviewed. Buying is tracked in Ordering. */
+  planningReview?: boolean;
 }
 
 interface ShoppingSite {
@@ -114,7 +114,7 @@ export function OrderingWindow({
   selectedMaterials,
   onOrderingComplete,
   expandSettingsAccordionWhenOpen = false,
-  collapseAllAccordionSectionsOnOpen = false,
+  planningReview = false,
 }: OrderingWindowProps) {
   const {
     updateProjectRun,
@@ -172,16 +172,8 @@ export function OrderingWindow({
 
   useEffect(() => {
     if (!open) return;
-    setAccordionOpenValues(["shopping-settings"]);
-  }, [open, expandSettingsAccordionWhenOpen, collapseAllAccordionSectionsOnOpen]);
-
-  useEffect(() => {
-    if (!open || !projectRun?.id || projectRun.shopping_checklist_data) return;
-    void updateProjectRun({
-      ...projectRun,
-      shopping_checklist_data: shoppingPlanSeed(),
-    });
-  }, [open, projectRun?.id, projectRun?.shopping_checklist_data, updateProjectRun]);
+    setAccordionOpenValues(expandSettingsAccordionWhenOpen ? ["shopping-settings"] : ["shopping-checklist"]);
+  }, [open, expandSettingsAccordionWhenOpen]);
 
   // Calculate need dates and warnings
   const needDates = useMemo(() => {
@@ -203,10 +195,22 @@ export function OrderingWindow({
       hydratedRunIdRef.current = null;
       return;
     }
-    if (!projectRun?.id || !projectRun.shopping_checklist_data) return;
+    if (!projectRun?.id) return;
     if (hydratedRunIdRef.current === projectRun.id) return;
     hydratedRunIdRef.current = projectRun.id;
     const savedData = projectRun.shopping_checklist_data;
+    if (!savedData) {
+      setMaterialLeadTimes({});
+      setMaterialRiskLevel(null);
+      setQualityTierPreference(null);
+      setSelectedAlternatives({});
+      setUnitPrices({});
+      shoppedToolsRef.current = new Set();
+      shoppedMaterialsRef.current = new Set();
+      setShoppedTools(new Set());
+      setShoppedMaterials(new Set());
+      return;
+    }
     const preferences = readShoppingPreferences(savedData);
     if (savedData.materialLeadTimes && typeof savedData.materialLeadTimes === 'object') {
       setMaterialLeadTimes(savedData.materialLeadTimes);
@@ -245,7 +249,6 @@ export function OrderingWindow({
     const runSave = async () => {
     if (!projectRun) return;
     try {
-      const prevShoppingData = projectRun.shopping_checklist_data || { orderedItems: [] };
       const nextMaterialLeadTimes = overrides?.materialLeadTimes ?? materialLeadTimes;
       const nextMaterialRiskLevel = overrides?.materialRiskLevel ?? materialRiskLevel;
       const nextQualityTierPreference = overrides?.qualityTierPreference ?? qualityTierPreference;
@@ -275,10 +278,10 @@ export function OrderingWindow({
 
       // Create schedule snapshot if scheduled
       const scheduleSnapshot = isScheduled ? createScheduleSnapshot(needDates) : null;
-      await updateProjectRun({
-        ...projectRun,
+      await updateProjectRun((current) => ({
+        ...current,
         shopping_checklist_data: {
-          ...prevShoppingData,
+          ...current.shopping_checklist_data,
           orderedItems,
           completedDate: allItemsOrdered ? new Date().toISOString() : null,
           scheduleSnapshot: scheduleSnapshot,
@@ -288,7 +291,7 @@ export function OrderingWindow({
           selectedAlternatives: nextSelectedAlternatives,
           unitPrices: nextUnitPrices,
         }
-      });
+      }));
 
       const budgetNeedsSync = Boolean(
         overrides?.unitPrices ||
@@ -357,11 +360,6 @@ export function OrderingWindow({
 
   useEffect(() => {
     if (!open || !projectRun?.id) {
-      setShoppingRollup(null);
-      setShoppingLoadError(null);
-      return;
-    }
-    if (!projectRun.shopping_checklist_data) {
       setShoppingRollup(null);
       setShoppingLoadError(null);
       return;
@@ -673,10 +671,10 @@ export function OrderingWindow({
       }
       planningToolSaveDisabled={
         onOrderingComplete
-          ? !shoppingRequirementsMet
+          ? !planningReview && !shoppingRequirementsMet
           : undefined
       }
-      planningToolSaveLabel={onOrderingComplete ? 'Complete Shopping' : undefined}
+      planningToolSaveLabel={!onOrderingComplete ? undefined : planningReview ? 'List Reviewed' : 'Complete Shopping'}
     >
       <div className="flex h-full flex-col space-y-3">
         <PlanningToolKeyTakeawayBanner takeaway={getPlanningToolById('shopping_list').keyTakeaway} />
@@ -871,7 +869,7 @@ export function OrderingWindow({
               {!isScheduled && <Alert className="mb-2">
                   <Calendar className="h-4 w-4" />
                   <AlertDescription className="text-xs">
-                    Project not scheduled. Generate a schedule to see when items are needed - this can be beneficial for tool rentals / borrowing.
+                    Project not scheduled. Generate a schedule to see when items are needed.
                   </AlertDescription>
                 </Alert>}
 
@@ -895,7 +893,7 @@ export function OrderingWindow({
                   </Badge>
                 </div>
 
-                {onOrderingComplete && <Button onClick={onOrderingComplete} disabled={!shoppingRequirementsMet} className={`${PLANNING_TOOL_PRIMARY_CTA_CLASSNAME} text-xs px-3 py-1.5 h-auto`} size="sm">
+                {onOrderingComplete && !planningReview && <Button onClick={onOrderingComplete} disabled={!shoppingRequirementsMet} className={`${PLANNING_TOOL_PRIMARY_CTA_CLASSNAME} text-xs px-3 py-1.5 h-auto`} size="sm">
                     <Check className="w-3 h-3 mr-1.5" />
                     Complete Shopping
                   </Button>}
@@ -951,7 +949,7 @@ export function OrderingWindow({
                               ) : null}
                               {material.qtyExplanation && !material.quantityError ? (
                                 <p className="text-[10px] text-muted-foreground mt-1 ml-7" title={material.qtyExplanation}>
-                                  Why this qty: {material.qtyExplanation}
+                                  {material.qtyExplanation}
                                 </p>
                               ) : null}
                               {material.alternatives.length > 0 ? (

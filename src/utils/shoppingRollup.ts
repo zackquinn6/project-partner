@@ -348,7 +348,7 @@ export function buildShoppingRollup(params: {
         if (detail.wasteFactor != null) wasteFactor = detail.wasteFactor;
         if (detail.scopeAmount != null) scopeAmount = detail.scopeAmount;
         if (detail.coverageUnit != null) coverageUnit = detail.coverageUnit;
-        explanations.push(detail.explanation);
+        if (detail.explanation != null) explanations.push(detail.explanation);
       }
       const buyQuantity = packSize != null ? Math.ceil(needed / packSize) : needed;
       if (!(buyQuantity > 0)) {
@@ -362,7 +362,7 @@ export function buildShoppingRollup(params: {
         wasteFactor,
         scopeAmount,
         coverageUnit,
-        explanation: explanations.join(' | '),
+        explanation: explanations.length > 0 ? explanations.join('; ') : null,
       };
       return { quantity: buyQuantity, quantityError: null, quantityDetail: detail, materialData: data };
     } catch (error) {

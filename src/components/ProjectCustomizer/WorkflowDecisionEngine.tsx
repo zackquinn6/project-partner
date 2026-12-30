@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Badge } from '../ui/badge';
-import { ScrollArea } from '../ui/scroll-area';
 import { Checkbox } from '../ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '../ui/radio-group';
 import { Label } from '../ui/label';
@@ -141,19 +140,19 @@ export const WorkflowDecisionEngine: React.FC<WorkflowDecisionEngineProps> = ({
 
   return (
     <>
-      <ScrollArea className="h-full">
-        <div className={`space-y-6 ${isMobile ? 'px-1' : 'p-6'}`}>
+      <div className="min-w-0">
+        <div className={`space-y-6 ${isMobile ? '' : 'p-6'}`}>
           <div className="mb-6 text-center">
             <h3 className="mb-2 text-base font-semibold">Workflow Decision Points</h3>
           </div>
 
           {phasesWithDecisions?.map(({ phase, alternateGroups, ifNecessaryOps }) => (
             <Card key={phase.id} className="w-full">
-              <CardHeader className={isMobile ? 'pb-3' : ''}>
+              <CardHeader className={isMobile ? 'p-3' : ''}>
                 <CardTitle className="text-sm font-semibold">{phase.name}</CardTitle>
                 {phase.description && <p className="text-sm text-muted-foreground">{phase.description}</p>}
               </CardHeader>
-              <CardContent className="space-y-6">
+              <CardContent className={`space-y-6 ${isMobile ? 'p-3 pt-0' : ''}`}>
                 {alternateGroups.map(([groupKey, group]) => {
                   const isAnswered = Boolean(getSelectedAlternative(phase.id, groupKey));
                   const hasDetail =
@@ -248,13 +247,17 @@ export const WorkflowDecisionEngine: React.FC<WorkflowDecisionEngineProps> = ({
                   );
                 })}
 
+                {ifNecessaryOps.length > 0 ? (
+                <details className="rounded-lg border">
+                  <summary className="min-h-11 cursor-pointer p-3 text-sm font-medium">
+                    Optional work ({ifNecessaryOps.filter((op) => isIfNecessarySelected(phase.id, op.id)).length} of{' '}
+                    {ifNecessaryOps.length} added)
+                  </summary>
+                  <div className="space-y-3 border-t p-3">
                 {ifNecessaryOps.map((operation) => (
-                  <div key={operation.id} className={`border rounded-lg ${isMobile ? 'p-3' : 'p-4'}`}>
-                    <div className={`flex items-start gap-3 ${isMobile ? 'flex-col sm:flex-row' : ''}`}>
-                      <div className={`${isMobile ? 'self-start' : 'mt-0.5'}`}>
-                        <CheckCircle2 className="w-5 h-5 text-success" />
-                      </div>
-                      <div className="flex-1">
+                  <div key={operation.id}>
+                    <div className="flex items-start gap-3">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-start space-x-3">
                           <Checkbox
                             id={operation.id}
@@ -292,6 +295,9 @@ export const WorkflowDecisionEngine: React.FC<WorkflowDecisionEngineProps> = ({
                     </div>
                   </div>
                 ))}
+                  </div>
+                </details>
+                ) : null}
               </CardContent>
             </Card>
           ))}
@@ -308,7 +314,7 @@ export const WorkflowDecisionEngine: React.FC<WorkflowDecisionEngineProps> = ({
             </Card>
           )}
         </div>
-      </ScrollArea>
+      </div>
 
       <Dialog open={Boolean(detailTarget)} onOpenChange={(open) => !open && setDetailTarget(null)}>
         <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto sm:max-w-xl">

@@ -72,7 +72,6 @@ export function SpaceQualityConcernPanel({
   }, [projectRunId, projectIds.join('|')]);
 
   const requiredGoal = spaceConcernRequiresHigherRunGoal(runGoal, spaces);
-  const hostBundle = bundles.find((b) => b.projectId === hostProjectId) ?? bundles[0];
 
   const photosFor = (goal: QualityGoal): string[] => {
     const urls: string[] = [];
@@ -170,12 +169,7 @@ export function SpaceQualityConcernPanel({
                         />
                       ))}
                     </div>
-                  ) : (
-                    <p className="text-xs text-destructive">
-                      Finish photos for {option.label} are missing
-                      {hostBundle ? ` on ${hostBundle.projectName}` : ''}.
-                    </p>
-                  )}
+                  ) : null}
                 </Label>
               );
             })}

@@ -29,7 +29,8 @@ export type ComputedMaterialQuantity = {
   wasteFactor: number | null;
   scopeAmount: number | null;
   coverageUnit: string | null;
-  explanation: string;
+  /** Null when the quantity is just the number the plan states. */
+  explanation: string | null;
 };
 
 function positiveOrNull(value: unknown): number | null {
@@ -141,7 +142,6 @@ export function computeMaterialQuantity(params: {
   let baseQuantity: number | null = null;
   let scopeAmount: number | null = null;
   let wasteFactor: number | null = null;
-  let mode: string;
 
   if (coverage != null) {
     if (!coverageUnit) {
@@ -155,7 +155,6 @@ export function computeMaterialQuantity(params: {
     const storedWaste = wasteFactorForMaterial(params.material.wasteFactor);
     wasteFactor = storedWaste;
     needed = storedWaste != null ? (scopeAmount / coverage) * (1 + storedWaste) : scopeAmount / coverage;
-    mode = `scope ${scopeAmount} ${coverageUnit} / coverage ${coverage}`;
   } else {
     if (params.lineQuantities.length === 0) {
       throw new Error(`No quantities were recorded for ${params.materialName}.`);
@@ -169,7 +168,6 @@ export function computeMaterialQuantity(params: {
     }
     baseQuantity = sum;
     needed = sum;
-    mode = `stated quantity ${sum}`;
   }
 
   const buyQuantity = packSize != null ? Math.ceil(needed / packSize) : needed;
@@ -177,11 +175,14 @@ export function computeMaterialQuantity(params: {
     throw new Error(`Calculated quantity for ${params.materialName} is not positive.`);
   }
 
-  const explanation = [
-    mode,
-    wasteFactor != null ? `+${Math.round(wasteFactor * 100)}% waste -> ${needed.toFixed(2)}` : `-> ${needed.toFixed(2)}`,
-    packSize != null ? `/ pack ${packSize} -> ${buyQuantity}` : `-> ${buyQuantity}`,
-  ].join('; ');
+  const parts: string[] = [];
+  if (scopeAmount != null) parts.push(`${scopeAmount} ${coverageUnit} to cover, ${coverage} ${coverageUnit} each`);
+  if (wasteFactor != null) parts.push(`${Math.round(wasteFactor * 100)}% extra for waste`);
+  if (packSize != null && packSize > 1) {
+    if (scopeAmount == null) parts.push(`${needed} needed`);
+    parts.push(`sold in packs of ${packSize}`);
+  }
+  const explanation = parts.length > 0 ? parts.join(', ') : null;
 
   return {
     baseQuantity,

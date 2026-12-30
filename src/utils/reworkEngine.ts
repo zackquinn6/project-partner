@@ -122,23 +122,23 @@ export function buildRecoveryPlan(triageType: TriageType): RecoveryPlan {
       };
     case 'missing_tools':
       return {
-        summary: 'Mark this step incomplete and open tool access / rentals so you can get what you need.',
+        summary: 'Mark this step incomplete until you have the tool.',
         severity: 'minor',
         actions: ['reopen_step', 'open_tool_rentals', 'schedule_slip'],
         userSteps: [
           'Reopen this step until the tool is available',
-          'Check owned tools or rentals',
+          'Check the tools you own or can borrow',
           'Expect your schedule to slip until the tool is ready',
         ],
       };
     case 'tool_malfunction':
       return {
-        summary: 'Pause this step, find an alternate or rental, then resume.',
+        summary: 'Pause this step, find a working replacement, then resume.',
         severity: 'critical',
         actions: ['reopen_step', 'open_tool_rentals', 'schedule_slip'],
         userSteps: [
           'Stop using the failed tool',
-          'Find an alternate or rental',
+          'Find a working replacement',
           'Resume the step when you have a working tool',
         ],
       };

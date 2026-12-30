@@ -439,7 +439,7 @@ export const SchedulerWizard: React.FC<SchedulerWizardProps> = ({
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>
-            <div className="grid min-w-0 grid-cols-3 gap-2">
+            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
               <Button
                 variant={scheduleTempo === 'fast_track' ? 'default' : 'outline'}
                 size="sm"

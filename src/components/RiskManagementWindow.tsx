@@ -222,32 +222,6 @@ function riskRadarPlannedScheduleLabel(projectRun: ProjectRun): string | null {
   return latest ? format(latest, 'MMM d, yyyy') : null;
 }
 
-/** Sum of budget line items when the Budget tool has produced a plan. */
-function riskRadarPlannedBudgetLabel(projectRun: ProjectRun): string | null {
-  const items = projectRun.budget_data?.lineItems;
-  if (!Array.isArray(items) || items.length === 0) return null;
-
-  let sum = 0;
-  let hasAmount = false;
-  for (const item of items) {
-    if (!item) continue;
-    const amount =
-      typeof item.budgetedAmount === 'number'
-        ? item.budgetedAmount
-        : Number.parseFloat(String(item.budgetedAmount ?? ''));
-    if (Number.isNaN(amount)) continue;
-    sum += amount;
-    hasAmount = true;
-  }
-  if (!hasAmount) return null;
-
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0,
-  }).format(sum);
-}
-
 interface Risk {
   id: string;
   risk: string; // Maps to risk_title in DB
@@ -843,14 +817,9 @@ function RiskFocusDashboard({
   const { high, medium, low } = riskFocusSeverityCounts(risks);
   const name = projectDisplayName?.trim() || null;
   const showGoals = Boolean(projectRun);
-  const scheduleLabel = projectRun
-    ? riskRadarPlannedScheduleLabel(projectRun) ??
-      riskRadarGoalDateLabel(projectRun.initial_timeline)
-    : null;
-  const budgetLabel = projectRun
-    ? riskRadarPlannedBudgetLabel(projectRun) ??
-      riskRadarBudgetLabel(projectRun.initial_budget)
-    : null;
+  const scheduleLabel = projectRun ? riskRadarGoalDateLabel(projectRun.initial_timeline) : null;
+  const plannedFinishLabel = projectRun ? riskRadarPlannedScheduleLabel(projectRun) : null;
+  const budgetLabel = projectRun ? riskRadarBudgetLabel(projectRun.initial_budget) : null;
   const qualityGoal =
     projectRun
       ? parseQualityGoalColumn(projectRun.initial_quality_goal) ?? null
@@ -1024,6 +993,16 @@ function RiskFocusDashboard({
   );
   const goalMetricClass =
     'min-w-0 break-words text-center font-display text-xs font-semibold leading-tight text-foreground sm:text-sm sm:leading-none';
+  const scheduleGoalMetric = (
+    <div className={goalMetricClass}>
+      <div>{scheduleLabel ? `By ${scheduleLabel}` : '-'}</div>
+      {plannedFinishLabel ? (
+        <div className="text-[10px] font-normal leading-tight text-muted-foreground">
+          Planned {plannedFinishLabel}
+        </div>
+      ) : null}
+    </div>
+  );
 
   const goalLightProps = (dimension: RiskDimension) => {
     const rollup = rollups[dimension];
@@ -1201,16 +1180,10 @@ function RiskFocusDashboard({
                           onClick={openScheduleGoal}
                           aria-label="Change schedule goal or open Schedule"
                         >
-                          <div className={goalMetricClass}>
-                            {scheduleLabel ? `By ${scheduleLabel}` : '-'}
-                          </div>
+                          {scheduleGoalMetric}
                         </button>
                       ) : (
-                        <div className={goalMetricShellClass}>
-                          <div className={goalMetricClass}>
-                            {scheduleLabel ? `By ${scheduleLabel}` : '-'}
-                          </div>
-                        </div>
+                        <div className={goalMetricShellClass}>{scheduleGoalMetric}</div>
                       )}
                       {goalStatusFooter('schedule')}
                     </div>
@@ -1538,7 +1511,7 @@ function RiskFocusDashboard({
                     key={option.value}
                     htmlFor={`risk-radar-quality-${option.value}`}
                     className={cn(
-                      'flex cursor-pointer items-center justify-center rounded-md border px-2 py-2 text-sm font-medium transition-colors',
+                      'relative flex cursor-pointer items-center justify-center rounded-md border px-2 py-2 text-sm font-medium transition-colors',
                       draftQualityGoal === option.value
                         ? 'border-primary bg-primary/10 text-primary'
                         : 'border-border bg-background text-muted-foreground hover:bg-muted/40',
@@ -1735,6 +1708,8 @@ function RiskRadarEditVisibilityMenu({
 interface RiskManagementWindowProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Called on Save and Close only, so Cancel never completes the planning tool. */
+  onPlanningToolSaved?: () => void;
   projectId?: string; // Template project ID (for admin editing)
   projectRunId?: string; // Project run ID (for user viewing/editing)
   mode?: 'template' | 'run'; // 'template' for admin editing templates, 'run' for user editing runs
@@ -1762,6 +1737,7 @@ export function RiskManagementWindow({
   workflowEditorRiskRadar = false,
   templateProjectDisplayName,
   planningWizardToolPresentation = false,
+  onPlanningToolSaved,
 }: RiskManagementWindowProps) {
   const { user } = useAuth();
   const { isAdmin } = useUserRole();
@@ -2939,6 +2915,7 @@ export function RiskManagementWindow({
                     `${unhandledHigh.length} high ${unhandledHigh.length === 1 ? 'uncertainty has' : 'uncertainties have'} no handling plan yet.`
                   );
                 }
+                onPlanningToolSaved?.();
                 onOpenChange(false);
               }}
             />

@@ -1,6 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { finishDateFromScheduleEventsBlob } from '@/utils/estimatedFinishDate';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -35,8 +34,6 @@ import { CommunicationPlanStep } from './PlanningWizardSteps/CommunicationPlanSt
 import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 import { useUserRole } from '@/hooks/useUserRole';
 import { parseCustomizationDecisions, isScopeReadyForWorkflow } from '@/utils/customizationDecisions';
-import { supabase } from '@/integrations/supabase/client';
-import { projectRunFromSupabaseRow } from '@/utils/projectRunFromSupabaseRow';
 import type { ProjectRun } from '@/interfaces/ProjectRun';
 import { ProjectPlanningCountdownBanner } from '@/components/ProjectPlanningCountdownBanner';
 import { PlanningJourneyHeader } from '@/components/PlanningJourneyHeader';
@@ -80,8 +77,6 @@ interface ProjectPlanningWizardProps {
   onOpenAssumptions?: (options?: { fromPlanningWizard?: boolean; onComplete?: () => void }) => void;
   /** Persist workflow step completion + outputs when the user finishes every wizard step */
   onWorkflowFullyComplete?: (selectedTools: PlanningToolId[]) => void | Promise<void>;
-  /** `fullscreen` = same shell as project kickoff (desktop). `dialog` = modal (e.g. mobile). */
-  layout?: 'dialog' | 'fullscreen';
 }
 
 export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
@@ -99,7 +94,6 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
   onOpenWasteRemoval,
   onOpenAssumptions,
   onWorkflowFullyComplete,
-  layout = 'dialog',
 }) => {
   const { currentProjectRun, updateProjectRun } = useProject();
   const {
@@ -177,31 +171,14 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     const prevSig = [...rawIds].sort().join(',');
     const nextSig = [...normalized].sort().join(',');
     if (prevSig === nextSig) return;
-    void (async () => {
-      const { data, error } = await supabase
-        .from('project_runs')
-        .select('*')
-        .eq('id', currentProjectRun.id)
-        .single();
-      if (error || !data) {
-        console.error('Could not reload the run before saving planning tools:', error);
-        return;
-      }
-      const freshRun = projectRunFromSupabaseRow(data as Record<string, unknown>);
-      if (!freshRun) {
-        console.error('Could not map the run before saving planning tools.');
-        return;
-      }
-      const freshDecisions = parseCustomizationDecisions(freshRun.customization_decisions);
-      void updateProjectRun({
-        ...freshRun,
-        customization_decisions: {
-          ...freshDecisions,
-          selected_planning_tools: normalized,
-        } as ProjectRun['customization_decisions'],
-        updatedAt: new Date(),
-      });
-    })();
+    void updateProjectRun((current) => ({
+      ...current,
+      customization_decisions: {
+        ...parseCustomizationDecisions(current.customization_decisions),
+        selected_planning_tools: normalized,
+      } as ProjectRun['customization_decisions'],
+      updatedAt: new Date(),
+    }));
   }, [
     open,
     currentProjectRun?.id,
@@ -258,32 +235,15 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       const toolIds = wizardSteps
         .map((s, idx) => (nextCompleted.has(idx) ? s.toolId : null))
         .filter((id): id is PlanningToolId => typeof id === 'string');
-      void (async () => {
-        const { data, error } = await supabase
-          .from('project_runs')
-          .select('*')
-          .eq('id', currentProjectRun.id)
-          .single();
-        if (error || !data) {
-          console.error('Could not reload the run before saving planning progress:', error);
-          return;
-        }
-        const freshRun = projectRunFromSupabaseRow(data as Record<string, unknown>);
-        if (!freshRun) {
-          console.error('Could not map the run before saving planning progress.');
-          return;
-        }
-        const decisions = parseCustomizationDecisions(freshRun.customization_decisions);
-        void updateProjectRun({
-          ...freshRun,
-          customization_decisions: {
-            ...decisions,
-            planning_wizard_completed_tools: toolIds,
-            ...(markFirstPass ? { planning_wizard_first_pass_completed: true } : {}),
-          } as ProjectRun['customization_decisions'],
-          updatedAt: new Date(),
-        });
-      })();
+      void updateProjectRun((current) => ({
+        ...current,
+        customization_decisions: {
+          ...parseCustomizationDecisions(current.customization_decisions),
+          planning_wizard_completed_tools: toolIds,
+          ...(markFirstPass ? { planning_wizard_first_pass_completed: true } : {}),
+        } as ProjectRun['customization_decisions'],
+        updatedAt: new Date(),
+      }));
     },
     [currentProjectRun, updateProjectRun, wizardSteps]
   );
@@ -365,31 +325,14 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
 
   const markPlanningWizardFirstPassComplete = useCallback(() => {
     if (!currentProjectRun || planningWizardFirstPassCompleted) return;
-    void (async () => {
-      const { data, error } = await supabase
-        .from('project_runs')
-        .select('*')
-        .eq('id', currentProjectRun.id)
-        .single();
-      if (error || !data) {
-        console.error('Could not reload the run before saving first-pass completion:', error);
-        return;
-      }
-      const freshRun = projectRunFromSupabaseRow(data as Record<string, unknown>);
-      if (!freshRun) {
-        console.error('Could not map the run before saving first-pass completion.');
-        return;
-      }
-      const decisions = parseCustomizationDecisions(freshRun.customization_decisions);
-      void updateProjectRun({
-        ...freshRun,
-        customization_decisions: {
-          ...decisions,
-          planning_wizard_first_pass_completed: true,
-        } as ProjectRun['customization_decisions'],
-        updatedAt: new Date(),
-      });
-    })();
+    void updateProjectRun((current) => ({
+      ...current,
+      customization_decisions: {
+        ...parseCustomizationDecisions(current.customization_decisions),
+        planning_wizard_first_pass_completed: true,
+      } as ProjectRun['customization_decisions'],
+      updatedAt: new Date(),
+    }));
   }, [currentProjectRun, planningWizardFirstPassCompleted, updateProjectRun]);
 
   const openPlanningTool = useCallback(
@@ -772,31 +715,14 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
       }
       const next = Array.from(currentSet);
       setLocalSelectedTools(next);
-      void (async () => {
-        const { data, error } = await supabase
-          .from('project_runs')
-          .select('*')
-          .eq('id', currentProjectRun.id)
-          .single();
-        if (error || !data) {
-          console.error('Could not reload the run before saving planning tool selection:', error);
-          return;
-        }
-        const freshRun = projectRunFromSupabaseRow(data as Record<string, unknown>);
-        if (!freshRun) {
-          console.error('Could not map the run before saving planning tool selection.');
-          return;
-        }
-        const freshDecisions = parseCustomizationDecisions(freshRun.customization_decisions);
-        void updateProjectRun({
-          ...freshRun,
-          customization_decisions: {
-            ...freshDecisions,
-            selected_planning_tools: next,
-          } as ProjectRun['customization_decisions'],
-          updatedAt: new Date(),
-        });
-      })();
+      void updateProjectRun((current) => ({
+        ...current,
+        customization_decisions: {
+          ...parseCustomizationDecisions(current.customization_decisions),
+          selected_planning_tools: next,
+        } as ProjectRun['customization_decisions'],
+        updatedAt: new Date(),
+      }));
     },
     [
       currentProjectRun,
@@ -938,14 +864,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     }
   };
 
-  const currentStepPurpose =
-    wizardPhase === 'confirm'
-      ? 'Review your project plan'
-      : wizardSteps[currentStep]?.description?.trim() ||
-        wizardSteps[currentStep]?.title ||
-        '';
-
-  if (layout === 'fullscreen' && !open) {
+  if (!open) {
     return null;
   }
 
@@ -972,7 +891,7 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
         <Button
           type="button"
           variant="outline"
-          className={exitButtonClass}
+          className={cn(exitButtonClass, 'whitespace-normal leading-tight')}
           onClick={() => goToPlanningStep(0)}
         >
           Return to Planning
@@ -1097,10 +1016,10 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
 
   const shell = (
     <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-2 overflow-hidden p-2 sm:gap-3 sm:p-3 md:h-[min(800px,calc(100dvh-5rem))] md:min-h-[min(800px,calc(100dvh-5rem))]">
-      <div className="flex shrink-0 items-center justify-between gap-2">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 sm:flex-nowrap">
         <PlanningJourneyHeader
           activeStage="plan"
-          className="min-w-0 flex-1"
+          className="min-w-0 basis-full sm:flex-1 sm:basis-0"
           onDiscoverClick={onReturnToKickoff}
         />
         {open && currentProjectRun ? (
@@ -1385,15 +1304,9 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
             </div>
           </div>
 
-          <div className="border-t border-border/60 pt-1.5">
+          <div className="hidden border-t border-border/60 pt-1.5 sm:block">
             <div className="flex items-center justify-between gap-2">
-              {currentStepPurpose ? (
-                <p className="min-w-0 flex-1 text-xs text-muted-foreground sm:text-sm">
-                  {currentStepPurpose}
-                </p>
-              ) : (
-                <div className="min-w-0 flex-1" />
-              )}
+              <div className="min-w-0 flex-1" />
               <div className="hidden shrink-0 sm:flex sm:items-center sm:justify-end sm:gap-1.5">
                 <Button
                   type="button"
@@ -1437,23 +1350,11 @@ export const ProjectPlanningWizard: React.FC<ProjectPlanningWizardProps> = ({
     </div>
   );
 
-  if (layout === 'fullscreen') {
-    return (
-      <div className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
-        <span className="sr-only">Planning Studio</span>
-        {shell}
-      </div>
-    );
-  }
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[100dvh] max-h-[100dvh] w-[calc(100vw-1rem)] max-w-6xl flex-col gap-0 overflow-hidden border-0 p-0 sm:w-full md:h-[min(100dvh,56rem)] md:max-h-[min(100dvh,56rem)] md:max-w-6xl md:rounded-lg md:border [&>button]:hidden">
-        <DialogTitle className="sr-only">Planning Studio</DialogTitle>
-        <DialogDescription className="sr-only">Iterate planning tools, review your Planning Summary, then start your project</DialogDescription>
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">{shell}</div>
-      </DialogContent>
-    </Dialog>
+    <div className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
+      <span className="sr-only">Planning Studio</span>
+      {shell}
+    </div>
   );
 };
 

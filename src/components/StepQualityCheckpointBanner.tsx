@@ -65,7 +65,7 @@ export function StepQualityCheckpointBanner({
   const allowanceLines = outputs
     .map((output: Output) => {
       const resolved = resolveOutputAllowance(output, goal, {
-        requireByQuality: lastChance || Boolean(output.allowancesByQuality),
+        requireByQuality: Boolean(output.allowancesByQuality),
       });
       return { output, resolved };
     })

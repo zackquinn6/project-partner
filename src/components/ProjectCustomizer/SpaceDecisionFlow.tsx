@@ -126,7 +126,7 @@ export const SpaceDecisionFlow: React.FC<SpaceDecisionFlowProps> = ({
     <div className="space-y-8">
       {spaces.map((space) => (
         <Card key={space.id} className="border-2">
-          <CardHeader>
+          <CardHeader className="p-3 md:p-6">
             <CardTitle className="flex items-center justify-between text-base font-semibold">
               <div className="flex items-center gap-2">
                 <span>{space.space_name}</span>
@@ -165,7 +165,7 @@ export const SpaceDecisionFlow: React.FC<SpaceDecisionFlowProps> = ({
               </div>
             )}
           </CardHeader>
-          <CardContent>
+          <CardContent className="p-3 pt-0 md:p-6 md:pt-0">
             <WorkflowDecisionEngine
               projectRun={projectRun}
               onStandardDecision={handleStandardDecision(space.id)}

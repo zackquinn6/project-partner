@@ -102,9 +102,9 @@ export function PhaseCompletionPopup({
             <CheckCircle className="w-5 h-5 text-success" />
             Complete Phase: {phase.name}
           </DialogTitle>
-          <DialogDescription>
-            Please complete all remaining outputs from this phase before marking it as complete.
-          </DialogDescription>
+          {!allOutputsComplete ? (
+            <DialogDescription>Check off what is left to finish this phase.</DialogDescription>
+          ) : null}
         </DialogHeader>
 
         <div className="space-y-4">
@@ -115,9 +115,6 @@ export function PhaseCompletionPopup({
                   <CheckCircle className="w-5 h-5" />
                   <span className="font-medium">All outputs completed!</span>
                 </div>
-                <p className="text-sm text-success mt-1">
-                  You can now mark this phase as complete.
-                </p>
               </CardContent>
             </Card>
           ) : (
@@ -129,9 +126,6 @@ export function PhaseCompletionPopup({
                     {incompleteOutputs.length} output{incompleteOutputs.length !== 1 ? 's' : ''} remaining
                   </span>
                 </div>
-                <p className="text-sm text-warning-soft">
-                  Complete all outputs below to finish this phase.
-                </p>
               </CardContent>
             </Card>
           )}

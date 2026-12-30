@@ -1,9 +1,8 @@
 import { addDays } from 'date-fns';
 import { ProjectRun } from '@/interfaces/ProjectRun';
-import { Project, Phase } from '@/interfaces/Project';
-import { autoRegenerateSchedule } from '@/utils/autoScheduleRegeneration';
+import { autoRegenerateSchedule, type ScheduleRefreshResult } from '@/utils/autoScheduleRegeneration';
 import { finishDateFromScheduleEventsBlob, formatEstimatedFinishDate } from '@/utils/estimatedFinishDate';
-import { supabase } from '@/integrations/supabase/client';
+import type { ProjectRunUpdate } from '@/contexts/ProjectActionsContext';
 
 export type ScheduleDelta = {
   previousFinish: Date | null;
@@ -13,6 +12,7 @@ export type ScheduleDelta = {
   slipped: boolean;
   daysDelta: number | null;
   summary: string;
+  refreshed: ScheduleRefreshResult;
 };
 
 function latestFinishFromEvents(scheduleEvents: unknown): Date | null {
@@ -20,18 +20,16 @@ function latestFinishFromEvents(scheduleEvents: unknown): Date | null {
 }
 
 /**
- * Slip the living schedule after a rework/delay: push plan end by buffer days,
- * regenerate remaining work, and return an old→new finish delta.
+ * Reschedule remaining work after a rework or delay and return the old and new finish.
+ * Without a saved schedule, only the planned end moves, by the buffer days.
  */
 export async function applyScheduleSlip(params: {
   projectRun: ProjectRun;
-  project: Project;
-  workflowPhases: Phase[];
   completedSteps: Set<string> | string[];
-  updateProjectRun: (run: ProjectRun) => Promise<void> | void;
+  updateProjectRun: (update: ProjectRunUpdate) => Promise<void> | void;
   bufferDays?: number;
 }): Promise<ScheduleDelta | null> {
-  const { projectRun, project, workflowPhases, updateProjectRun } = params;
+  const { projectRun, updateProjectRun } = params;
   const completed =
     params.completedSteps instanceof Set
       ? params.completedSteps
@@ -43,52 +41,23 @@ export async function applyScheduleSlip(params: {
     ? new Date(projectRun.planEndDate)
     : previousFinish || addDays(new Date(), 14);
   const slippedTarget = addDays(baseTarget, bufferDays);
+  let nextFinish: Date | null = previousFinish;
 
-  const slippedRun: ProjectRun = {
-    ...projectRun,
-    planEndDate: slippedTarget,
-    updatedAt: new Date(),
-  };
-
-  await updateProjectRun(slippedRun);
-
-  const hasExistingSchedule = Boolean(
-    (projectRun.schedule_events as { events?: unknown[] } | null)?.events?.length
-  );
-
-  let nextFinish: Date | null = slippedTarget;
-  let nextSchedule = projectRun.schedule_events;
-
-  if (hasExistingSchedule) {
-    const regenerated = await autoRegenerateSchedule(
-      slippedRun,
-      project,
-      workflowPhases,
-      completed,
-      'slip'
-    );
-    if (regenerated) {
-      const { data } = await supabase
-        .from('project_runs')
-        .select('schedule_events, first_schedule_finish_at')
-        .eq('id', projectRun.id)
-        .maybeSingle();
-      if (data?.schedule_events) {
-        nextSchedule = data.schedule_events as ProjectRun['schedule_events'];
-        nextFinish = latestFinishFromEvents(nextSchedule) || slippedTarget;
-        await updateProjectRun({
-          ...slippedRun,
-          schedule_events: nextSchedule,
-          planEndDate: slippedTarget,
-          firstScheduleFinishAt: data.first_schedule_finish_at
-            ? new Date(data.first_schedule_finish_at)
-            : slippedRun.firstScheduleFinishAt,
-          updatedAt: new Date(),
-        });
-      }
-    }
-  } else {
+  const refreshed = await autoRegenerateSchedule({
+    projectRun,
+    completedSteps: completed,
+    updateProjectRun: async (update) => {
+      await updateProjectRun((current) => {
+        const next = typeof update === 'function' ? update(current) : update;
+        nextFinish = latestFinishFromEvents(next.schedule_events);
+        return next;
+      });
+    },
+    source: 'slip',
+  });
+  if (refreshed === 'not-ready') {
     nextFinish = slippedTarget;
+    await updateProjectRun((current) => ({ ...current, planEndDate: slippedTarget, updatedAt: new Date() }));
   }
 
   const previousLabel = previousFinish
@@ -103,6 +72,7 @@ export async function applyScheduleSlip(params: {
       : bufferDays;
 
   return {
+    refreshed,
     previousFinish,
     nextFinish,
     previousLabel,

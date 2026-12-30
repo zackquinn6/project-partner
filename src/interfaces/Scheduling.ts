@@ -101,6 +101,10 @@ export interface ScheduledTask {
   status: TaskStatus;
   bufferApplied: number; // Percentage buffer added
   isManualEdit?: boolean;
+  /** Hands-on sessions. Empty for waits such as curing, and for tasks with no work time. */
+  workBlocks: Array<{ start: Date; end: Date }>;
+  /** Time passes but nobody works, such as thinset curing. */
+  isWait: boolean;
 }
 
 export interface SchedulingResult {

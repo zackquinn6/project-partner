@@ -445,9 +445,11 @@ export const PhaseBrowser: React.FC<PhaseBrowserProps> = ({
                           </div>
                         </CardHeader>
                         <CardContent className="pt-0">
-                          <p className={`text-muted-foreground mb-3 ${isMobile ? 'text-sm line-clamp-3' : 'text-sm'}`}>
-                            {phase.description}
-                          </p>
+                          {phase.description ? (
+                            <p className={`text-muted-foreground mb-3 ${isMobile ? 'text-sm line-clamp-3' : 'text-sm'}`}>
+                              {phase.description}
+                            </p>
+                          ) : null}
                           <div className={`flex items-center gap-4 text-xs text-muted-foreground ${isMobile ? 'flex-wrap' : ''}`}>
                             <span className="flex items-center gap-1">
                               <Package className="w-3 h-3" />

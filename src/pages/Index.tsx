@@ -99,7 +99,12 @@ const Index = () => {
   const { projectCatalogEnabled, guestModeEnabled } = useGlobalPublicSettings();
   const { aiRepairEnabled } = useAiFeatureSettings();
   const { isExpertSupportVisible, isToolRentalsVisible } = usePartnerAppSettings();
-  const { accepted: liabilityAccepted, loading: liabilityLoading, refetch: refetchLiability } = useLiabilityAcceptance();
+  const {
+    accepted: liabilityAccepted,
+    error: liabilityError,
+    loading: liabilityLoading,
+    refetch: refetchLiability,
+  } = useLiabilityAcceptance();
   const { isAdmin, loading: roleLoading } = useUserRole();
   const { hasProjectOwnerRole, loading: ownerLoading } = useProjectOwner();
   const showAdminPanel = isAdmin || hasProjectOwnerRole;
@@ -679,6 +684,18 @@ const Index = () => {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <Loader2 className="h-10 w-10 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+  if (liabilityError) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-background p-4 text-center">
+        <p role="alert" className="text-sm text-destructive">
+          Your usage agreement could not be checked: {liabilityError}
+        </p>
+        <Button type="button" onClick={() => void refetchLiability()}>
+          Try again
+        </Button>
       </div>
     );
   }

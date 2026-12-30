@@ -104,6 +104,7 @@ import { PlanningToolWindowHeaderActions } from '@/components/PlanningWizardStep
 import { PlanningToolContextBanner } from '@/components/PlanningWizardSteps/PlanningToolContextBanner';
 import { PlanningToolKeyTakeawayBanner } from '@/components/PlanningWizardSteps/PlanningToolKeyTakeawayBanner';
 import { getPlanningToolById } from '@/components/KickoffSteps/ProjectToolsStep';
+import { loadRunBudgetLines, type RunBudgetLine } from '@/utils/projectBudgetSync';
 import {
   PLANNING_TOOL_PRIMARY_CTA_CLASSNAME,
   PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME,
@@ -336,12 +337,15 @@ export interface CommunicationPlanWindowProps {
   onOpenChange: (open: boolean) => void;
   /** When opened from Planning Studio, quiet inactive section pills. */
   fromPlanningWizard?: boolean;
+  /** Called on Save and Close only, so Cancel never completes the planning tool. */
+  onPlanningToolSaved?: () => void;
 }
 
 export function CommunicationPlanWindow({
   open,
   onOpenChange,
   fromPlanningWizard: _fromPlanningWizard = false,
+  onPlanningToolSaved,
 }: CommunicationPlanWindowProps) {
   const { user } = useAuth();
   const { currentProjectRun } = useProject();
@@ -373,6 +377,8 @@ export function CommunicationPlanWindow({
   const [riskShares, setRiskShares] = useState<RiskShareRow[]>([]);
   const [log, setLog] = useState<LogRow[]>([]);
   const [runRisks, setRunRisks] = useState<RunRiskRow[]>([]);
+  /** Null until loaded, so an update is never drafted without the real budget. */
+  const [budgetLines, setBudgetLines] = useState<RunBudgetLine[] | null>(null);
 
   const [openSection, setOpenSection] = useState<CommunicationPlanSectionKey | null>('this_week');
   const [advancedSub, setAdvancedSub] = useState<AdvancedSubKey>('');
@@ -454,6 +460,18 @@ export function CommunicationPlanWindow({
       }),
     [scheduleItems, disruptionWindows, riskSharesView, stakeholders],
   );
+
+  const nextScheduledUpdate = useMemo(() => {
+    let next: { date: Date; name: string | null } | null = null;
+    for (const item of scheduleItems) {
+      if (!item.next_due_at) continue;
+      const date = new Date(item.next_due_at);
+      if (next && next.date <= date) continue;
+      const person = stakeholders.find((s) => s.id === item.stakeholder_id);
+      next = { date, name: person ? person.display_name : null };
+    }
+    return next;
+  }, [scheduleItems, stakeholders]);
 
   const upcomingEvents = useMemo(
     () => (currentProjectRun ? upcomingScheduleBlocksFromRun(currentProjectRun, 500) : []),
@@ -655,14 +673,15 @@ export function CommunicationPlanWindow({
 
   const buildCtx = useCallback(
     (selectedRisks?: SelectedRiskSnippet[]) => {
-      if (!currentProjectRun) return null;
+      if (!currentProjectRun || !budgetLines) return null;
       return buildDraftContextFromRun(
         currentProjectRun,
+        budgetLines,
         openRisks.map((r) => ({ risk_title: r.risk_title })),
         { selectedRisks },
       );
     },
-    [currentProjectRun, openRisks],
+    [currentProjectRun, budgetLines, openRisks],
   );
 
   const snippetsForShare = (shareId: string): SelectedRiskSnippet[] | undefined => {
@@ -701,14 +720,31 @@ export function CommunicationPlanWindow({
       : undefined;
 
   useEffect(() => {
-    if (composeSubject || composeBody) return;
+    if (!open || !runId) return;
+    let cancelled = false;
+    void loadRunBudgetLines(runId)
+      .then((lines) => {
+        if (!cancelled) setBudgetLines(lines);
+      })
+      .catch((error) => {
+        console.error('Communication plan budget load failed:', error);
+        if (!cancelled) toast.error('Could not load your budget, so updates cannot be drafted yet.');
+      });
+    return () => {
+      cancelled = true;
+      setBudgetLines(null);
+    };
+  }, [open, runId]);
+
+  useEffect(() => {
+    if (composeDirty) return;
     const draft = makeDraft(composeTemplate, selectedComposeStakeholder(), composeLoop?.target ?? null);
     if (!draft) return;
     setComposeSubject(draft.subject);
     setComposeBody(draft.body);
-    // makeDraft closes over current state; refill only while the compose fields are empty.
+    // makeDraft closes over current state. An unedited draft follows the project; an edited one is left alone.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentProjectRun, openRisks, composeTemplate, composeSubject, composeBody]);
+  }, [currentProjectRun, budgetLines, openRisks, composeTemplate, composeStakeholderId, composeLoop, composeDirty]);
 
   const onComposeTemplateChange = (next: TemplateKey) => {
     setComposeTemplate(next);
@@ -1632,7 +1668,10 @@ export function CommunicationPlanWindow({
               <DialogTitle className={PLANNING_TOOL_WINDOW_TITLE_CLASSNAME}>Communication Plan</DialogTitle>
               <PlanningToolWindowHeaderActions
                 onCancel={() => onOpenChange(false)}
-                onSaveAndClose={() => onOpenChange(false)}
+                onSaveAndClose={() => {
+                  onPlanningToolSaved?.();
+                  onOpenChange(false);
+                }}
               />
             </DialogHeader>
             <p className={cn(PLANNING_TOOL_WINDOW_SUBTITLE_CLASSNAME, PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME)}>
@@ -1684,7 +1723,10 @@ export function CommunicationPlanWindow({
             </div>
             <PlanningToolWindowHeaderActions
               onCancel={() => onOpenChange(false)}
-              onSaveAndClose={() => onOpenChange(false)}
+              onSaveAndClose={() => {
+                onPlanningToolSaved?.();
+                onOpenChange(false);
+              }}
             />
           </DialogHeader>
 
@@ -1738,6 +1780,11 @@ export function CommunicationPlanWindow({
                       ) : (
                         <p className="text-sm text-muted-foreground">
                           No updates are due this week.
+                          {nextScheduledUpdate
+                            ? ` Next: ${
+                                nextScheduledUpdate.name ? `${nextScheduledUpdate.name}, ` : ''
+                              }${formatShortDate(nextScheduledUpdate.date)}.`
+                            : ''}
                         </p>
                       )
                     ) : (
@@ -2446,10 +2493,10 @@ export function CommunicationPlanWindow({
           <DialogOverlay className="z-[60]" />
           <DialogPrimitive.Content
             className={cn(
-              'fixed left-[50%] top-[50%] z-[61] w-[min(96vw,440px)] translate-x-[-50%] translate-y-[-50%] rounded-lg border bg-background p-6 shadow-lg',
+              'fixed left-[50%] top-[50%] z-[61] flex max-h-[92dvh] w-[min(96vw,440px)] translate-x-[-50%] translate-y-[-50%] flex-col rounded-lg border bg-background shadow-lg',
             )}
           >
-            <DialogHeader>
+            <DialogHeader className="shrink-0 px-6 pb-2 pt-6">
               <DialogTitle>
                 {editingStakeholder
                   ? 'Edit person'
@@ -2458,7 +2505,7 @@ export function CommunicationPlanWindow({
                     : 'Add person'}
               </DialogTitle>
             </DialogHeader>
-            <div className="space-y-4 py-2">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-2">
               <div className="space-y-2">
                 <Label>Purpose</Label>
                 <Select
@@ -2565,7 +2612,7 @@ export function CommunicationPlanWindow({
                 </div>
               )}
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+            <div className="flex shrink-0 justify-end gap-2 border-t px-6 py-4">
               <Button variant="outline" onClick={() => setStakeFormOpen(false)}>
                 Cancel
               </Button>

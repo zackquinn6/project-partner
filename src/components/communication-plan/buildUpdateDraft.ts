@@ -1,5 +1,8 @@
-import type { Phase } from '@/interfaces/Project';
 import type { ProjectRun } from '@/interfaces/ProjectRun';
+import { finishDateFromScheduleEventsBlob } from '@/utils/estimatedFinishDate';
+import { calculateProjectProgress, getWorkflowStepsCount } from '@/utils/progressCalculation';
+import { budgetLinesHaveMissingPrices, buildBudgetPerformanceTotals } from '@/utils/projectBudget';
+import type { RunBudgetLine } from '@/utils/projectBudgetSync';
 
 export const TEMPLATE_KEYS = [
   'weekly_summary',
@@ -37,14 +40,18 @@ export type SelectedRiskSnippet = {
 
 export interface DraftContext {
   projectDisplayName: string;
-  progressPercent: number | null;
+  progressPercent: number;
   completedStepCount: number;
   totalStepCount: number;
   startDateLabel: string | null;
-  planEndDateLabel: string | null;
+  /** Finish of the saved schedule. Null until the project is scheduled. */
+  plannedFinishLabel: string | null;
+  /** Finish date the homeowner set as the goal. */
+  goalFinishLabel: string | null;
   scheduledEventCount: number;
   upcomingWorkBlocks: ScheduleBlockSummary[];
-  budgetVarianceSummary: string | null;
+  budgetSummary: string | null;
+  overBudget: boolean;
   openRiskCount: number;
   openRiskTitles: string[];
   /** Only risks the user chose to communicate - never the full register dump for outbound. */
@@ -52,15 +59,8 @@ export interface DraftContext {
   stuckSummary?: string | null;
 }
 
-function countStepsInPhases(phases: Phase[] | undefined): number {
-  if (!phases?.length) return 0;
-  let n = 0;
-  for (const p of phases) {
-    for (const op of p.operations ?? []) {
-      n += op.steps?.length ?? 0;
-    }
-  }
-  return n;
+function formatDollars(amount: number): string {
+  return amount.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 }
 
 function formatDate(d: Date | undefined | null): string | null {
@@ -107,13 +107,9 @@ export function upcomingScheduleBlocksFromRun(
 
 export function buildStuckSummary(ctx: DraftContext): string | null {
   const bits: string[] = [];
-  if (
-    ctx.planEndDateLabel &&
-    ctx.progressPercent != null &&
-    ctx.progressPercent < 100
-  ) {
+  if (ctx.plannedFinishLabel && ctx.progressPercent < 100) {
     bits.push(
-      `Target finish is ${ctx.planEndDateLabel} and I'm at about ${ctx.progressPercent}% complete.`,
+      `Planned finish is ${ctx.plannedFinishLabel} and I'm at about ${ctx.progressPercent}% complete.`,
     );
   }
   if (ctx.selectedRisks?.length) {
@@ -123,8 +119,8 @@ export function buildStuckSummary(ctx: DraftContext): string | null {
   } else if (ctx.openRiskTitles.length > 0) {
     bits.push(`Open risk I'm watching: ${ctx.openRiskTitles[0]}.`);
   }
-  if (ctx.budgetVarianceSummary && ctx.budgetVarianceSummary.includes('variance')) {
-    bits.push(ctx.budgetVarianceSummary);
+  if (ctx.overBudget && ctx.budgetSummary) {
+    bits.push(ctx.budgetSummary);
   }
   if (bits.length === 0) return null;
   return bits.join(' ');
@@ -132,6 +128,7 @@ export function buildStuckSummary(ctx: DraftContext): string | null {
 
 export function buildDraftContextFromRun(
   run: ProjectRun,
+  budgetLines: RunBudgetLine[],
   openRisks: { risk_title: string }[],
   options?: { selectedRisks?: SelectedRiskSnippet[] },
 ): DraftContext {
@@ -140,29 +137,29 @@ export function buildDraftContextFromRun(
     run.name?.trim() ||
     'Project';
 
-  const total = countStepsInPhases(run.phases);
-  const completed = Array.isArray(run.completedSteps) ? run.completedSteps.length : 0;
-  const progress =
-    run.progress != null && Number.isFinite(run.progress)
-      ? Math.round(run.progress)
-      : total > 0
-        ? Math.round((completed / total) * 100)
-        : null;
+  const { total, completed } = getWorkflowStepsCount(run);
+  const progress = calculateProjectProgress(run);
 
-  let budgetVarianceSummary: string | null = null;
-  const bd = run.budget_data;
-  if (bd?.lineItems?.length) {
-    let budgeted = 0;
-    let actual = 0;
-    for (const li of bd.lineItems) {
-      budgeted += Number(li.budgetedAmount) || 0;
-      actual += Number(li.actualAmount) || 0;
-    }
-    const delta = actual - budgeted;
-    budgetVarianceSummary =
-      delta === 0
-        ? `Budget tracked: ${bd.lineItems.length} line items; actuals match budgeted totals.`
-        : `Budget tracked: ${bd.lineItems.length} line items; variance vs budgeted: ${delta >= 0 ? '+' : ''}${delta.toFixed(2)} (budgeted ${budgeted.toFixed(2)}, line-item actuals total ${actual.toFixed(2)}).`;
+  let budgetSummary: string | null = null;
+  let overBudget = false;
+  if (budgetLines.length > 0) {
+    const totals = buildBudgetPerformanceTotals({
+      lines: budgetLines,
+      actualEntries: run.budget_data?.actualEntries ?? [],
+      initialBudget: run.initial_budget,
+    });
+    const pricesMissing = budgetLinesHaveMissingPrices(budgetLines);
+    // Spending can only be called over plan once every line has a price.
+    overBudget = !pricesMissing && totals.actual > totals.target;
+    budgetSummary = [
+      pricesMissing
+        ? `Planned so far: ${formatDollars(totals.target)}, with some items still to be priced.`
+        : `Planned: ${formatDollars(totals.target)}.`,
+      `Spent: ${formatDollars(totals.actual)}.`,
+      overBudget ? `That is ${formatDollars(totals.actual - totals.target)} over plan.` : null,
+    ]
+      .filter(Boolean)
+      .join(' ');
   }
 
   const upcomingWorkBlocks = upcomingScheduleBlocksFromRun(run);
@@ -175,10 +172,14 @@ export function buildDraftContextFromRun(
     completedStepCount: completed,
     totalStepCount: total,
     startDateLabel: formatDate(run.startDate),
-    planEndDateLabel: formatDate(run.planEndDate),
+    plannedFinishLabel: formatDate(finishDateFromScheduleEventsBlob(run.schedule_events)),
+    goalFinishLabel: run.initial_timeline
+      ? formatDate(new Date(`${run.initial_timeline.slice(0, 10)}T12:00:00`))
+      : null,
     scheduledEventCount,
     upcomingWorkBlocks,
-    budgetVarianceSummary,
+    budgetSummary,
+    overBudget,
     openRiskCount: openRisks.length,
     openRiskTitles: openRisks.map((r) => r.risk_title).filter(Boolean),
     selectedRisks: options?.selectedRisks,
@@ -249,24 +250,24 @@ export function buildUpdateDraft(
   const lead = audienceLead(audience);
   const focus = audienceFocusBlock(audience, ctx);
   const progressLine =
-    ctx.progressPercent != null && ctx.totalStepCount > 0
+    ctx.totalStepCount > 0
       ? `Progress: about ${ctx.progressPercent}% (${ctx.completedStepCount} of ${ctx.totalStepCount} steps completed).`
-      : ctx.totalStepCount > 0
-        ? `Progress: ${ctx.completedStepCount} of ${ctx.totalStepCount} steps completed.`
-        : 'Progress: step counts are not available for this project yet.';
+      : 'Progress: step counts are not available for this project yet.';
 
   const workBlocks = workBlocksLine(ctx);
   const scheduleLine = [
     ctx.startDateLabel ? `Start: ${ctx.startDateLabel}` : null,
-    ctx.planEndDateLabel ? `Target finish: ${ctx.planEndDateLabel}` : null,
+    ctx.plannedFinishLabel
+      ? `Planned finish: ${ctx.plannedFinishLabel}`
+      : ctx.goalFinishLabel
+        ? `Goal finish: ${ctx.goalFinishLabel}`
+        : null,
     workBlocks,
   ]
     .filter(Boolean)
     .join('\n');
 
-  const budgetBlock = ctx.budgetVarianceSummary
-    ? ctx.budgetVarianceSummary
-    : 'No budget line items are recorded in Project Partner for this run yet.';
+  const budgetBlock = ctx.budgetSummary ? ctx.budgetSummary : 'The budget is not set yet.';
 
   const selectedRisks = selectedRiskBlock(ctx);
   const riskBlock = selectedRisks

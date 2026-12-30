@@ -18,6 +18,9 @@ import type { GeneralProjectChoicesMap } from '@/utils/generalProjectDecisions';
 import { filterSectionRowsForMicroDecisions } from '@/utils/microDecisionVisibility';
 import { responsiveTouchTargets } from '@/utils/responsive';
 import { formatEstimatedFinishDate } from '@/utils/estimatedFinishDate';
+import { isStepCompleted } from '@/utils/projectUtils';
+import { isOutputInQualityScope } from '@/utils/qualityControlSettings';
+import type { Output } from '@/interfaces/Project';
 import {
   StepMustGetRightCallout,
   StepRiskPriorityBadge,
@@ -69,6 +72,8 @@ interface MobileWorkflowViewProps {
   stepPhotoCount?: number;
   onUploadPhoto?: () => void;
   canCompleteStep?: boolean;
+  /** Set on steps measured by amount done, which finish when every room reaches 100%. */
+  onReportProgress?: () => void;
   /** Required gate on the current step was skipped (success guarantee coverage already ended). */
   gateBypassed?: boolean;
   /** Offered only on guarantee-covered runs; skipping a gate ends coverage. */
@@ -80,7 +85,6 @@ interface MobileWorkflowViewProps {
   onProjectNameClick?: () => void;
   onExpertHelpClick?: () => void;
   estimatedFinishDate?: Date | null;
-  estimatedFinishDateLoading?: boolean;
   isKickoffComplete?: boolean;
   projectRun?: ProjectRun | null;
   stageProgressLabel?: string | null;
@@ -120,6 +124,7 @@ export function MobileWorkflowView({
   stepPhotoCount = 0,
   onUploadPhoto,
   canCompleteStep = true,
+  onReportProgress,
   gateBypassed = false,
   onSkipGate,
   onKeysToSuccessClick,
@@ -129,7 +134,6 @@ export function MobileWorkflowView({
   onProjectNameClick,
   onExpertHelpClick,
   estimatedFinishDate = null,
-  estimatedFinishDateLoading = false,
   isKickoffComplete = false,
   projectRun = null,
   stageProgressLabel = null,
@@ -166,29 +170,30 @@ export function MobileWorkflowView({
     }
   }, [currentStepIndex]);
 
-  const isStepCompleted = completedSteps.has(currentStep?.id);
+  const stepDone =
+    !!currentStep && isStepCompleted(completedSteps, currentStep.id, currentStep.spaceId);
   const canMoveNext = currentStepIndex < totalSteps - 1;
   const canMovePrevious = currentStepIndex > 0;
 
   const stepOutputs = currentStep?.outputs || [];
   const checkedForStep = checkedOutputs[currentStep?.id] || new Set<string>();
-  const requiredOutputs = requireAllOutputs
-    ? stepOutputs.filter((o: { type?: string }) => o.type && o.type !== 'none')
-    : stepOutputs.filter((o: { type?: string }) => o.type && o.type !== 'none');
+  const requiredOutputs = stepOutputs.filter((o: Output) =>
+    isOutputInQualityScope(o, requireAllOutputs)
+  );
   const outputsComplete =
     requiredOutputs.length === 0 ||
     requiredOutputs.every((o: { id: string }) => checkedForStep.has(o.id));
   const photosComplete = !requirePhotosPerStep || stepPhotoCount >= 1;
   const qcBlocksComplete =
-    !isStepCompleted && !gateBypassed && (!outputsComplete || !photosComplete);
+    !stepDone && !gateBypassed && (!outputsComplete || !photosComplete);
 
   const handleStepToggle = () => {
-    if (!currentStep?.id) return;
-    if (isStepCompleted) {
-      onStepComplete(currentStep.id);
+    if (!currentStep?.id || stepDone) return;
+    if (qcBlocksComplete || !canCompleteStep) {
       return;
     }
-    if (qcBlocksComplete || !canCompleteStep) {
+    if (onReportProgress) {
+      onReportProgress();
       return;
     }
     onStepComplete(currentStep.id);
@@ -243,6 +248,7 @@ export function MobileWorkflowView({
             variant="ghost"
             size="sm"
             onClick={onBack}
+            aria-label="Back"
             className={`flex-shrink-0 p-0 ${responsiveTouchTargets.icon}`}
           >
             <ArrowLeft className="h-4 w-4" />
@@ -271,7 +277,12 @@ export function MobileWorkflowView({
           
           <Sheet open={isStepListOpen} onOpenChange={setIsStepListOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="sm" className={`flex-shrink-0 p-0 ${responsiveTouchTargets.icon}`}>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="All steps"
+                className={`flex-shrink-0 p-0 ${responsiveTouchTargets.icon}`}
+              >
                 <Menu className="h-4 w-4" />
               </Button>
             </SheetTrigger>
@@ -310,7 +321,7 @@ export function MobileWorkflowView({
             <CardHeader className="pb-2 sm:pb-3 p-3 sm:p-4 md:p-6">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                  {isStepCompleted ? (
+                  {stepDone ? (
                     <CheckCircle className="h-4 w-4 sm:h-5 sm:w-5 text-success flex-shrink-0" />
                   ) : (
                     <Circle className="h-4 w-4 sm:h-5 sm:w-5 text-muted-foreground flex-shrink-0" />
@@ -321,10 +332,10 @@ export function MobileWorkflowView({
                   <StepRiskPriorityBadge summary={currentStepRisk} />
                 </div>
                 <Button
-                  variant={isStepCompleted ? "outline" : "default"}
+                  variant={stepDone ? "outline" : "default"}
                   size="sm"
                   onClick={handleStepToggle}
-                  disabled={qcBlocksComplete}
+                  disabled={stepDone || qcBlocksComplete}
                   className="text-[10px] sm:text-xs min-h-11 h-11 sm:min-h-8 sm:h-8 px-2 sm:px-3 flex-shrink-0"
                   title={
                     qcBlocksComplete
@@ -332,7 +343,7 @@ export function MobileWorkflowView({
                       : undefined
                   }
                 >
-                  {isStepCompleted ? "Undo" : "Complete"}
+                  {stepDone ? 'Completed' : onReportProgress ? 'Report Progress' : 'Complete'}
                 </Button>
               </div>
               <CardTitle className="text-base sm:text-lg leading-tight mt-2">
@@ -343,7 +354,6 @@ export function MobileWorkflowView({
                   {stageProgressLabel}
                 </p>
               ) : null}
-              <StepMustGetRightCallout summary={currentStepRisk} />
               {currentStepIndex !== totalSteps - 1 ? (
                 <div className="mt-3">
                   <StepQualityCheckpointBanner
@@ -402,9 +412,8 @@ export function MobileWorkflowView({
               {stepOutputs.length > 0 && onToggleOutput ? (
                 <div className="mt-3 space-y-2 rounded-lg border bg-muted/30 p-2">
                   <p className="text-xs font-semibold text-foreground">Step checklist</p>
-                  {stepOutputs.map((output: { id: string; name: string; description?: string; type?: string }) => {
-                    const required =
-                      requireAllOutputs && output.type && output.type !== 'none';
+                  {stepOutputs.map((output: Output) => {
+                    const required = isOutputInQualityScope(output, requireAllOutputs);
                     return (
                       <label
                         key={output.id}
@@ -489,8 +498,8 @@ export function MobileWorkflowView({
                         return [...filtered]
                         .sort((a: any, b: any) => {
                           // Sort warnings to top, then tips, then standard
-                          const order = { warning: 0, tip: 1, standard: 2 };
-                          return (order[a.type || 'standard'] || 2) - (order[b.type || 'standard'] || 2);
+                          const rank = (type?: string) => (type === 'warning' ? 0 : type === 'tip' ? 1 : 2);
+                          return rank(a.type) - rank(b.type);
                         })
                         .map((section: any, idx) => (
                         <div
@@ -581,6 +590,8 @@ export function MobileWorkflowView({
                     </>
                   )}
 
+                  <StepMustGetRightCallout summary={currentStepRisk} />
+
                   {/* Special action buttons for specific steps */}
                   {((currentStep.step?.toLowerCase().includes('project') && (currentStep.step?.toLowerCase().includes('plan') || currentStep.step?.toLowerCase().includes('scope'))) ||
                     currentStep.step?.toLowerCase().includes('scheduling')) && (
@@ -646,7 +657,7 @@ export function MobileWorkflowView({
                     <div className="space-y-2">
                       <Label className="text-xs font-medium">Instruction detail</Label>
                       <Select value={instructionLevel} onValueChange={onInstructionLevelChange}>
-                        <SelectTrigger className="h-9 text-xs">
+                        <SelectTrigger className="h-9 text-xs" aria-label="Instruction detail">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -692,13 +703,11 @@ export function MobileWorkflowView({
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <CardContent className="space-y-3 pt-0 p-3 sm:p-4">
-                  {(estimatedFinishDateLoading || estimatedFinishDate) && (
+                  {estimatedFinishDate && (
                     <p className="text-xs text-muted-foreground">
                       Est. finish:{' '}
                       <span className="font-medium text-foreground">
-                        {estimatedFinishDateLoading
-                          ? 'Calculating...'
-                          : formatEstimatedFinishDate(estimatedFinishDate ?? null)}
+                        {formatEstimatedFinishDate(estimatedFinishDate)}
                       </span>
                     </p>
                   )}
@@ -1025,12 +1034,12 @@ function StepsList({ allSteps, currentStepIndex, completedSteps, onNavigateToSte
               </h3>
               <div className="space-y-1">
                 {phaseSteps.map((step) => {
-                  const isCompleted = completedSteps.has(step.id);
+                  const isCompleted = isStepCompleted(completedSteps, step.id, step.spaceId);
                   const isCurrent = step.originalIndex === currentStepIndex;
                   
                   return (
                     <Button
-                      key={step.id}
+                      key={step.originalIndex}
                       variant={isCurrent ? "secondary" : "ghost"}
                       onClick={() => onNavigateToStep(step.originalIndex)}
                       className={`w-full justify-start h-auto p-2 sm:p-3 text-left ${

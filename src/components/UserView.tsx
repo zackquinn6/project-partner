@@ -129,7 +129,6 @@ import { useMembership } from '@/contexts/MembershipContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { UpgradePrompt } from './UpgradePrompt';
 import { markOrderingStepIncompleteIfNeeded, extractProjectToolsAndMaterials } from '@/utils/shoppingUtils';
-import { shoppingPlanSeed } from '@/utils/shoppingPlan';
 import { loadUserOwnedTools, OwnedToolRecord } from '@/utils/ownedToolsMatching';
 import { applyScheduleSlip } from '@/utils/scheduleSlip';
 import { ProjectCompletionHandler } from './ProjectCompletionHandler';
@@ -162,7 +161,6 @@ import { useQcAdminSettings } from '@/hooks/useQcAdminSettings';
 import { isRiskFocusRun } from '@/utils/projectRunRiskFocus';
 import { 
   formatEstimatedFinishDate,
-  shouldRefreshEstimatedFinishDate
 } from '@/utils/estimatedFinishDate';
 import { 
   shouldRegenerateSchedule,
@@ -317,9 +315,12 @@ export default function UserView({
   const [spacesLoading, setSpacesLoading] = useState(false);
   
   // Estimated finish date state
-  const [estimatedFinishDate, setEstimatedFinishDate] = useState<Date | null>(null);
-  const [estimatedFinishDateLoading, setEstimatedFinishDateLoading] = useState(false);
-  const [lastFinishDateRefresh, setLastFinishDateRefresh] = useState<Date | null>(null);
+  const estimatedFinishDate = React.useMemo(
+    () => finishDateFromScheduleEventsBlob(currentProjectRun?.schedule_events),
+    [currentProjectRun?.schedule_events]
+  );
+  /** Last automatic schedule check, so one that cannot be updated is not retried on every save. */
+  const scheduleCheckRef = useRef<{ runId: string; at: number } | null>(null);
   
   // Something Wrong? / rework triage
   const [issueReportOpen, setIssueReportOpen] = useState(false);
@@ -389,12 +390,15 @@ export default function UserView({
   const [projectSchedulerOpen, setProjectSchedulerOpen] = useState(false);
   const [changeManagementOpen, setChangeManagementOpen] = useState(false);
   const [projectPlanningWizardOpen, setProjectPlanningWizardOpen] = useState(false);
+  /** Room steps only carry their room once these load, so resuming waits for them. */
+  const [spacesLoadedRunId, setSpacesLoadedRunId] = useState<string | null>(null);
+  const resumedRunIdRef = useRef<string | null>(null);
   /** Re-open Kickoff from Planning Studio even after kickoff steps are already complete. */
   const [forceShowKickoff, setForceShowKickoff] = useState(false);
   const [kickoffReviewRunId, setKickoffReviewRunId] = useState<string | null>(null);
   const [materialsSelectionOpen, setMaterialsSelectionOpen] = useState(false);
   const [shoppingChecklistExpandSettingsAccordion, setShoppingChecklistExpandSettingsAccordion] = useState(false);
-  const [shoppingChecklistCollapseAllOnOpen, setShoppingChecklistCollapseAllOnOpen] = useState(false);
+  const [shoppingPlanningReview, setShoppingPlanningReview] = useState(false);
   const [toolRentalsOpen, setToolRentalsOpen] = useState(false);
   const [wasteRemovalOpen, setWasteRemovalOpen] = useState(false);
   const [homeManagerOpen, setHomeManagerOpen] = useState(false);
@@ -584,10 +588,10 @@ export default function UserView({
 
       if (mapped) {
         setInstructionLevel(mapped);
-        await updateProjectRun({
-          ...latest,
+        await updateProjectRun((current) => ({
+          ...current,
           instruction_level_preference: mapped,
-        });
+        }));
       } else {
         setInstructionLevel('intermediate');
       }
@@ -607,10 +611,10 @@ export default function UserView({
   const handleInstructionLevelChange = async (level: 'beginner' | 'intermediate' | 'advanced') => {
     setInstructionLevel(level);
     if (currentProjectRun) {
-      await updateProjectRun({
-        ...currentProjectRun,
+      await updateProjectRun((current) => ({
+        ...current,
         instruction_level_preference: level
-      });
+      }));
     }
   };
 
@@ -674,7 +678,7 @@ export default function UserView({
     };
     const handleOpenMaterialsSelection = (event?: Event) => {
       const detail = (event as CustomEvent<{ expandSettingsAccordionWhenOpen?: boolean }> | undefined)?.detail;
-      setShoppingChecklistCollapseAllOnOpen(false);
+      setShoppingPlanningReview(false);
       setShoppingChecklistExpandSettingsAccordion(detail?.expandSettingsAccordionWhenOpen === true);
       setMaterialsSelectionOpen(true);
     };
@@ -684,18 +688,12 @@ export default function UserView({
         registerPlanningWizardToolCloseCallback('shopping', detail.onComplete);
       }
       setShoppingChecklistExpandSettingsAccordion(false);
-      setShoppingChecklistCollapseAllOnOpen(detail?.fromPlanningWizard === true);
-      if (currentProjectRun && !currentProjectRun.shopping_checklist_data) {
-        void updateProjectRun({
-          ...currentProjectRun,
-          shopping_checklist_data: shoppingPlanSeed(),
-        });
-      }
+      setShoppingPlanningReview(detail?.fromPlanningWizard === true);
       setOrderingWindowOpen(true);
     };
     const handleOpenOrderingWindow = (event?: Event) => {
       const detail = (event as CustomEvent<{ expandSettingsAccordionWhenOpen?: boolean }> | undefined)?.detail;
-      setShoppingChecklistCollapseAllOnOpen(false);
+      setShoppingPlanningReview(false);
       setShoppingChecklistExpandSettingsAccordion(detail?.expandSettingsAccordionWhenOpen === true);
       setOrderingWindowOpen(true);
     };
@@ -813,6 +811,7 @@ export default function UserView({
         setProjectSpaces([]);
       } finally {
         setSpacesLoading(false);
+        setSpacesLoadedRunId(currentProjectRun.id);
       }
     };
     
@@ -1303,7 +1302,34 @@ export default function UserView({
     }
   }, [currentProjectRun?.id]); // CRITICAL FIX: Only depend on project ID, not completedSteps
   
-  // Navigate to first incomplete step when workflow opens - ENHANCED DEBUG VERSION
+  // Opening a project resumes at the first unfinished step. If that step is planning, open Planning Studio.
+  useEffect(() => {
+    if (viewMode !== 'workflow') {
+      resumedRunIdRef.current = null;
+      return;
+    }
+    if (!currentProjectRun || !isKickoffComplete || forceShowKickoff || allSteps.length === 0) return;
+    if (spacesLoadedRunId !== currentProjectRun.id) return;
+    if (resumedRunIdRef.current === currentProjectRun.id) return;
+    resumedRunIdRef.current = currentProjectRun.id;
+
+    const saved = currentProjectRun.completedSteps ?? [];
+    const resumeIndex = allSteps.findIndex(
+      (step) => !isStepCompleted(saved, step.id, (step as any).spaceId)
+    );
+    if (resumeIndex === -1) return;
+    setCurrentStepIndex(resumeIndex);
+    scrollWorkflowMainToTop();
+    if (
+      !currentProjectRun.planningCompletedAt &&
+      allSteps[resumeIndex].apps?.some((app) => app.actionKey === 'project-planning-wizard')
+    ) {
+      markPlanningStudioPending(currentProjectRun.id);
+      setProjectPlanningWizardOpen(true);
+    }
+  }, [viewMode, currentProjectRun, isKickoffComplete, forceShowKickoff, allSteps, spacesLoadedRunId, scrollWorkflowMainToTop]);
+
+  // Move on when the current step is finished
   useEffect(() => {
     if (viewMode === 'workflow' && allSteps.length > 0 && isKickoffComplete) {
       const firstIncompleteIndex = allSteps.findIndex(step => 
@@ -1672,103 +1698,31 @@ export default function UserView({
     };
   }, [currentProjectRun?.id, currentStep?.id, stepPhotosRefreshNonce]);
   
-  // Function to refresh estimated finish date
-  const refreshEstimatedFinishDate = React.useCallback(async (forceRefresh: boolean = false) => {
-    if (!currentProjectRun || !workflowPhases || workflowPhases.length === 0) {
-      setEstimatedFinishDate(null);
-      return;
-    }
-    
-    // Check if refresh is needed
-    if (!forceRefresh && !shouldRefreshEstimatedFinishDate(lastFinishDateRefresh)) {
-      return;
-    }
-    
-    setEstimatedFinishDateLoading(true);
-    try {
-      // Get schedule_events from project run
-      const scheduleEvents = currentProjectRun.schedule_events as any;
-      
-      // Check if project has been scheduled (has events in schedule_events from Project Scheduler)
-      // A project is scheduled if "Generate schedule" has been created and applied in the project scheduler app
-      const hasSchedule = scheduleEvents?.events && 
-                         Array.isArray(scheduleEvents.events) && 
-                         scheduleEvents.events.length > 0;
-      
-      if (!hasSchedule) {
-        // Project hasn't been scheduled yet - show N/A for Est. Finish
-        setEstimatedFinishDate(null);
-        setLastFinishDateRefresh(new Date());
-        return;
+  const refreshSchedule = React.useCallback(
+    async (run: ProjectRun, completed: Set<string>) => {
+      const refreshed = await autoRegenerateSchedule({
+        projectRun: run,
+        completedSteps: completed,
+        updateProjectRun,
+        source: 'auto_regen',
+      });
+      if (refreshed === 'does-not-fit') {
+        toast.warning('Remaining work no longer fits before your latest acceptable date', {
+          description: 'Your saved schedule is unchanged. Open Schedule to move that date or add work time.',
+          duration: 10000,
+        });
       }
-      
-      // Project has been scheduled - extract finish date from saved schedule events
-      // Use only the dates from the saved schedule, don't recalculate
-      if (scheduleEvents.events && scheduleEvents.events.length > 0) {
-        // Find the latest event end date
-        // Events have date field (YYYY-MM-DD) and duration (in minutes)
-        const latestEndDate = finishDateFromScheduleEventsBlob(scheduleEvents);
-        if (latestEndDate) {
-          setEstimatedFinishDate(latestEndDate);
-          setLastFinishDateRefresh(new Date());
-          return;
-        }
-      }
-      
-      // If we can't extract a date from events, show N/A
-      setEstimatedFinishDate(null);
-      setLastFinishDateRefresh(new Date());
-    } catch (error) {
-      console.error('Error calculating estimated finish date:', error);
-      setEstimatedFinishDate(null);
-    } finally {
-      setEstimatedFinishDateLoading(false);
-    }
-  }, [currentProjectRun, workflowPhases, completedSteps, lastFinishDateRefresh]);
-  
-  // Function to check and auto-regenerate schedule if needed
+    },
+    [updateProjectRun]
+  );
+
   const checkAndRegenerateSchedule = React.useCallback(async () => {
-    if (!currentProjectRun || !currentProject || !workflowPhases || workflowPhases.length === 0 || !isKickoffComplete) {
-      return;
-    }
-    
-    // Check if schedule needs regeneration (older than 1 day)
-    if (shouldRegenerateSchedule(currentProjectRun)) {
-      
-      // Get completed steps from project run (ensure we have latest data)
-      const completedStepsFromRun = new Set<string>(
-        Array.isArray(currentProjectRun.completedSteps) 
-          ? currentProjectRun.completedSteps 
-          : []
-      );
-      
-      const success = await autoRegenerateSchedule(
-        currentProjectRun,
-        currentProject,
-        workflowPhases,
-        completedStepsFromRun
-      );
-      
-      if (success) {
-        // Reload project run to get updated schedule
-        const { data: updatedRun, error } = await supabase
-          .from('project_runs')
-          .select('*')
-          .eq('id', currentProjectRun.id)
-          .single();
-        
-        if (!error && updatedRun) {
-          const transformed = projectRunFromSupabaseRow(
-            updatedRun as unknown as Record<string, unknown>
-          );
-          if (transformed) {
-            setCurrentProjectRun(transformed);
-            refreshEstimatedFinishDate(true);
-          }
-        }
-      }
-    }
-  }, [currentProjectRun, currentProject, workflowPhases, isKickoffComplete, setCurrentProjectRun, refreshEstimatedFinishDate]);
+    if (!currentProjectRun || !isKickoffComplete || !shouldRegenerateSchedule(currentProjectRun)) return;
+    const last = scheduleCheckRef.current;
+    if (last?.runId === currentProjectRun.id && Date.now() - last.at < 24 * 60 * 60 * 1000) return;
+    scheduleCheckRef.current = { runId: currentProjectRun.id, at: Date.now() };
+    await refreshSchedule(currentProjectRun, new Set(currentProjectRun.completedSteps));
+  }, [currentProjectRun, isKickoffComplete, refreshSchedule]);
 
   const handlePlanningWizardFullyComplete = React.useCallback(
     async (tools: PlanningToolId[]): Promise<string[]> => {
@@ -1778,31 +1732,15 @@ export default function UserView({
       const planningCompletedAt = new Date();
       const planningPhase = phases.find((phase) => phase?.id === 'planning-phase');
       const orderingPhase = phases.find((phase) => phase?.id === 'ordering-phase');
-      const hasPlanningRating = (currentProjectRun.phase_ratings || []).some(
-        (rating) => rating.phaseId === planningPhase?.id
-      );
-      const planningRating =
-        planningPhase && !hasPlanningRating
-          ? {
-              phaseId: planningPhase.id,
-              phaseName: planningPhase.name,
-              rating: 5,
-              timestamp: planningCompletedAt.toISOString(),
-            }
-          : null;
-      const updatedPhaseRatings = planningRating
-        ? [...(currentProjectRun.phase_ratings || []), planningRating]
-        : currentProjectRun.phase_ratings;
       const existingCompleted = [...(currentProjectRun.completedSteps || [])];
 
       if (stepIds.length === 0) {
-        await updateProjectRun({
-          ...currentProjectRun,
-          phase_ratings: updatedPhaseRatings,
-          currentPhaseId: orderingPhase?.id ?? currentProjectRun.currentPhaseId,
+        await updateProjectRun((current) => ({
+          ...current,
+          currentPhaseId: orderingPhase?.id ?? current.currentPhaseId,
           planningCompletedAt,
           updatedAt: new Date(),
-        });
+        }));
         return existingCompleted;
       }
 
@@ -1834,22 +1772,20 @@ export default function UserView({
         });
         return uniqueCompleted;
       }
-      const newStatus = calculatedProgress >= 100 ? 'complete' : currentProjectRun.status;
       if (planningPhase) {
         setCompletedPhase(planningPhase);
         setCurrentCompletedPhaseName(planningPhase.name);
       }
 
-      await updateProjectRun({
-        ...currentProjectRun,
+      await updateProjectRun((current) => ({
+        ...current,
         completedSteps: uniqueCompleted,
         progress: Math.round(calculatedProgress),
-        status: newStatus,
-        phase_ratings: updatedPhaseRatings,
-        currentPhaseId: orderingPhase?.id ?? currentProjectRun.currentPhaseId,
+        status: calculatedProgress >= 100 ? 'complete' : current.status,
+        currentPhaseId: orderingPhase?.id ?? current.currentPhaseId,
         planningCompletedAt,
         updatedAt: new Date(),
-      });
+      }));
       return uniqueCompleted;
     },
     [currentProjectRun, updateProjectRun, user?.id]
@@ -1883,10 +1819,8 @@ export default function UserView({
     if (viewMode === 'workflow' && currentProjectRun && workflowPhases.length > 0 && isKickoffComplete) {
       // Check if schedule needs regeneration
       checkAndRegenerateSchedule();
-      // Also refresh estimated finish date
-      refreshEstimatedFinishDate(false);
     }
-  }, [viewMode, currentProjectRun?.id, workflowPhases.length, isKickoffComplete, checkAndRegenerateSchedule, refreshEstimatedFinishDate]);
+  }, [viewMode, currentProjectRun?.id, workflowPhases.length, isKickoffComplete, checkAndRegenerateSchedule]);
   
   // Set up daily check for schedule regeneration (check every hour)
   useEffect(() => {
@@ -2117,63 +2051,6 @@ export default function UserView({
     });
   };
 
-  // Time tracking functions
-  const startTimeTracking = async (type: 'phase' | 'operation' | 'step', id: string) => {
-    if (!currentProjectRun) return;
-    
-    const now = new Date().toISOString();
-    const timeTracking = currentProjectRun.time_tracking || {};
-    
-    const updatedTimeTracking = {
-      ...timeTracking,
-      [type + 's']: {
-        ...timeTracking[type + 's' as keyof typeof timeTracking],
-        [id]: {
-          ...timeTracking[type + 's' as keyof typeof timeTracking]?.[id],
-          startTime: now
-        }
-      }
-    };
-    
-    await updateProjectRun({
-      ...currentProjectRun,
-      time_tracking: updatedTimeTracking,
-      updatedAt: new Date()
-    });
-  };
-
-  const endTimeTracking = async (type: 'phase' | 'operation' | 'step', id: string) => {
-    if (!currentProjectRun) return;
-    
-    const now = new Date().toISOString();
-    const timeTracking = currentProjectRun.time_tracking || {};
-    const currentEntry = timeTracking[type + 's' as keyof typeof timeTracking]?.[id];
-    
-    if (!currentEntry?.startTime) return;
-    
-    const startTime = new Date(currentEntry.startTime);
-    const endTime = new Date(now);
-    const totalTime = Math.round((endTime.getTime() - startTime.getTime()) / (1000 * 60)); // in minutes
-    
-    const updatedTimeTracking = {
-      ...timeTracking,
-      [type + 's']: {
-        ...timeTracking[type + 's' as keyof typeof timeTracking],
-        [id]: {
-          ...currentEntry,
-          endTime: now,
-          totalTime
-        }
-      }
-    };
-    
-    await updateProjectRun({
-      ...currentProjectRun,
-      time_tracking: updatedTimeTracking,
-      updatedAt: new Date()
-    });
-  };
-
   // Required outputs + optional photo rule for step completion (per project QC settings)
   const areAllOutputsCompleted = (step: typeof currentStep) => {
     if (!step) return true;
@@ -2273,7 +2150,10 @@ export default function UserView({
           const remaining = phaseSteps.filter(
             (step: { id: string }) =>
               !isStepCompleted(completedSteps, step.id, (step as { spaceId?: string }).spaceId) &&
-              step.id !== currentStep.id,
+              !(
+                step.id === currentStep.id &&
+                (step as { spaceId?: string }).spaceId === (currentStep as { spaceId?: string }).spaceId
+              ),
           ).length;
           const signOffBlock = contractorSignOffBlocksPhaseComplete({
             assignments,
@@ -2389,36 +2269,26 @@ export default function UserView({
             calculatedProgress = 0;
           }
           
-          // Set status to 'complete' if progress is 100%
-          const newStatus = calculatedProgress >= 100 ? 'complete' : currentProjectRun.status;
-          
-          const updatedProjectRun = {
-            ...currentProjectRun,
+          await updateProjectRun((current) => ({
+            ...current,
             completedSteps: uniqueCompletedSteps,
             progress: Math.round(calculatedProgress),
-            status: newStatus,
+            status: calculatedProgress >= 100 ? 'complete' : current.status,
             updatedAt: new Date()
-          };
-          
-          // Immediately persisting step completion
-          
-          // CRITICAL: Wait for database update to complete before clearing flag
-          await updateProjectRun(updatedProjectRun);
+          }));
           
           // NOTE: project_run_steps table does not exist - step completion tracking is disabled
           // Step completion is tracked via project_runs.completed_steps array instead
           
         }
         
-        // End time tracking for step
-        endTimeTracking('step', currentStep.id);
         const runtimeStepKey = getStepCompletionKey(currentStep.id, (currentStep as any).spaceId);
         await endUserProjectRuntime(currentStep.id, runtimeStepKey);
         
         // Check if this completes a phase - FIXED VERSION
         const currentPhase = getCurrentPhase();
         
-        if (currentPhase) {
+        if (currentPhase && currentProjectRun) {
           const phaseSteps = getAllStepsInPhase(currentPhase);
           
           const newCompletedStepsSet = new Set(newCompletedSteps);
@@ -2434,44 +2304,8 @@ export default function UserView({
             setCompletedPhase(currentPhase);
             setCurrentCompletedPhaseName(currentPhase.name);
             
-            // End time tracking for phase
-            endTimeTracking('phase', currentPhase.id);
-            
-            // Refresh estimated finish date on phase completion
-            refreshEstimatedFinishDate(true);
-            
-            // Auto-regenerate schedule on phase completion
-            if (currentProjectRun && currentProject && workflowPhases.length > 0) {
-              
-              // Use the updated completed steps set (includes the step just completed)
-              autoRegenerateSchedule(
-                currentProjectRun,
-                currentProject,
-                workflowPhases,
-                newCompletedStepsSet
-              ).then(success => {
-                if (success) {
-                  // Reload project run to get updated schedule
-                  supabase
-                    .from('project_runs')
-                    .select('*')
-                    .eq('id', currentProjectRun.id)
-                    .single()
-                    .then(({ data: updatedRun, error }) => {
-                      if (!error && updatedRun) {
-                        const transformed = projectRunFromSupabaseRow(
-                          updatedRun as unknown as Record<string, unknown>
-                        );
-                        if (transformed) {
-                          setCurrentProjectRun(transformed);
-                          refreshEstimatedFinishDate(true);
-                        }
-                      }
-                    });
-                }
-              });
-            }
-            
+            void refreshSchedule(currentProjectRun, newCompletedStepsSet);
+
             // Automatically mark phase as complete - open PhaseCompletionPopup to verify outputs
             // Phase is considered complete when all steps are done, popup just checks outputs
             setPhaseCompletionOpen(true);
@@ -2490,16 +2324,14 @@ export default function UserView({
         if (allStepsComplete) {
           
           // Update project run with completion data
-          const completionUpdate = {
-            ...currentProjectRun,
+          await updateProjectRun((current) => ({
+            ...current,
             status: 'complete' as const,
             end_date: new Date(),
             completedSteps: newCompletedSteps,
             progress: 100,
             updatedAt: new Date()
-          };
-          
-          await updateProjectRun(completionUpdate);
+          }));
           
           setProjectCompletionOpen(true);
         } else if (currentStepIndex < allSteps.length - 1) {
@@ -2563,7 +2395,7 @@ export default function UserView({
 
   const getAllStepsInPhase = (phase: any) => {
     if (!phase) return [];
-    return phase.operations.flatMap((operation: any) => operation.steps);
+    return allSteps.filter((step) => step.phaseName === phase.name);
   };
 
   // Handle phase rating submission
@@ -2577,18 +2409,11 @@ export default function UserView({
       timestamp: new Date().toISOString()
     };
 
-    // Add to existing phase ratings array
-    const updatedPhaseRatings = [
-      ...(currentProjectRun.phase_ratings || []),
-      ratingData
-    ];
-
-    // Update project run with new rating
-    await updateProjectRun({
-      ...currentProjectRun,
-      phase_ratings: updatedPhaseRatings,
+    await updateProjectRun((current) => ({
+      ...current,
+      phase_ratings: [...(current.phase_ratings || []), ratingData],
       updatedAt: new Date()
-    });
+    }));
     
     // Show accountability partner message after rating
     setMessageType('phase-complete');
@@ -2664,7 +2489,7 @@ export default function UserView({
         break;
       case 'shopping-checklist':
         setShoppingChecklistExpandSettingsAccordion(false);
-        setShoppingChecklistCollapseAllOnOpen(false);
+        setShoppingPlanningReview(false);
         setOrderingWindowOpen(true);
         break;
       case 'materials-selection':
@@ -3229,13 +3054,12 @@ export default function UserView({
       markPlanningStudioPending(currentProjectRun.id);
       setForceShowKickoff(false);
       setProjectPlanningWizardOpen(true);
-      updateProjectRun({
-        ...currentProjectRun,
+      void updateProjectRun((current) => ({
+        ...current,
         completedSteps: updatedSteps,
         status: 'in-progress',
         updatedAt: new Date()
-      }).then(() => {
-      });
+      }));
       
       // Kickoff block requires !projectPlanningWizardOpen — next render shows Planning Studio.
       return null;
@@ -3334,19 +3158,6 @@ export default function UserView({
               setCompletedPhase(kickoffPhase);
               setCurrentCompletedPhaseName(kickoffPhase.name);
               
-              // Add phase rating for kickoff phase
-              const kickoffRating = {
-                phaseId: kickoffPhase.id,
-                phaseName: kickoffPhase.name,
-                rating: 5, // Auto-rate kickoff as excellent since user completed setup
-                timestamp: new Date().toISOString()
-              };
-              
-              const updatedPhaseRatings = [
-                ...(currentProjectRun.phase_ratings || []),
-                kickoffRating
-              ];
-              
               // CRITICAL: Fetch initial_budget, initial_timeline, initial_sizing, initial_quality_goal from database
               // These values were saved in ProjectProfileStep and must not be lost
               // Fetch from database to ensure we have the latest saved values
@@ -3385,7 +3196,7 @@ export default function UserView({
                 }
               }
               
-              // Update project status to in-progress with all steps and phase rating
+              // Update project status to in-progress with all steps
               const phasesForProgress = Array.isArray(currentProjectRun.phases) ? currentProjectRun.phases : [];
               const planningPhase = phasesForProgress.find((p) => p?.name === 'Planning');
               let totalWorkflowSteps = 0;
@@ -3398,13 +3209,12 @@ export default function UserView({
                 totalWorkflowSteps > 0
                   ? Math.round((uniqueSteps.length / totalWorkflowSteps) * 100)
                   : currentProjectRun.progress;
-              const updatedRun = {
-                ...currentProjectRun,
+              await updateProjectRun((current) => ({
+                ...current,
                 completedSteps: uniqueSteps,
                 status: 'in-progress',
-                phase_ratings: updatedPhaseRatings,
                 // Mark Kickoff phase complete by advancing current_phase_id to Planning.
-                currentPhaseId: planningPhase?.id ?? currentProjectRun.currentPhaseId,
+                currentPhaseId: planningPhase?.id ?? current.currentPhaseId,
                 // KickoffWorkflow passes fresh decisions from step 4; closure currentProjectRun is often stale here.
                 ...(persist?.customization_decisions !== undefined
                   ? { customization_decisions: persist.customization_decisions }
@@ -3416,33 +3226,8 @@ export default function UserView({
                 ...(preservedQualityGoal !== null && { initial_quality_goal: preservedQualityGoal }),
                 progress: progressAfterKickoff,
                 updatedAt: new Date()
-              };
+              }) as ProjectRun);
               
-              // CRITICAL: Wait for database update to complete (kickoff completion is marked as immediate save)
-              await updateProjectRun(updatedRun as any);
-              
-              // CRITICAL: Small delay to ensure database write completes before refreshing
-              await new Promise(resolve => setTimeout(resolve, 100));
-              if (currentProjectRun?.id) {
-                const { data: refreshedRun, error: refreshError } = await supabase
-                  .from('project_runs')
-                  .select('*')
-                  .eq('id', currentProjectRun.id)
-                  .single();
-                
-                if (refreshError) {
-                  console.error('❌ Error refreshing project run:', refreshError);
-                } else if (refreshedRun) {
-                  const transformedRun = projectRunFromSupabaseRow(
-                    refreshedRun as unknown as Record<string, unknown>
-                  );
-                  if (!transformedRun) {
-                    console.error('❌ Kickoff refresh: could not map project run row', refreshedRun?.id);
-                  } else {
-                    setCurrentProjectRun(transformedRun);
-                  }
-                }
-              }
               setCompletedSteps(new Set(uniqueSteps));
 
               // Both continue and skip open Planning Studio. Skip persists Scope-only tools;
@@ -3463,8 +3248,8 @@ export default function UserView({
                 totalWorkflowStepsElse > 0
                   ? Math.round((uniqueSteps.length / totalWorkflowStepsElse) * 100)
                   : currentProjectRun.progress;
-              const updatedRun = {
-                ...currentProjectRun,
+              await updateProjectRun((current) => ({
+                ...current,
                 completedSteps: uniqueSteps,
                 status: 'in-progress',
                 ...(persist?.customization_decisions !== undefined
@@ -3472,33 +3257,8 @@ export default function UserView({
                   : {}),
                 progress: progressAfterKickoffElse,
                 updatedAt: new Date()
-              };
+              }) as ProjectRun);
               
-              // CRITICAL: Wait for database update to complete (kickoff completion is marked as immediate save)
-              await updateProjectRun(updatedRun as any);
-              
-              // CRITICAL: Small delay to ensure database write completes before refreshing
-              await new Promise(resolve => setTimeout(resolve, 100));
-              if (currentProjectRun?.id) {
-                const { data: refreshedRun, error: refreshError } = await supabase
-                  .from('project_runs')
-                  .select('*')
-                  .eq('id', currentProjectRun.id)
-                  .single();
-                
-                if (refreshError) {
-                  console.error('❌ Error refreshing project run:', refreshError);
-                } else if (refreshedRun) {
-                  const transformedRun = projectRunFromSupabaseRow(
-                    refreshedRun as unknown as Record<string, unknown>
-                  );
-                  if (!transformedRun) {
-                    console.error('❌ Kickoff refresh: could not map project run row', refreshedRun?.id);
-                  } else {
-                    setCurrentProjectRun(transformedRun);
-                  }
-                }
-              }
               setCompletedSteps(new Set(uniqueSteps));
               markPlanningStudioPending(currentProjectRun.id);
               setForceShowKickoff(false);
@@ -3609,10 +3369,9 @@ export default function UserView({
     <>
       {/* Planning Studio should render immediately after kickoff on all devices */}
       {projectPlanningWizardOpen && currentProjectRun ? (
-        <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden md:h-auto md:min-h-0 md:flex-none md:overflow-visible">
+        <div className="flex h-[100dvh] min-h-0 flex-1 flex-col overflow-hidden md:h-auto md:min-h-0 md:flex-none md:overflow-visible">
           <ProjectPlanningWizard
             open={projectPlanningWizardOpen}
-            layout={isMobile ? 'dialog' : 'fullscreen'}
             onOpenChange={(open) => {
               if (!open) {
                 const scopeDone = isScopeReadyForWorkflow(currentProjectRun);
@@ -3716,7 +3475,7 @@ export default function UserView({
         </div>
       ) : isMobile ? (
         <MobileWorkflowView
-          projectName={activeProject?.name || 'Project'}
+          projectName={currentProjectRun?.customProjectName || currentProjectRun?.name || 'Project'}
           projectRunId={currentProjectRun?.id}
           currentStepRisk={currentStepRisk}
           currentStep={currentStep}
@@ -3782,6 +3541,14 @@ export default function UserView({
           stepPhotoCount={stepPhotoCountForCompletion ?? 0}
           onUploadPhoto={() => setMobilePhotoUploadOpen(true)}
           canCompleteStep={areAllOutputsCompleted(currentStep)}
+          onReportProgress={
+            currentStep?.stepType === 'scaled'
+              ? () => {
+                  setCurrentScaledStep({ id: currentStep.id, title: currentStep.step });
+                  setScaledProgressDialogOpen(true);
+                }
+              : undefined
+          }
           gateBypassed={currentStep ? bypassedGateStepIds.has(currentStep.id) : false}
           onSkipGate={guaranteeCovered ? () => setGateBypassConfirmOpen(true) : undefined}
           onKeysToSuccessClick={() => setKeyCharacteristicsOpen(true)}
@@ -3799,14 +3566,11 @@ export default function UserView({
             isExpertSupportVisible ? () => setExpertHelpOpen(true) : undefined
           }
           estimatedFinishDate={estimatedFinishDate}
-          estimatedFinishDateLoading={estimatedFinishDateLoading}
           isKickoffComplete={isKickoffComplete}
           projectRun={currentProjectRun}
           stageProgressLabel={(() => {
             const stage = stageProgressForStep(
-              (Array.isArray(currentProjectRun?.phases)
-                ? currentProjectRun.phases
-                : []) as Phase[],
+              allSteps,
               currentStep,
               completedSteps,
             );
@@ -3834,7 +3598,6 @@ export default function UserView({
             projectRunId={currentProjectRun?.id}
             projectRun={currentProjectRun}
             estimatedFinishDate={estimatedFinishDate}
-            estimatedFinishDateLoading={estimatedFinishDateLoading}
             onInstructionLevelChange={handleInstructionLevelChange}
             onStepClick={(stepIndex, step) => {
               
@@ -3899,12 +3662,9 @@ export default function UserView({
                   {currentStep?.description && <CardDescription className="text-sm">
                     {currentStep.description}
                   </CardDescription>}
-                  <StepMustGetRightCallout summary={currentStepRisk} />
                   {(() => {
                     const stage = stageProgressForStep(
-                      (Array.isArray(currentProjectRun?.phases)
-                        ? currentProjectRun.phases
-                        : []) as Phase[],
+                      allSteps,
                       currentStep,
                       completedSteps,
                     );
@@ -4156,6 +3916,8 @@ export default function UserView({
             </Card>
           )}
 
+          <StepMustGetRightCallout summary={currentStepRisk} />
+
           {/* Navigation */}
           <Card className="border-0 bg-card shadow-card">
             <CardContent className="p-6">
@@ -4367,37 +4129,6 @@ export default function UserView({
           setSelectedMaterialsForShopping(selectedItems);
           setMaterialsSelectionOpen(false);
           
-          // Set "all items shopped for" output to not complete status
-          if (currentProjectRun) {
-            const updatedProjectRun = { ...currentProjectRun };
-            
-            // Find and update any "all items shopped for" outputs
-            const processedPhases = updatedProjectRun.phases || [];
-            processedPhases.forEach((phase, phaseIndex) => {
-              if (phase.operations) {
-                phase.operations.forEach((operation, opIndex) => {
-                  if (operation.steps) {
-                    operation.steps.forEach((step, stepIndex) => {
-                      if (step.outputs) {
-                        step.outputs.forEach((output, outputIndex) => {
-                          if (output.name && output.name.toLowerCase().includes('all items shopped for')) {
-                            const outputKey = `${phaseIndex}-${opIndex}-${stepIndex}-${outputIndex}`;
-                            if (updatedProjectRun.completedSteps?.includes(outputKey)) {
-                              updatedProjectRun.completedSteps = updatedProjectRun.completedSteps.filter(id => id !== outputKey);
-                            }
-                          }
-                        });
-                      }
-                    });
-                  }
-                });
-              }
-            });
-            
-            updateProjectRun(updatedProjectRun);
-          }
-          
-          // Open ordering window with selected items
           setOrderingWindowOpen(true);
         }}
       />
@@ -4443,68 +4174,34 @@ export default function UserView({
       <OrderingWindow
         open={orderingWindowOpen}
         onOpenChange={(open) => {
+          setOrderingWindowOpen(open);
           if (!open) {
             setShoppingChecklistExpandSettingsAccordion(false);
-            setShoppingChecklistCollapseAllOnOpen(false);
+            setShoppingPlanningReview(false);
+            registerPlanningWizardToolCloseCallback('shopping');
           }
-          setOrderingWindowOpen(open);
-          if (!open) completePlanningWizardToolCloseCallback('shopping');
         }}
         expandSettingsAccordionWhenOpen={shoppingChecklistExpandSettingsAccordion}
-        collapseAllAccordionSectionsOnOpen={shoppingChecklistCollapseAllOnOpen}
+        planningReview={shoppingPlanningReview}
         project={currentProject}
         projectRun={currentProjectRun}
         userOwnedTools={userOwnedTools}
         completedSteps={completedSteps}
         selectedMaterials={selectedMaterialsForShopping}
         onOrderingComplete={() => {
-          if (currentProjectRun) {
-            const existing = currentProjectRun.shopping_checklist_data;
-            void updateProjectRun({
-              ...currentProjectRun,
-              shopping_checklist_data: existing
-                ? {
-                    ...existing,
-                    orderedItems: Array.isArray(existing.orderedItems) ? existing.orderedItems : [],
-                    materialRiskLevel: existing.materialRiskLevel,
-                    qualityTierPreference: existing.qualityTierPreference,
-                    selectedAlternatives: existing.selectedAlternatives
-                      ? existing.selectedAlternatives
-                      : {},
-                    unitPrices: existing.unitPrices ? existing.unitPrices : {},
-                  }
-                : shoppingPlanSeed(),
-            });
-          }
-          // Mark the ordering step as complete
-          if (currentStep && (currentStep.id === 'ordering-step-1' || currentStep.step === 'Tool & Material Ordering' || currentStep.phaseName === 'Ordering')) {
-            setCompletedSteps(prev => new Set([...prev, currentStep.id]));
-            
-            // Check if this completes the ordering phase
-            const currentPhase = getCurrentPhase();
-            if (currentPhase && currentPhase.name === 'Ordering') {
-              const phaseSteps = getAllStepsInPhase(currentPhase);
-              const newCompletedSteps = new Set([...completedSteps, currentStep.id]);
-              const isPhaseComplete = phaseSteps.every(step => newCompletedSteps.has(step.id));
-              
-              if (isPhaseComplete) {
-                
-                // CRITICAL FIX: Store completed phase BEFORE any navigation
-                setCompletedPhase(currentPhase);
-                setCurrentCompletedPhaseName(currentPhase.name);
-                setPhaseCompletionOpen(true);
-              }
-            }
-            
-            // Move to next step if not at the end
-            if (currentStepIndex < allSteps.length - 1) {
-              handleNext();
-            }
-          }
-          setShoppingChecklistExpandSettingsAccordion(false);
-          setShoppingChecklistCollapseAllOnOpen(false);
           setOrderingWindowOpen(false);
-          completePlanningWizardToolCloseCallback('shopping');
+          setShoppingChecklistExpandSettingsAccordion(false);
+          setShoppingPlanningReview(false);
+          if (shoppingPlanningReview) {
+            completePlanningWizardToolCloseCallback('shopping');
+            return;
+          }
+          if (!currentStep?.apps?.some((app) => app.actionKey === 'shopping-checklist')) return;
+          if (!areAllOutputsCompleted(currentStep)) {
+            toast.message('Shopping is saved. Finish the step checklist to complete this step.');
+            return;
+          }
+          void handleStepComplete();
         }}
       />
       
@@ -4580,7 +4277,7 @@ export default function UserView({
           isExpertSupportVisible ? () => setExpertHelpOpen(true) : undefined
         }
         onScheduleSlip={async () => {
-          if (!currentProjectRun || !workflowTemplateProject) {
+          if (!currentProjectRun) {
             toast.message('Schedule slip noted', {
               description: 'Open Schedule and set a timeline to see finish-date updates.',
             });
@@ -4591,14 +4288,16 @@ export default function UserView({
             : 'N/A';
           const delta = await applyScheduleSlip({
             projectRun: currentProjectRun,
-            project: workflowTemplateProject,
-            workflowPhases: workflowPhases || [],
             completedSteps,
             updateProjectRun,
             bufferDays: 2,
           });
-          await refreshEstimatedFinishDate(true);
-          if (delta) {
+          if (delta?.refreshed === 'does-not-fit') {
+            toast.warning('Remaining work no longer fits before your latest acceptable date', {
+              description: 'Your saved schedule is unchanged. Open Schedule to move that date or add work time.',
+              duration: 10000,
+            });
+          } else if (delta && delta.refreshed !== 'failed') {
             toast.success('Schedule updated', {
               description: `${previousLabel} → ${delta.nextLabel}${
                 delta.daysDelta != null
@@ -4663,11 +4362,11 @@ export default function UserView({
           phases={activeProject.phases || []}
           onPhasesUpdate={(updatedPhases) => {
             if (currentProjectRun) {
-              updateProjectRun({
-                ...currentProjectRun,
+              void updateProjectRun((current) => ({
+                ...current,
                 phases: updatedPhases,
                 updatedAt: new Date()
-              });
+              }));
             }
           }}
           mode={decisionRollupMode}
@@ -4727,7 +4426,7 @@ export default function UserView({
         onOpenChange={setProgressViewsOpen}
         allSteps={allSteps}
         completedSteps={completedSteps}
-        currentStepId={currentStep?.id}
+        currentStep={currentStep}
         workflowPhases={workflowPhases}
         onStepClick={(stepIndex) => {
           if (stepIndex >= 0 && isKickoffComplete) {
@@ -4743,10 +4442,9 @@ export default function UserView({
           open={projectSchedulerOpen}
           onOpenChange={(open) => {
             setProjectSchedulerOpen(open);
-            if (!open) {
-              completePlanningWizardToolCloseCallback('scheduler');
-            }
+            if (!open) registerPlanningWizardToolCloseCallback('scheduler');
           }}
+          onPlanningToolSaved={() => completePlanningWizardToolCloseCallback('scheduler')}
           project={activeProject as Project}
           projectRun={currentProjectRun}
           onOpenScopeMeasurement={(target) => {
@@ -4836,10 +4534,9 @@ export default function UserView({
         open={projectBudgetingOpen}
         onOpenChange={(open) => {
           setProjectBudgetingOpen(open);
-          if (!open) {
-            completePlanningWizardToolCloseCallback('budget');
-          }
+          if (!open) registerPlanningWizardToolCloseCallback('budget');
         }}
+        onPlanningToolSaved={() => completePlanningWizardToolCloseCallback('budget')}
       />
 
       <AfterActionReviewWindow
@@ -4864,9 +4561,10 @@ export default function UserView({
           setCommunicationPlanOpen(open);
           if (!open) {
             setCommunicationPlanFromPlanningWizard(false);
-            completePlanningWizardToolCloseCallback('communicationPlan');
+            registerPlanningWizardToolCloseCallback('communicationPlan');
           }
         }}
+        onPlanningToolSaved={() => completePlanningWizardToolCloseCallback('communicationPlan')}
       />
 
       {/* Risk Management Window */}
@@ -4877,9 +4575,10 @@ export default function UserView({
             setRiskManagementOpen(open);
             if (!open) {
               setRiskManagementPlanningPresentation(false);
-              completePlanningWizardToolCloseCallback('risk');
+              registerPlanningWizardToolCloseCallback('risk');
             }
           }}
+          onPlanningToolSaved={() => completePlanningWizardToolCloseCallback('risk')}
           projectRunId={currentProjectRun.id}
           mode="run"
           variant="risk-focus"
@@ -4907,8 +4606,9 @@ export default function UserView({
             setQualityCheckExpandSettingsAccordion(false);
           }
           setQualityCheckOpen(open);
-          if (!open) completePlanningWizardToolCloseCallback('quality');
+          if (!open) registerPlanningWizardToolCloseCallback('quality');
         }}
+        onPlanningToolSaved={() => completePlanningWizardToolCloseCallback('quality')}
         expandSettingsAccordionWhenOpen={qualityCheckExpandSettingsAccordion}
         appTitle={qualityControlAppTitle}
         projectRun={currentProjectRun ?? undefined}

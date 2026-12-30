@@ -4,13 +4,10 @@ import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Progress } from '@/components/ui/progress';
 import { Calendar, AlertTriangle, Clock, Users, TrendingUp, CheckCircle2 } from 'lucide-react';
-import { format, isSameDay, startOfDay, addDays, differenceInDays } from 'date-fns';
+import { format, differenceInDays } from 'date-fns';
 import { SchedulingResult, Task, PlanningMode } from '@/interfaces/Scheduling';
-
-function formatDurationHours(start: Date, end: Date): string {
-  const hours = (end.getTime() - start.getTime()) / (1000 * 60 * 60);
-  return hours.toFixed(1);
-}
+import { calendarDateKey, parseCalendarDate } from '@/utils/calendarDate';
+import { scheduledWorkHours, scheduleEntriesByDay } from '@/utils/scheduleEntries';
 
 interface TeamMember {
   id: string;
@@ -31,22 +28,10 @@ export const ScheduleOutputView: React.FC<ScheduleOutputViewProps> = ({
   teamMembers
 }) => {
   // Group tasks by day for Standard mode
-  const tasksByDay = useMemo(() => {
-    if (!schedulingResult) return {};
-    const grouped: Record<string, typeof schedulingResult.scheduledTasks> = {};
-    
-    schedulingResult.scheduledTasks
-      .filter(st => st.status === 'confirmed')
-      .forEach(task => {
-        const dateKey = format(startOfDay(task.startTime), 'yyyy-MM-dd');
-        if (!grouped[dateKey]) {
-          grouped[dateKey] = [];
-        }
-        grouped[dateKey].push(task);
-      });
-    
-    return grouped;
-  }, [schedulingResult]);
+  const entriesByDay = useMemo(
+    () => (schedulingResult ? scheduleEntriesByDay(schedulingResult.scheduledTasks) : {}),
+    [schedulingResult]
+  );
 
   // Group tasks by phase for Quick mode
   const tasksByPhase = useMemo(() => {
@@ -174,10 +159,7 @@ export const ScheduleOutputView: React.FC<ScheduleOutputViewProps> = ({
               const startDate = new Date(Math.min(...tasks.map(t => t.startTime.getTime())));
               const endDate = new Date(Math.max(...tasks.map(t => t.endTime.getTime())));
               const totalDays = Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24));
-              const phaseWorkHours = tasks.reduce(
-                (sum, t) => sum + (t.endTime.getTime() - t.startTime.getTime()) / (1000 * 60 * 60),
-                0
-              );
+              const phaseWorkHours = scheduledWorkHours(tasks);
               
               return (
                 <div 
@@ -225,8 +207,8 @@ export const ScheduleOutputView: React.FC<ScheduleOutputViewProps> = ({
 
   if (planningMode === 'standard') {
     // Standard Mode: Daily Task Lists with enhanced UI
-    const sortedDays = Object.keys(tasksByDay).sort();
-    const today = new Date();
+    const sortedDays = Object.keys(entriesByDay).sort();
+    const todayKey = calendarDateKey(new Date());
     
     return (
       <div className="space-y-6">
@@ -277,13 +259,11 @@ export const ScheduleOutputView: React.FC<ScheduleOutputViewProps> = ({
           </CardHeader>
           <CardContent className="space-y-6">
             {sortedDays.map((dateKey) => {
-              const date = new Date(dateKey);
-              const dayTasks = tasksByDay[dateKey];
-              const isToday = format(date, 'yyyy-MM-dd') === format(today, 'yyyy-MM-dd');
-              const isPast = date < today;
-              const totalHours = dayTasks.reduce((sum, st) => {
-                return sum + ((st.endTime.getTime() - st.startTime.getTime()) / (1000 * 60 * 60));
-              }, 0);
+              const date = parseCalendarDate(dateKey);
+              const dayEntries = entriesByDay[dateKey];
+              const isToday = dateKey === todayKey;
+              const isPast = dateKey < todayKey;
+              const totalHours = dayEntries.reduce((sum, entry) => sum + entry.hours, 0);
 
               return (
                 <div
@@ -306,7 +286,7 @@ export const ScheduleOutputView: React.FC<ScheduleOutputViewProps> = ({
                           {format(date, 'EEE, MMM d')}
                         </h4>
                         <p className="text-[11px] text-muted-foreground tabular-nums">
-                          {dayTasks.length} tasks · {totalHours.toFixed(1)}h
+                          {dayEntries.length} {dayEntries.length === 1 ? 'task' : 'tasks'} · {totalHours.toFixed(1)}h
                         </p>
                       </div>
                     </div>
@@ -326,33 +306,33 @@ export const ScheduleOutputView: React.FC<ScheduleOutputViewProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border/80">
-                        {dayTasks
-                          .sort((a, b) => a.startTime.getTime() - b.startTime.getTime())
-                          .map((scheduledTask) => {
-                            const task = schedulingTasks.find(t => t.id === scheduledTask.taskId);
-                            const worker = teamMembers.find(w => w.id === scheduledTask.workerId);
-                            const hrs = formatDurationHours(scheduledTask.startTime, scheduledTask.endTime);
+                        {dayEntries.map((entry) => {
+                          const { task: scheduledTask } = entry;
+                          const task = schedulingTasks.find(t => t.id === scheduledTask.taskId);
+                          const worker = teamMembers.find(w => w.id === scheduledTask.workerId);
 
-                            return (
-                              <tr
-                                key={`${scheduledTask.taskId}-${scheduledTask.startTime.getTime()}`}
-                                className="hover:bg-muted/20"
-                              >
-                                <td className="px-2 py-1.5 sm:px-3 sm:py-2 align-top font-medium leading-snug">
-                                  {task?.title || 'Unknown Task'}
-                                </td>
-                                <td className="px-2 py-1.5 sm:px-3 sm:py-2 align-top text-muted-foreground whitespace-nowrap">
-                                  {worker?.name || '—'}
-                                </td>
-                                <td className="px-2 py-1.5 sm:px-3 sm:py-2 align-top tabular-nums text-muted-foreground whitespace-nowrap">
-                                  {format(scheduledTask.startTime, 'h:mm a')} – {format(scheduledTask.endTime, 'h:mm a')}
-                                </td>
-                                <td className="px-2 py-1.5 sm:px-3 sm:py-2 align-top text-right tabular-nums font-medium">
-                                  {hrs}
-                                </td>
-                              </tr>
-                            );
-                          })}
+                          return (
+                            <tr
+                              key={`${scheduledTask.taskId}-${entry.start.getTime()}`}
+                              className="hover:bg-muted/20"
+                            >
+                              <td className="px-2 py-1.5 sm:px-3 sm:py-2 align-top font-medium leading-snug">
+                                {task?.title || 'Unknown Task'}
+                              </td>
+                              <td className="px-2 py-1.5 sm:px-3 sm:py-2 align-top text-muted-foreground">
+                                {entry.isWait ? '-' : worker?.name || '-'}
+                              </td>
+                              <td className="px-2 py-1.5 sm:px-3 sm:py-2 align-top tabular-nums text-muted-foreground">
+                                {entry.isWait
+                                  ? `Waiting until ${format(entry.end, 'MMM d, h:mm a')}`
+                                  : `${format(entry.start, 'h:mm a')} - ${format(entry.end, 'h:mm a')}`}
+                              </td>
+                              <td className="px-2 py-1.5 sm:px-3 sm:py-2 align-top text-right tabular-nums font-medium">
+                                {entry.isWait ? '-' : entry.hours.toFixed(1)}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -475,7 +455,7 @@ export const ScheduleOutputView: React.FC<ScheduleOutputViewProps> = ({
                           </td>
                           <td className="px-3 py-3 text-xs">{format(scheduledTask.startTime, 'MMM dd, h:mm a')}</td>
                           <td className="px-3 py-3 text-xs text-right tabular-nums font-medium">
-                            {formatDurationHours(scheduledTask.startTime, scheduledTask.endTime)}
+                            {scheduledTask.isWait ? 'Wait' : scheduledWorkHours([scheduledTask]).toFixed(1)}
                           </td>
                           <td className="px-3 py-3 text-xs text-success font-medium">
                             {format(scheduledTask.targetCompletionDate, 'MMM dd, h:mm a')}

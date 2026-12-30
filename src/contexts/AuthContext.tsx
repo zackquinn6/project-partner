@@ -90,7 +90,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const applySession = (nextSession: Session | null) => {
       if (cancelled) return;
       setSession(nextSession);
-      setUser(nextSession?.user ?? null);
+      // The session is re-sent whenever the tab regains focus. Keep the same user object
+      // when nothing about the account changed, so open forms do not reload.
+      setUser((prev) => {
+        const next = nextSession?.user ?? null;
+        return prev && next && prev.id === next.id && prev.updated_at === next.updated_at
+          ? prev
+          : next;
+      });
       if (nextSession?.user) {
         setGuestMode(false);
       }

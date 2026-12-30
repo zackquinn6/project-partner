@@ -328,7 +328,9 @@ export class SchedulingEngine {
           targetCompletionDate: new Date(),
           latestCompletionDate: hardHorizon,
           status: 'conflict',
-          bufferApplied: 0
+          bufferApplied: 0,
+          workBlocks: [],
+          isWait: task.isCalendarWait === true
         });
         conflictedTaskIds.add(task.id);
         continue;
@@ -345,7 +347,9 @@ export class SchedulingEngine {
             targetCompletionDate: new Date(),
             latestCompletionDate: hardHorizon,
             status: 'conflict',
-            bufferApplied: 0
+            bufferApplied: 0,
+            workBlocks: [],
+            isWait: task.isCalendarWait === true
           });
           conflictedTaskIds.add(task.id);
           continue;
@@ -358,7 +362,9 @@ export class SchedulingEngine {
           targetCompletionDate: earliestStart,
           latestCompletionDate: goal,
           status: 'confirmed',
-          bufferApplied: 0
+          bufferApplied: 0,
+          workBlocks: [],
+          isWait: false
         });
         taskEndTimes.set(task.id, earliestStart);
         continue;
@@ -376,7 +382,9 @@ export class SchedulingEngine {
             targetCompletionDate: new Date(),
             latestCompletionDate: hardHorizon,
             status: 'conflict',
-            bufferApplied: 0
+            bufferApplied: 0,
+            workBlocks: [],
+            isWait: task.isCalendarWait === true
           });
           conflictedTaskIds.add(task.id);
           continue;
@@ -390,7 +398,9 @@ export class SchedulingEngine {
           targetCompletionDate: waitEnd,
           latestCompletionDate: goal,
           status: 'confirmed',
-          bufferApplied: 0
+          bufferApplied: 0,
+          workBlocks: [],
+          isWait: true
         });
         taskEndTimes.set(task.id, waitEnd);
         continue;
@@ -425,7 +435,9 @@ export class SchedulingEngine {
             targetCompletionDate: new Date(),
             latestCompletionDate: hardHorizon,
             status: 'conflict',
-            bufferApplied: 0
+            bufferApplied: 0,
+            workBlocks: [],
+            isWait: task.isCalendarWait === true
           });
           conflictedTaskIds.add(task.id);
           continue;
@@ -439,7 +451,9 @@ export class SchedulingEngine {
           targetCompletionDate: placement.endTime,
           latestCompletionDate: goal,
           status: 'confirmed',
-          bufferApplied: this.calculateAppliedBuffer(task)
+          bufferApplied: this.calculateAppliedBuffer(task),
+          workBlocks: placement.workBlocks,
+          isWait: false
         };
 
         scheduledTasks.push(scheduledTask);
@@ -456,7 +470,9 @@ export class SchedulingEngine {
           targetCompletionDate: new Date(),
           latestCompletionDate: hardHorizon,
           status: 'conflict',
-          bufferApplied: 0
+          bufferApplied: 0,
+          workBlocks: [],
+          isWait: task.isCalendarWait === true
         });
         conflictedTaskIds.add(task.id);
       }
@@ -472,9 +488,15 @@ export class SchedulingEngine {
     availableSlots: TimeSlot[],
     reservedUntil: Map<string, number>,
     hardHorizon: Date
-  ): { startTime: Date; endTime: Date; reservations: Array<{ key: string; until: number }> } | null {
+  ): {
+    startTime: Date;
+    endTime: Date;
+    reservations: Array<{ key: string; until: number }>;
+    workBlocks: ScheduledTask['workBlocks'];
+  } | null {
     let remaining = taskDurationMs;
     const reservations: Array<{ key: string; until: number }> = [];
+    const workBlocks: ScheduledTask['workBlocks'] = [];
     let startTime: Date | null = null;
     let endTime: Date | null = null;
     const placementStart = Math.max(startSlot.start.getTime(), earliestStart.getTime());
@@ -501,12 +523,13 @@ export class SchedulingEngine {
       const take = Math.min(remaining, usableEnd - usableStart);
       if (!startTime) startTime = new Date(usableStart);
       endTime = new Date(usableStart + take);
+      workBlocks.push({ start: new Date(usableStart), end: endTime });
       reservations.push({ key: slotKey, until: usableStart + take });
       remaining -= take;
     }
 
     if (remaining > 0 || !startTime || !endTime) return null;
-    return { startTime, endTime, reservations };
+    return { startTime, endTime, reservations, workBlocks };
   }
 
   private findEarliestSuitableSlots(
@@ -750,8 +773,10 @@ export class SchedulingEngine {
       );
     }
 
+    const eveningsAlreadyOn = inputs.workers.every((worker) => worker.weekdaysAfterFivePm === true);
+
     // 2) Evenings + weekends style expansion
-    {
+    if (!eveningsAlreadyOn) {
       const modifiedWorkers = this.workersWithEveningsAndWeekends(inputs.workers);
       const siteConstraints = {
         ...inputs.siteConstraints,
@@ -791,7 +816,7 @@ export class SchedulingEngine {
     }
 
     // 3) Allow night work only (extend existing slots later)
-    if (!inputs.siteConstraints.allowNightWork) {
+    if (!inputs.siteConstraints.allowNightWork && !eveningsAlreadyOn) {
       const modifiedWorkers = this.workersWithExtendedEvenings(inputs.workers, 3);
       recordImprovement(
         'allow_night_work',

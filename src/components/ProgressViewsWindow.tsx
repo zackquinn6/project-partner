@@ -11,18 +11,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { BarChart3, CheckCircle, ChevronRight, LayoutGrid, Workflow } from 'lucide-react';
 import type { Phase } from '@/interfaces/Project';
+import { isStepCompleted } from '@/utils/projectUtils';
 
 interface StepLike {
   id: string;
   step: string;
   description?: string;
-}
-
-/** Placeholder until PFMEA is wired; same shape expected from backend later. */
-export interface PfmeaRiskCounts {
-  high: number;
-  medium: number;
-  low: number;
+  spaceId?: string;
 }
 
 interface ProgressViewsWindowProps {
@@ -30,36 +25,10 @@ interface ProgressViewsWindowProps {
   onOpenChange: (open: boolean) => void;
   allSteps: StepLike[];
   completedSteps: Set<string>;
-  currentStepId: string | undefined;
+  currentStep: { id: string; spaceId?: string } | undefined;
   onStepClick?: (stepIndex: number) => void;
   /** Workflow phases (template snapshot) for process map; optional when empty. */
   workflowPhases?: Phase[];
-}
-
-function placeholderPfmeaCounts(_key: string): PfmeaRiskCounts {
-  return { high: 0, medium: 0, low: 0 };
-}
-
-function RiskCountStrip({ counts, compact }: { counts: PfmeaRiskCounts; compact?: boolean }) {
-  const cls = compact ? 'text-[10px] leading-tight' : 'text-xs';
-  return (
-    <div
-      className={`flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-muted-foreground ${cls}`}
-      title="Risk counts from PFMEA (not connected yet)"
-    >
-      <span className="tabular-nums">
-        <span className="font-medium text-destructive/90">H</span> {counts.high}
-      </span>
-      <span className="text-border">·</span>
-      <span className="tabular-nums">
-        <span className="font-medium text-warning-soft">M</span> {counts.medium}
-      </span>
-      <span className="text-border">·</span>
-      <span className="tabular-nums">
-        <span className="font-medium text-success">L</span> {counts.low}
-      </span>
-    </div>
-  );
 }
 
 type ProcessMapGranularity = 'phases' | 'operations';
@@ -72,20 +41,18 @@ function ProcessMapPanel({ workflowPhases }: { workflowPhases: Phase[] }) {
       workflowPhases.map((phase) => ({
         id: phase.id,
         label: phase.name,
-        counts: placeholderPfmeaCounts(`phase:${phase.id}`),
       })),
     [workflowPhases]
   );
 
   const operationNodes = useMemo(() => {
-    const out: { id: string; label: string; phaseName: string; counts: PfmeaRiskCounts }[] = [];
+    const out: { id: string; label: string; phaseName: string }[] = [];
     for (const phase of workflowPhases) {
       for (const op of phase.operations || []) {
         out.push({
           id: op.id,
           label: op.name,
           phaseName: phase.name,
-          counts: placeholderPfmeaCounts(`op:${op.id}`),
         });
       }
     }
@@ -104,11 +71,7 @@ function ProcessMapPanel({ workflowPhases }: { workflowPhases: Phase[] }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-muted-foreground">
-          Quality, safety, time, and cost risk counts per{' '}
-          {granularity === 'phases' ? 'phase' : 'operation'} when connected to the run list.
-        </p>
+      <div className="flex sm:justify-end">
         <ToggleGroup
           type="single"
           value={granularity}
@@ -134,7 +97,6 @@ function ProcessMapPanel({ workflowPhases }: { workflowPhases: Phase[] }) {
                 </div>
               )}
               <div className="flex flex-col items-center gap-2 flex-shrink-0 w-[140px] sm:w-[160px]">
-                <RiskCountStrip counts={node.counts} compact />
                 <div
                   className="w-full rounded-full border-2 border-primary/25 bg-background px-3 py-3 text-center shadow-sm ring-1 ring-border/60"
                   title={node.label}
@@ -152,9 +114,6 @@ function ProcessMapPanel({ workflowPhases }: { workflowPhases: Phase[] }) {
         </div>
       </div>
 
-      <p className="text-[11px] text-muted-foreground">
-        Map reads left → right in phase order. PFMEA linkage will populate H / M / L from failure-mode severity.
-      </p>
     </div>
   );
 }
@@ -164,7 +123,7 @@ export function ProgressViewsWindow({
   onOpenChange,
   allSteps,
   completedSteps,
-  currentStepId,
+  currentStep,
   onStepClick,
   workflowPhases = [],
 }: ProgressViewsWindowProps) {
@@ -176,7 +135,7 @@ export function ProgressViewsWindow({
 
   const totalSteps = allSteps.length;
   const completedCount = useMemo(
-    () => allSteps.filter((s) => completedSteps.has(s.id)).length,
+    () => allSteps.filter((s) => isStepCompleted(completedSteps, s.id, s.spaceId)).length,
     [allSteps, completedSteps]
   );
 
@@ -185,16 +144,16 @@ export function ProgressViewsWindow({
     const inProgress: StepLike[] = [];
     const done: StepLike[] = [];
     allSteps.forEach((step) => {
-      if (completedSteps.has(step.id)) {
+      if (isStepCompleted(completedSteps, step.id, step.spaceId)) {
         done.push(step);
-      } else if (step.id === currentStepId) {
+      } else if (step.id === currentStep?.id && step.spaceId === currentStep.spaceId) {
         inProgress.push(step);
       } else {
         notStarted.push(step);
       }
     });
     return { notStarted, inProgress, done };
-  }, [allSteps, completedSteps, currentStepId]);
+  }, [allSteps, completedSteps, currentStep]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -241,10 +200,11 @@ export function ProgressViewsWindow({
               </p>
               <div className="space-y-2">
                 {allSteps.map((step, index) => {
-                  const isComplete = completedSteps.has(step.id);
-                  const isCurrent = step.id === currentStepId;
+                  const isComplete = isStepCompleted(completedSteps, step.id, step.spaceId);
+                  const isCurrent =
+                    step.id === currentStep?.id && step.spaceId === currentStep.spaceId;
                   return (
-                    <div key={step.id} className="flex flex-col gap-1 md:flex-row md:items-center md:gap-3 group">
+                    <div key={index} className="flex flex-col gap-1 md:flex-row md:items-center md:gap-3 group">
                       <div className="w-full min-w-0 truncate md:w-48 md:flex-shrink-0 text-sm" title={step.step}>
                         {step.step}
                       </div>
@@ -269,7 +229,7 @@ export function ProgressViewsWindow({
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="opacity-0 group-hover:opacity-100 text-xs"
+                          className="text-xs md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
                           onClick={() => onStepClick(index)}
                         >
                           Go
@@ -291,10 +251,10 @@ export function ProgressViewsWindow({
                   </CardHeader>
                   <CardContent className="flex-1 overflow-auto p-2 space-y-2">
                     {kanbanColumns.notStarted.map((step) => {
-                      const stepIndex = allSteps.findIndex((s) => s.id === step.id);
+                      const stepIndex = allSteps.indexOf(step);
                       return (
                         <Card
-                          key={step.id}
+                          key={stepIndex}
                           className="p-3 cursor-pointer hover:bg-muted/50 transition-colors"
                           onClick={() => onStepClick?.(stepIndex)}
                         >
@@ -312,10 +272,10 @@ export function ProgressViewsWindow({
                   </CardHeader>
                   <CardContent className="flex-1 overflow-auto p-2 space-y-2">
                     {kanbanColumns.inProgress.map((step) => {
-                      const stepIndex = allSteps.findIndex((s) => s.id === step.id);
+                      const stepIndex = allSteps.indexOf(step);
                       return (
                         <Card
-                          key={step.id}
+                          key={stepIndex}
                           className="p-3 cursor-pointer bg-primary/5 border-primary/30 hover:bg-primary/10"
                           onClick={() => onStepClick?.(stepIndex)}
                         >
@@ -334,10 +294,10 @@ export function ProgressViewsWindow({
                   </CardHeader>
                   <CardContent className="flex-1 overflow-auto p-2 space-y-2">
                     {kanbanColumns.done.map((step) => {
-                      const stepIndex = allSteps.findIndex((s) => s.id === step.id);
+                      const stepIndex = allSteps.indexOf(step);
                       return (
                         <Card
-                          key={step.id}
+                          key={stepIndex}
                           className="p-3 cursor-pointer hover:bg-muted/50 opacity-90"
                           onClick={() => onStepClick?.(stepIndex)}
                         >

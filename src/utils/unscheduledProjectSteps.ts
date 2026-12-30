@@ -27,7 +27,7 @@ export function findUnscheduledProjectSteps(
           }
           return;
         }
-        if (isStepCompleted(completed, step.id)) return;
+        if (isStepCompleted(completed, step.id, spaces[0]?.id)) return;
         const found =
           scheduled.has(baseId) ||
           scheduled.has(step.id) ||

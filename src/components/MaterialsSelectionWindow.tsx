@@ -19,6 +19,7 @@ import {
 import { cn } from '@/lib/utils';
 import { Project } from '@/interfaces/Project';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { isStepCompletedInRun } from '@/utils/progressCalculation';
 
 interface MaterialsSelectionWindowProps {
   open: boolean;
@@ -79,7 +80,7 @@ export function MaterialsSelectionWindow({
 
         operation.steps.forEach((step, stepIndex) => {
           const stepId = step.id || `step-${phaseIndex}-${opIndex}-${stepIndex}`;
-          const isStepComplete = completedSteps.has(stepId);
+          const isStepComplete = isStepCompletedInRun(stepId, completedSteps);
           totalSteps++;
           if (isStepComplete) completedStepsCount++;
 

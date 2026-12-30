@@ -4,7 +4,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { RemediationSuggestion } from '@/interfaces/Scheduling';
-import { format } from 'date-fns';
+import { differenceInCalendarDays, format } from 'date-fns';
 
 interface ScheduleGoalRemediationPanelProps {
   goalDate: Date;
@@ -37,7 +37,7 @@ export function ScheduleGoalRemediationPanel({
       <AlertCircle className="h-4 w-4 text-warning-soft" />
       <AlertDescription className="space-y-3 text-foreground">
         <div className="space-y-1">
-          <p className="text-sm font-medium text-warning-soft">Goal date not met under current constraints</p>
+          <p className="text-sm font-medium text-warning-soft">This schedule finishes after your goal</p>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             {plannedFinish ? (
               <Badge variant="secondary" className="text-xs font-normal">
@@ -76,39 +76,46 @@ export function ScheduleGoalRemediationPanel({
         {remediations.length > 0 ? (
           <div className="space-y-2">
             <p className="text-xs font-medium text-foreground">
-              Constraint changes that meet the goal (durations stay the same)
+              Changes that finish sooner or move the goal
             </p>
             <ul className="space-y-2">
-              {remediations.map((remediation) => (
+              {remediations.map((remediation) => {
+                const projected = remediation.impact.projectedFinishDate;
+                const daysSooner =
+                  plannedFinish && projected
+                    ? differenceInCalendarDays(plannedFinish, new Date(projected))
+                    : 0;
+                return (
                 <li
                   key={`${remediation.type}-${remediation.description}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-background/60 px-3 py-2"
+                  className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/60 px-3 py-2"
                 >
                   <div className="min-w-0 space-y-0.5">
                     <p className="text-xs font-medium text-foreground">{remediation.description}</p>
-                    {remediation.impact.projectedFinishDate ? (
+                    {daysSooner > 0 ? (
                       <p className="text-[11px] text-muted-foreground">
-                        Saves ~{remediation.impact.timeSaved}h vs current plan
+                        {daysSooner} {daysSooner === 1 ? 'day' : 'days'} sooner
                       </p>
                     ) : null}
                   </div>
                   <Button
                     type="button"
                     size="sm"
-                    className="h-8 shrink-0 text-xs"
+                    className="min-h-11 shrink-0 text-xs md:min-h-8"
                     disabled={isApplying}
                     onClick={() => onApply(remediation)}
                   >
                     Apply
                   </Button>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           </div>
         ) : (
           <p className="text-xs text-muted-foreground">
-            No single constraint tweak met the goal in simulation. Widen availability or move the latest
-            acceptable date, then generate again.
+            No single change reaches the goal. Add availability or move the latest acceptable date, then
+            generate again.
           </p>
         )}
       </AlertDescription>

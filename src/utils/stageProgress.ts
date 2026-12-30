@@ -1,5 +1,4 @@
-import type { Phase, WorkflowStep } from '@/interfaces/Project';
-import { isStepCompletedInRun } from '@/utils/progressCalculation';
+import { isStepCompleted } from '@/utils/projectUtils';
 
 export type StageProgress = {
   phaseName: string;
@@ -10,40 +9,37 @@ export type StageProgress = {
   operationTotal: number;
 };
 
-function stepDone(step: WorkflowStep, completed: Set<string>): boolean {
-  return isStepCompletedInRun(step.id, completed);
+interface StageStep {
+  id: string;
+  spaceId?: string;
+  phaseName?: string;
+  operationName?: string;
 }
 
+/**
+ * Counts for the phase and operation on screen, from the steps the homeowner can open.
+ * A step repeated in several rooms counts once per room.
+ */
 export function stageProgressForStep(
-  phases: Phase[] | null | undefined,
-  currentStep: (WorkflowStep & { phaseName?: string; operationName?: string }) | null | undefined,
-  completedStepIds: ReadonlySet<string> | readonly string[],
+  steps: StageStep[],
+  currentStep: StageStep | null | undefined,
+  completedSteps: Set<string>,
 ): StageProgress | null {
-  if (!phases?.length || !currentStep) return null;
-  const completed =
-    completedStepIds instanceof Set ? completedStepIds : new Set(completedStepIds);
+  if (!currentStep?.phaseName || !currentStep.operationName) return null;
 
-  const phase =
-    phases.find((p) => p.name === currentStep.phaseName) ??
-    phases.find((p) =>
-      (p.operations || []).some((op) => (op.steps || []).some((s) => s.id === currentStep.id)),
-    );
-  if (!phase) return null;
-
-  const operation =
-    (phase.operations || []).find((op) => op.name === currentStep.operationName) ??
-    (phase.operations || []).find((op) => (op.steps || []).some((s) => s.id === currentStep.id));
-  if (!operation) return null;
-
-  const phaseSteps = (phase.operations || []).flatMap((op) => op.steps || []);
-  const opSteps = operation.steps || [];
+  const phaseSteps = steps.filter((step) => step.phaseName === currentStep.phaseName);
+  const operationSteps = phaseSteps.filter(
+    (step) => step.operationName === currentStep.operationName,
+  );
+  const completedCount = (list: StageStep[]) =>
+    list.filter((step) => isStepCompleted(completedSteps, step.id, step.spaceId)).length;
 
   return {
-    phaseName: phase.name,
-    operationName: operation.name,
-    phaseCompleted: phaseSteps.filter((s) => stepDone(s, completed)).length,
+    phaseName: currentStep.phaseName,
+    operationName: currentStep.operationName,
+    phaseCompleted: completedCount(phaseSteps),
     phaseTotal: phaseSteps.length,
-    operationCompleted: opSteps.filter((s) => stepDone(s, completed)).length,
-    operationTotal: opSteps.length,
+    operationCompleted: completedCount(operationSteps),
+    operationTotal: operationSteps.length,
   };
 }

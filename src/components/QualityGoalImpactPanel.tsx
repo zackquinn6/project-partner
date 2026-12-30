@@ -170,11 +170,7 @@ export function QualityGoalImpactPanel({
                         alt=""
                         className="mt-2 max-h-32 w-full rounded object-cover"
                       />
-                    ) : (
-                      <p className="mt-2 text-xs text-destructive">
-                        Finish photos for {qualityGoalLabel(lowerGoal!)} are missing.
-                      </p>
-                    )}
+                    ) : null}
                   </div>
                 ) : null}
                 {usableFinishPhotoUrls(level.example_image_urls).length > 0 ? (
@@ -188,11 +184,7 @@ export function QualityGoalImpactPanel({
                       />
                     ))}
                   </div>
-                ) : (
-                  <p className="text-xs text-destructive">
-                    Finish photos for {draftLabel} are missing.
-                  </p>
-                )}
+                ) : null}
               </div>
             ) : !missing ? (
               <p className="text-sm text-muted-foreground">
@@ -209,7 +201,7 @@ export function QualityGoalImpactPanel({
             Cost of {draftLabel} vs {qualityGoalLabel(lowerGoal)}
           </p>
           {rungCostError ? (
-            <p className="text-sm text-destructive">{rungCostError}</p>
+            <p className="text-sm text-muted-foreground">{rungCostError}</p>
           ) : null}
           {rungCost ? (
             <div className="space-y-1 text-sm">

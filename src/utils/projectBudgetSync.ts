@@ -23,7 +23,7 @@ import { projectRunFromSupabaseRow } from '@/utils/projectRunFromSupabaseRow';
 import { readShoppingPreferences } from '@/utils/shoppingRollup';
 
 type TemplateBudgetLine = Database['public']['Tables']['project_budget_lines']['Row'];
-type RunBudgetLine = Database['public']['Tables']['project_run_budget_lines']['Row'];
+export type RunBudgetLine = Database['public']['Tables']['project_run_budget_lines']['Row'];
 type RunBudgetLineInsert = Database['public']['Tables']['project_run_budget_lines']['Insert'];
 type RunBudgetLineUpdate = Database['public']['Tables']['project_run_budget_lines']['Update'];
 

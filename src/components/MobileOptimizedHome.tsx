@@ -28,6 +28,7 @@ import { useGlobalPublicSettings } from '@/hooks/useGlobalPublicSettings';
 import { useAiFeatureSettings } from '@/hooks/useAiFeatureSettings';
 import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 import { calculateProjectProgress } from '@/utils/progressCalculation';
+import { getRiskFocusAwareDisplayName, isRiskFocusRun } from '@/utils/projectRunRiskFocus';
 import { 
   Home as HomeIcon,
   User,
@@ -56,7 +57,7 @@ export function MobileOptimizedHome() {
   const { isAdmin } = useUserRole();
   const { hasProjectOwnerRole } = useProjectOwner();
   const showAdminPanel = isAdmin || hasProjectOwnerRole;
-  const { currentProjectRun } = useProject();
+  const { currentProjectRun, projectRuns } = useProject();
   const stats = useWorkshopDashboardStatsContext();
   const navigate = useNavigate();
   const { projectCatalogEnabled, workshopLabsAccordionEnabled } = useGlobalPublicSettings();
@@ -78,14 +79,19 @@ export function MobileOptimizedHome() {
     }
   };
 
-  const activeProjectProgressPercent = useMemo(() => {
-    if (!currentProjectRun) return 0;
-    try {
-      return calculateProjectProgress(currentProjectRun);
-    } catch {
-      return Math.round(currentProjectRun.progress || 0);
-    }
-  }, [currentProjectRun]);
+  const activeProjectRun = useMemo(() => {
+    if (currentProjectRun) return currentProjectRun;
+    const openRuns = projectRuns.filter(
+      (run) =>
+        (run.status === 'in-progress' || run.status === 'not-started') &&
+        !run.isManualEntry &&
+        !isRiskFocusRun(run)
+    );
+    if (openRuns.length === 0) return null;
+    return openRuns.reduce((latest, run) =>
+      new Date(run.updatedAt).getTime() > new Date(latest.updatedAt).getTime() ? run : latest
+    );
+  }, [currentProjectRun, projectRuns]);
 
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
@@ -274,7 +280,7 @@ export function MobileOptimizedHome() {
 
       <div className="p-4 space-y-6 mobile-scroll">
         {/* Current Project (if any) */}
-        {currentProjectRun && (
+        {activeProjectRun && (
           <Card className="border-primary/20 bg-card">
             <CardContent className="p-4">
               <div className="flex items-center justify-between mb-3">
@@ -285,7 +291,7 @@ export function MobileOptimizedHome() {
                   onClick={() => {
                     navigate('/', {
                       replace: true,
-                      state: { view: 'user', projectRunId: currentProjectRun.id }
+                      state: { view: 'user', projectRunId: activeProjectRun.id }
                     });
                   }}
                 >
@@ -293,9 +299,11 @@ export function MobileOptimizedHome() {
                   Continue
                 </Button>
               </div>
-              <h3 className="font-semibold text-card-foreground mb-2">{currentProjectRun.name}</h3>
+              <h3 className="font-semibold text-card-foreground mb-2">
+                {getRiskFocusAwareDisplayName(activeProjectRun)}
+              </h3>
               <div className="flex items-center justify-between text-sm text-muted-foreground">
-                <span>{activeProjectProgressPercent}% complete</span>
+                <span>{calculateProjectProgress(activeProjectRun)}% complete</span>
                 <span className="flex items-center gap-1">
                   <Clock className="h-3 w-3" />
                   In progress

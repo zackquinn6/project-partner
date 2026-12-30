@@ -5,18 +5,17 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
 import { Plus, Search, Package, Minus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { ProjectRun } from '@/interfaces/ProjectRun';
-import { useIsMobile } from '@/hooks/use-mobile';
+import { shoppingRowId } from '@/utils/shoppingRollup';
 
 interface MaterialItem {
   id: string;
   name: string;
   quantity: number;
-  unit: string;
+  unit: string | null;
 }
 
 interface CustomMaterialItem {
@@ -39,7 +38,6 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
   projectRun,
   onConfirm
 }) => {
-  const isMobile = useIsMobile();
   const [searchQuery, setSearchQuery] = useState('');
   const [materials, setMaterials] = useState<MaterialItem[]>([]);
   const [customMaterials, setCustomMaterials] = useState<CustomMaterialItem[]>([]);
@@ -47,38 +45,37 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
   const [newCustomQuantity, setNewCustomQuantity] = useState('');
   const [newCustomUnit, setNewCustomUnit] = useState('');
 
-  // Extract materials from project run
+  // One row per product, the same grouping Shopping uses. Quantities start at 0, so nothing is
+  // chosen until the homeowner picks it. Loads once per open so a background save cannot clear entries.
   useEffect(() => {
-    if (projectRun && open) {
-      const extractedMaterials: Map<string, MaterialItem> = new Map();
-      
-      projectRun.phases.forEach(phase => {
-        phase.operations.forEach(operation => {
-          operation.steps.forEach(step => {
-            step.materials?.forEach(material => {
-              const existingMaterial = extractedMaterials.get(material.id);
-              // Extract actual unit from material, with proper fallback
-              const materialUnit = (material as any).unit || (material as any).scalingUnit || 'ea';
-              const quantity = (material as any).quantity || 1;
-              
-              if (existingMaterial) {
-                existingMaterial.quantity += quantity;
-              } else {
-                extractedMaterials.set(material.id, {
-                  id: material.id,
-                  name: material.name || 'Unknown Material',
-                  quantity: 0, // Default to 0 - user sets quantity for what they need
-                  unit: materialUnit
-                });
-              }
-            });
+    if (!projectRun || !open) return;
+    const products = new Map<string, MaterialItem>();
+    const unlinked = new Set<string>();
+
+    projectRun.phases.forEach(phase => {
+      phase.operations.forEach(operation => {
+        operation.steps.forEach(step => {
+          step.materials?.forEach(material => {
+            if (!material.library_id) {
+              unlinked.add(material.name);
+              return;
+            }
+            const unit = material.unit ? material.unit : null;
+            const id = shoppingRowId('material', material.library_id, unit);
+            if (!products.has(id)) products.set(id, { id, name: material.name, quantity: 0, unit });
           });
         });
       });
+    });
 
-      setMaterials(Array.from(extractedMaterials.values()).sort((a, b) => a.name.localeCompare(b.name)));
+    if (unlinked.size > 0) {
+      toast.error(`Not in the materials library, so not listed: ${Array.from(unlinked).join(', ')}`);
     }
-  }, [projectRun, open]);
+    setMaterials(Array.from(products.values()).sort((a, b) => a.name.localeCompare(b.name)));
+    setCustomMaterials([]);
+    setSearchQuery('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectRun?.id, open]);
 
   // Filter materials based on search
   const filteredMaterials = useMemo(() => {
@@ -152,8 +149,8 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
       planningToolOnSave={() => void handleConfirm()}
       planningToolSaveDisabled={selectedCount === 0}
     >
-      <ScrollArea className="h-[calc(100vh-16rem)] max-h-[600px]">
-        <div className="space-y-4 pr-4">
+      <div className="max-h-[600px] min-w-0 overflow-y-auto">
+        <div className="min-w-0 space-y-4 sm:pr-4">
           {/* Search */}
           <div className="relative pt-2 pl-2">
             <Search className="absolute left-5 top-1/2 transform -translate-y-1/2 text-muted-foreground w-4 h-4" />
@@ -179,9 +176,9 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
             <CardContent>
               <div className="space-y-2">
                 {filteredMaterials.map(material => (
-                  <div key={material.id} className="flex items-center gap-3 p-2 border rounded-lg">
+                  <div key={material.id} className="flex flex-col gap-2 rounded-lg border p-2 sm:flex-row sm:items-center sm:gap-3">
                     <div className="flex-1 min-w-0">
-                      <p className="font-medium text-sm truncate">{material.name}</p>
+                      <p className="break-words text-sm font-medium">{material.name}</p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <Button
@@ -189,7 +186,8 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
                         size="sm"
                         onClick={() => updateQuantity(material.id, material.quantity - 1)}
                         disabled={material.quantity <= 0}
-                        className="h-7 w-7 p-0"
+                        aria-label={`Less ${material.name}`}
+                        className="h-11 w-11 p-0 sm:h-7 sm:w-7"
                       >
                         <Minus className="w-3 h-3" />
                       </Button>
@@ -197,18 +195,20 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
                         type="number"
                         value={material.quantity}
                         onChange={(e) => updateQuantity(material.id, parseInt(e.target.value) || 0)}
-                        className="w-16 h-7 text-center text-sm"
+                        aria-label={`Quantity of ${material.name}`}
+                        className="h-11 w-20 text-center text-sm sm:h-7 sm:w-16"
                         min="0"
                       />
                       <Button
                         variant="outline"
                         size="sm"
                         onClick={() => updateQuantity(material.id, material.quantity + 1)}
-                        className="h-7 w-7 p-0"
+                        aria-label={`More ${material.name}`}
+                        className="h-11 w-11 p-0 sm:h-7 sm:w-7"
                       >
                         <Plus className="w-3 h-3" />
                       </Button>
-                      <span className="text-sm text-muted-foreground w-12">{material.unit}</span>
+                      <span className="min-w-0 text-sm text-muted-foreground sm:w-12">{material.unit}</span>
                     </div>
                   </div>
                 ))}
@@ -231,12 +231,12 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
             </CardHeader>
             <CardContent className="space-y-3">
               {/* Add Custom Material - Inline Form */}
-              <div className="flex items-center gap-2 p-2 border rounded-lg bg-muted/30">
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 p-2">
                 <Input
                   placeholder="Material name"
                   value={newCustomName}
                   onChange={(e) => setNewCustomName(e.target.value)}
-                  className="flex-1 h-8"
+                  className="h-11 basis-full sm:h-8 sm:flex-1 sm:basis-auto"
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -249,7 +249,7 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
                   placeholder="Qty"
                   value={newCustomQuantity}
                   onChange={(e) => setNewCustomQuantity(e.target.value)}
-                  className="w-20 h-8 text-center"
+                  className="h-11 w-20 text-center sm:h-8"
                   min="0"
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -262,7 +262,7 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
                   placeholder="Unit"
                   value={newCustomUnit}
                   onChange={(e) => setNewCustomUnit(e.target.value)}
-                  className="w-20 h-8"
+                  className="h-11 w-20 sm:h-8"
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -273,7 +273,8 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
                 <Button 
                   onClick={addCustomMaterial} 
                   size="sm"
-                  className="h-8 px-3"
+                  aria-label="Add custom material"
+                  className="h-11 px-3 sm:h-8"
                 >
                   <Plus className="w-4 h-4" />
                 </Button>
@@ -283,9 +284,9 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
               {customMaterials.length > 0 && (
                 <div className="space-y-2">
                   {customMaterials.map(material => (
-                    <div key={material.id} className="flex items-center gap-2 p-2 border rounded-lg">
+                    <div key={material.id} className="flex flex-col gap-2 rounded-lg border p-2 sm:flex-row sm:items-center">
                       <div className="flex-1 min-w-0">
-                        <p className="font-medium text-sm truncate">{material.name}</p>
+                        <p className="break-words text-sm font-medium">{material.name}</p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <Button
@@ -293,7 +294,8 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
                           size="sm"
                           onClick={() => updateCustomQuantity(material.id, material.quantity - 1)}
                           disabled={material.quantity <= 0}
-                          className="h-7 w-7 p-0"
+                          aria-label={`Less ${material.name}`}
+                          className="h-11 w-11 p-0 sm:h-7 sm:w-7"
                         >
                           <Minus className="w-3 h-3" />
                         </Button>
@@ -301,14 +303,16 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
                           type="number"
                           value={material.quantity}
                           onChange={(e) => updateCustomQuantity(material.id, parseInt(e.target.value) || 0)}
-                          className="w-16 h-7 text-xs text-center"
+                          aria-label={`Quantity of ${material.name}`}
+                          className="h-11 w-20 text-center text-sm sm:h-7 sm:w-16"
                           min="0"
                         />
                         <Button
                           variant="outline"
                           size="sm"
                           onClick={() => updateCustomQuantity(material.id, material.quantity + 1)}
-                          className="h-7 w-7 p-0"
+                          aria-label={`More ${material.name}`}
+                          className="h-11 w-11 p-0 sm:h-7 sm:w-7"
                         >
                           <Plus className="w-3 h-3" />
                         </Button>
@@ -317,7 +321,8 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
                           variant="ghost"
                           size="sm"
                           onClick={() => removeCustomMaterial(material.id)}
-                          className="h-7 w-7 p-0"
+                          aria-label={`Remove ${material.name}`}
+                          className="h-11 w-11 p-0 sm:h-7 sm:w-7"
                         >
                           <X className="w-3 h-3" />
                         </Button>
@@ -329,7 +334,7 @@ export const MaterialsSelectionDialog: React.FC<MaterialsSelectionDialogProps> =
             </CardContent>
           </Card>
         </div>
-      </ScrollArea>
+      </div>
 
       {selectedCount > 0 ? (
         <p className="pt-2 text-sm text-muted-foreground">

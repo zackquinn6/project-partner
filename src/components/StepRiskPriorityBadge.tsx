@@ -87,8 +87,8 @@ export const StepRiskPriorityBadge: React.FC<{
 };
 
 /**
- * The short list a user should read before starting a High step, inline rather than behind a
- * click, because a warning that needs a click is a warning that gets skipped.
+ * The short list a user should read before starting a High step. Every warning title is always
+ * visible; only its longer explanation opens on request.
  *
  * Key Characteristics are called out separately from the rest. Both are High, but only the KCs
  * are things the user can change by working differently, so lumping them together would spend
@@ -111,10 +111,24 @@ export const StepMustGetRightCallout: React.FC<{ summary: StepRiskSummary | unde
       <ul className="mt-2 space-y-1.5">
         {highItems.map((item) => (
           <li key={item.id} className="text-xs text-destructive-soft">
-            <span className="font-medium">
-              {RISK_COMPONENT_CONSUMER_LABELS[item.dimension]}:
-            </span>{' '}
-            {item.description ?? item.title}
+            {item.description ? (
+              <details>
+                <summary className="cursor-pointer">
+                  <span className="font-medium">
+                    {RISK_COMPONENT_CONSUMER_LABELS[item.dimension]}:
+                  </span>{' '}
+                  {item.title}
+                </summary>
+                <p className="mt-1 pl-4">{item.description}</p>
+              </details>
+            ) : (
+              <>
+                <span className="font-medium">
+                  {RISK_COMPONENT_CONSUMER_LABELS[item.dimension]}:
+                </span>{' '}
+                {item.title}
+              </>
+            )}
           </li>
         ))}
       </ul>

@@ -18,6 +18,7 @@ import {
 import { Loader2, ShieldCheck, ShieldOff } from 'lucide-react';
 import { toast } from 'sonner';
 import type { ProjectRun } from '@/interfaces/ProjectRun';
+import type { ProjectRunUpdate } from '@/contexts/ProjectActionsContext';
 import type { Phase } from '@/interfaces/Project';
 import type { Json } from '@/integrations/supabase/types';
 import type { SuccessGuaranteeState } from '@/hooks/useSuccessGuarantee';
@@ -47,7 +48,7 @@ import {
 
 interface SuccessGuaranteePanelProps {
   projectRun: ProjectRun;
-  updateProjectRun: (run: ProjectRun) => Promise<void>;
+  updateProjectRun: (update: ProjectRunUpdate) => Promise<void>;
   guarantee: SuccessGuaranteeState;
   /** Opens the recovery tools (Something Wrong) when a missed goal is reported. */
   onStartRecovery?: () => void;
@@ -144,11 +145,11 @@ export function SuccessGuaranteePanel({
   const handleOptIn = () =>
     run('Could not join the guarantee', async () => {
       if (!qcCompliant) {
-        await updateProjectRun({
-          ...projectRun,
+        await updateProjectRun((current) => ({
+          ...current,
           quality_control_settings: GUARANTEE_REQUIRED_QC_SETTINGS,
           updatedAt: new Date(),
-        });
+        }));
       }
       await optInToGuarantee(projectRun.id);
       await refresh();
@@ -197,7 +198,7 @@ export function SuccessGuaranteePanel({
     });
 
   const handleBranchPlaced = async (phases: Phase[]) => {
-    await updateProjectRun({ ...projectRun, phases, updatedAt: new Date() });
+    await updateProjectRun((current) => ({ ...current, phases, updatedAt: new Date() }));
   };
 
   if (error) {

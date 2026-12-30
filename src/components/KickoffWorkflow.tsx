@@ -11,6 +11,10 @@ import {
   type PlanningToolId,
   normalizePlanningToolsSelection,
   DEFAULT_PLANNING_TOOLS_SELECTION,
+  PLANNING_TOOLS_DISPLAY_ORDER,
+  REQUIRED_PLANNING_TOOL_IDS,
+  filterByPartnerAvailability,
+  getPlanningToolById,
 } from './KickoffSteps/ProjectToolsStep';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -53,7 +57,7 @@ const KICKOFF_STEP_DEFINITIONS: {
     id: 'kickoff-step-2',
     title: 'Profile',
     shortLabel: 'Profile',
-    promise: 'Setup your profile and currently owned tools',
+    promise: 'Set up your profile and the tools you own',
   },
   {
     id: 'kickoff-step-3',
@@ -342,7 +346,7 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
       // Merge completions from DB + context + local UI so a stale snapshot cannot drop prior steps
       const { data: freshRun, error: fetchError } = await supabase
         .from('project_runs')
-        .select('completed_steps, initial_budget, initial_timeline, initial_sizing, initial_quality_goal')
+        .select('completed_steps')
         .eq('id', currentProjectRun.id)
         .single();
 
@@ -386,14 +390,6 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
       });
       setCompletedKickoffSteps(newCompletedKickoffSteps);
 
-      const preservedBudget = freshRun?.initial_budget ?? (currentProjectRun as any)?.initial_budget ?? (currentProjectRun as any)?.initialBudget ?? null;
-      const preservedTimeline = freshRun?.initial_timeline ?? (currentProjectRun as any)?.initial_timeline ?? (currentProjectRun as any)?.initialTimeline ?? null;
-      const preservedSizing = freshRun?.initial_sizing ?? (currentProjectRun as any)?.initial_sizing ?? (currentProjectRun as any)?.initialSizing ?? null;
-      const preservedQualityGoal =
-        freshRun?.initial_quality_goal ??
-        (currentProjectRun as any)?.initial_quality_goal ??
-        null;
-
       // Step 4: persist planning tools the user sees (parent state can be [] until ProjectToolsStep syncs).
       const existingDecisions = parseCustomizationDecisions(currentProjectRun.customization_decisions);
       let customization_decisions: typeof currentProjectRun.customization_decisions =
@@ -421,24 +417,6 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
 
       // Update project run with completed step - WAIT for completion
       const totalStepsForProgress = getTotalStepsCount();
-      const updatedProjectRun = {
-        ...currentProjectRun,
-        // Resuming after "Not a fit" returns the run to an active kickoff status
-        status: currentProjectRun.status === 'not-a-fit' ? 'not-started' : currentProjectRun.status,
-        completedSteps: newCompletedSteps,
-        progress:
-          totalStepsForProgress > 0
-            ? Math.round((newCompletedSteps.length / totalStepsForProgress) * 100)
-            : currentProjectRun.progress,
-        // CRITICAL: Always include initial_budget, initial_timeline, initial_sizing, initial_quality_goal (even if null)
-        initial_budget: preservedBudget,
-        initial_timeline: preservedTimeline,
-        initial_sizing: preservedSizing,
-        initial_quality_goal: preservedQualityGoal,
-        ...(customization_decisions !== undefined && { customization_decisions }),
-        updatedAt: new Date()
-      };
-
       const finishingEntireKickoff = newCompletedKickoffSteps.size === kickoffSteps.length;
       const kickoffUiIds = [
         'kickoff-step-1',
@@ -450,7 +428,19 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
 
       // Optimistic context write first so Planning Studio never mounts with empty tools,
       // then open the studio before awaiting the network round-trip.
-      const savePromise = updateProjectRun(updatedProjectRun);
+      // Built from the newest run: Goals saves the name, home, and targets just before this.
+      const savePromise = updateProjectRun((current) => ({
+        ...current,
+        // Resuming after "Not a fit" returns the run to an active kickoff status
+        status: current.status === 'not-a-fit' ? 'not-started' : current.status,
+        completedSteps: newCompletedSteps,
+        progress:
+          totalStepsForProgress > 0
+            ? Math.round((newCompletedSteps.length / totalStepsForProgress) * 100)
+            : current.progress,
+        ...(stepId === 'kickoff-step-4' && { customization_decisions }),
+        updatedAt: new Date(),
+      }));
       if (finishingEntireKickoff && allKickoffUiPresent) {
         onBeforeFinalKickoffPersistence?.();
       }
@@ -531,20 +521,18 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
       isAdmin
     );
 
-    const customization_decisions = {
-      ...existingDecisions,
-      selected_planning_tools: normalized,
-    } as typeof currentProjectRun.customization_decisions;
-
     // Skip write when nothing changed - still return the effective list for callers.
     const prev = Array.isArray(persisted) ? [...(persisted as string[])].sort().join(',') : '';
     const next = [...normalized].sort().join(',');
     if (prev !== next) {
-      await updateProjectRun({
-        ...currentProjectRun,
-        customization_decisions,
+      await updateProjectRun((current) => ({
+        ...current,
+        customization_decisions: {
+          ...parseCustomizationDecisions(current.customization_decisions),
+          selected_planning_tools: normalized,
+        } as typeof current.customization_decisions,
         updatedAt: new Date(),
-      });
+      }));
     }
 
     setSelectedPlanningTools(normalized);
@@ -615,12 +603,12 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
       if (error) throw error;
 
       try {
-        await updateProjectRun({
-          ...currentProjectRun,
+        await updateProjectRun((current) => ({
+          ...current,
           status: 'not-a-fit',
           completedSteps: strippedSteps,
           updatedAt: new Date(),
-        });
+        }));
       } finally {
         // Always leave kickoff after DB write; listing effect also clears not-a-fit.
         onExit?.();
@@ -790,8 +778,12 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
     try {
       if (currentStepId === 'kickoff-step-3' && (window as any).__projectProfileStepSave) {
         try {
-          await (window as any).__projectProfileStepSave();
-          await new Promise((resolve) => setTimeout(resolve, 100));
+          const saved: boolean = await (window as any).__projectProfileStepSave();
+          if (!saved) return;
+          if (isStepCompleted(currentKickoffStep)) {
+            goToKickoffStep(currentKickoffStep + 1);
+            return;
+          }
           await handleStepComplete(currentKickoffStep);
           return;
         } catch (error) {
@@ -835,6 +827,17 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
       ? 'Not a match - take me back to the catalog'
       : 'Skip to Scope Planning';
 
+  const toolsLeftOutBySkip = filterByPartnerAvailability(
+    PLANNING_TOOLS_DISPLAY_ORDER,
+    partnerAppsEnabled,
+    expertSupportEnabled,
+    toolRentalsEnabled,
+    wasteRemovalEnabled,
+    isAdmin
+  )
+    .filter((id) => !REQUIRED_PLANNING_TOOL_IDS.includes(id))
+    .map((id) => getPlanningToolById(id).label);
+
   const renderPrimaryActions = () => {
     /** Same-row exit (30%) + continue (70%). */
     const primaryButtonClass =
@@ -850,7 +853,8 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
       void (async () => {
         if ((window as any).__projectProfileStepSave) {
           try {
-            await (window as any).__projectProfileStepSave();
+            const saved: boolean = await (window as any).__projectProfileStepSave();
+            if (!saved) return;
           } catch (error) {
             await reportUserFacingError({
               source: 'kickoff',
@@ -889,7 +893,8 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
 
     let primary: React.ReactNode;
 
-    if (!isStepCompleted(currentKickoffStep)) {
+    // Goals stay editable after the step is done, so its save button stays available.
+    if (!isStepCompleted(currentKickoffStep) || currentStepId === 'kickoff-step-3') {
       primary = (
         <Button
           onClick={() => {
@@ -1014,13 +1019,24 @@ export const KickoffWorkflow: React.FC<KickoffWorkflowProps> = ({
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="scrollbar-modern min-h-0 flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
+        <div
+          key={currentStepId}
+          className="scrollbar-modern min-h-0 flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]"
+        >
           <div>{renderCurrentStep()}</div>
         </div>
       </div>
 
-      <Card className="z-10 h-[5.5rem] shrink-0 border-t bg-background">
-        <CardContent className="flex h-full items-center p-3">{renderPrimaryActions()}</CardContent>
+      <Card className="z-10 min-h-[5.5rem] shrink-0 border-t bg-background">
+        <CardContent className="flex flex-col justify-center gap-2 p-3">
+          {currentStepId !== 'kickoff-step-1' ? (
+            <p className="text-xs leading-snug text-muted-foreground">
+              Skipping leaves out {toolsLeftOutBySkip.join(', ')}. Add them later with Adjust tools in
+              Planning Studio.
+            </p>
+          ) : null}
+          {renderPrimaryActions()}
+        </CardContent>
       </Card>
     </div>
   );

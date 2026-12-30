@@ -89,10 +89,10 @@ function translateQualityItem(input: {
     ? trimToLength(`${stepTitle}: may miss ${requirementText}`, TITLE_MAX_LENGTH)
     : trimToLength(`May miss: ${requirementText}`, TITLE_MAX_LENGTH);
 
-  const parts: string[] = [
-    sentence(`This might happen: ${failureMode}`),
-    sentence(`The requirement is ${requirementText}`),
-  ];
+  // Most failure modes only restate the requirement as not met, so say it once.
+  const parts: string[] = failureMode.includes(requirementText)
+    ? [sentence(`Aim for ${requirementText}`)]
+    : [sentence(`This might happen: ${failureMode}`), sentence(`Aim for ${requirementText}`)];
   if (effectDescriptions.length > 0) {
     parts.push(sentence(`If it happens, ${effectDescriptions.join(', ')}`));
   }

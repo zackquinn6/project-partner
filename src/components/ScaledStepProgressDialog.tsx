@@ -1,8 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { CheckCircle2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
@@ -204,7 +202,7 @@ export const ScaledStepProgressDialog: React.FC<ScaledStepProgressDialogProps> =
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] max-w-[calc(100vw-1.5rem)] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             Report Progress: {stepTitle}
@@ -224,69 +222,41 @@ export const ScaledStepProgressDialog: React.FC<ScaledStepProgressDialogProps> =
             </div>
           )}
 
-          <div className="border rounded-lg overflow-hidden mt-4">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-[30%]">Space Name</TableHead>
-                  <TableHead className="w-[15%]">Type</TableHead>
-                  <TableHead className="w-[20%]">Total ({getScalingUnitDisplay()})</TableHead>
-                  <TableHead className="w-[20%]">Completed ({getScalingUnitDisplay()})</TableHead>
-                  <TableHead className="w-[15%]">% Complete</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {spaces.map((space) => {
-                  const currentProgress = progressData.get(space.id) || 0;
-                  const completedAmount = completedAmounts.get(space.id) || 0;
-                  const totalAmount = space.scale_value || 0;
-
-                  return (
-                    <TableRow key={space.id}>
-                      <TableCell className="font-medium">
-                        <div className="flex items-center gap-2">
-                          {space.space_name}
-                          {space.is_from_home && (
-                            <Badge variant="outline" className="text-xs">
-                              From Home
-                            </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="secondary" className="text-xs">
-                          {space.space_type}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {totalAmount > 0 ? totalAmount.toLocaleString() : '-'}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Input
-                            type="number"
-                            min="0"
-                            max={totalAmount}
-                            step="0.01"
-                            value={completedAmount || ''}
-                            onChange={(e) => {
-                              const value = parseFloat(e.target.value) || 0;
-                              handleAmountChange(space.id, value);
-                            }}
-                            className="w-full"
-                            placeholder="0"
-                          />
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-sm font-medium">
-                        {currentProgress.toFixed(0)}%
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
+          <ul className="mt-4 divide-y rounded-lg border">
+            {spaces.map((space) => (
+              <li
+                key={space.id}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 p-3 sm:grid-cols-[minmax(0,1fr)_12rem_3.5rem]"
+              >
+                <div className="min-w-0">
+                  <p className="break-words font-medium">{space.space_name}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {space.scale_value != null
+                      ? `${space.scale_value.toLocaleString()} ${getScalingUnitDisplay().toLowerCase()} total`
+                      : 'No size set in Scope'}
+                  </p>
+                </div>
+                <span className="text-right text-sm font-medium tabular-nums sm:order-last">
+                  {progressData.get(space.id)?.toFixed(0)}%
+                </span>
+                <Input
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  max={space.scale_value ?? undefined}
+                  step="0.01"
+                  value={completedAmounts.get(space.id) || ''}
+                  disabled={space.scale_value == null}
+                  onChange={(e) =>
+                    handleAmountChange(space.id, e.target.value === '' ? 0 : Number(e.target.value))
+                  }
+                  className="col-span-2 h-11 sm:col-span-1 sm:h-10"
+                  placeholder="0"
+                  aria-label={`${getScalingUnitDisplay()} completed in ${space.space_name}`}
+                />
+              </li>
+            ))}
+          </ul>
         </div>
 
         <DialogFooter className="flex gap-2">

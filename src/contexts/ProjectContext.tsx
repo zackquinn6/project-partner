@@ -2,7 +2,7 @@ import React, { createContext, useContext, ReactNode } from 'react';
 import { Project } from '@/interfaces/Project';
 import { ProjectRun } from '@/interfaces/ProjectRun';
 import { useProjectData } from './ProjectDataContext';
-import { useProjectActions } from './ProjectActionsContext';
+import { useProjectActions, type ProjectRunUpdate } from './ProjectActionsContext';
 import { useUserRole } from '@/hooks/useUserRole';
 
 // Legacy context for backwards compatibility
@@ -24,7 +24,7 @@ interface ProjectContextType {
   ) => Promise<string | null>;
   addProjectRun: (projectRun: Omit<ProjectRun, 'id' | 'createdAt' | 'updatedAt'>, onSuccess?: (projectRunId: string) => void) => Promise<void>;
   updateProject: (project: Project) => Promise<void>;
-  updateProjectRun: (projectRun: ProjectRun) => Promise<void>;
+  updateProjectRun: (update: ProjectRunUpdate) => Promise<void>;
   deleteProject: (projectId: string) => Promise<void>;
   deleteProjectRun: (projectRunId: string) => Promise<void>;
   fetchProjects: () => Promise<void>;

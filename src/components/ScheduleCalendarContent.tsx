@@ -1,178 +1,173 @@
-import { Calendar } from '@/components/ui/calendar';
-import { ScheduledTask, Task, Worker } from '@/interfaces/Scheduling';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  addMonths,
+  eachDayOfInterval,
+  endOfMonth,
+  format,
+  getDay,
+  isSameDay,
+  startOfMonth,
+  subMonths,
+} from 'date-fns';
 import { Button } from '@/components/ui/button';
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, addMonths, subMonths } from 'date-fns';
+import type { ScheduledTask, Task } from '@/interfaces/Scheduling';
+import { cn } from '@/lib/utils';
+import { parseCalendarDate } from '@/utils/calendarDate';
+import { scheduleEntriesByDay, type ScheduleEntry } from '@/utils/scheduleEntries';
 
 interface ScheduleCalendarContentProps {
   scheduledTasks: ScheduledTask[];
   tasks: Task[];
-  workers: Worker[];
+  workers: Array<{ id: string; name: string }>;
+  /** YYYY-MM-DD */
+  targetDate: string;
+  /** YYYY-MM-DD */
+  latestDate: string;
 }
 
 export function ScheduleCalendarContent({
   scheduledTasks,
   tasks,
-  workers
+  workers,
+  targetDate,
+  latestDate,
 }: ScheduleCalendarContentProps) {
-  const [currentMonth, setCurrentMonth] = useState(new Date());
+  const entriesByDay = useMemo(() => scheduleEntriesByDay(scheduledTasks), [scheduledTasks]);
+  const firstDay = Object.keys(entriesByDay).sort()[0];
+  const [currentMonth, setCurrentMonth] = useState(() =>
+    firstDay ? parseCalendarDate(firstDay) : new Date()
+  );
+  const [selectedDay, setSelectedDay] = useState<string | undefined>(firstDay);
 
-  // Group tasks by date
-  const getTasksForDate = (date: Date) => {
-    return scheduledTasks.filter(st => {
-      const startDate = new Date(st.startTime);
-      return isSameDay(startDate, date);
-    });
-  };
-
-  // Get task details
-  const getTaskDetails = (taskId: string) => {
-    return tasks.find(t => t.id === taskId);
-  };
-
-  const getWorkerName = (workerId: string) => {
-    return workers.find(w => w.id === workerId)?.name || 'Unknown';
-  };
-
-  // Get days in current month
   const monthStart = startOfMonth(currentMonth);
-  const monthEnd = endOfMonth(currentMonth);
-  const daysInMonth = eachDayOfInterval({ start: monthStart, end: monthEnd });
+  const days = eachDayOfInterval({ start: monthStart, end: endOfMonth(currentMonth) });
 
-  const handlePrevMonth = () => {
-    setCurrentMonth(subMonths(currentMonth, 1));
+  const renderEntry = (entry: ScheduleEntry) => {
+    const title = tasks.find((task) => task.id === entry.task.taskId)?.title;
+    const worker = workers.find((w) => w.id === entry.task.workerId)?.name;
+    return (
+      <div
+        key={`${entry.task.taskId}-${entry.start.getTime()}`}
+        className={cn(
+          'rounded-md border p-2 text-xs leading-tight md:p-1 md:text-[10px]',
+          entry.isWait ? 'border-dashed bg-muted/40' : 'border-primary/30 bg-primary/15'
+        )}
+      >
+        <div className="font-medium md:line-clamp-2" title={title}>
+          {title}
+        </div>
+        <div className="text-muted-foreground tabular-nums">
+          {entry.isWait
+            ? `Waiting until ${format(entry.end, 'MMM d, h:mm a')}`
+            : `${format(entry.start, 'h:mm a')} - ${format(entry.end, 'h:mm a')} (${entry.hours.toFixed(1)}h)`}
+        </div>
+        {!entry.isWait && worker ? <div className="truncate text-muted-foreground">{worker}</div> : null}
+      </div>
+    );
   };
-
-  const handleNextMonth = () => {
-    setCurrentMonth(addMonths(currentMonth, 1));
-  };
-
-  // Calculate target completion date and latest date from scheduled tasks
-  const getTargetAndLatestDates = () => {
-    if (scheduledTasks.length === 0) {
-      return { targetCompletionDate: null, latestDate: null };
-    }
-    
-    // Find the latest task's target and latest completion dates
-    const latestTask = scheduledTasks.reduce((latest, task) => {
-      const taskTargetDate = new Date(task.targetCompletionDate);
-      const latestTargetDate = new Date(latest.targetCompletionDate);
-      return taskTargetDate > latestTargetDate ? task : latest;
-    });
-    
-    return {
-      targetCompletionDate: new Date(latestTask.targetCompletionDate),
-      latestDate: new Date(latestTask.latestCompletionDate)
-    };
-  };
-
-  const { targetCompletionDate, latestDate } = getTargetAndLatestDates();
 
   return (
-    <div className="h-full flex flex-col">
-      {/* Header with month navigation */}
-      <div className="flex items-center justify-between mb-4 pb-4 border-b">
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={handlePrevMonth}>
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div className="flex items-center gap-1">
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-11 w-11 md:h-8 md:w-8"
+            onClick={() => setCurrentMonth(subMonths(currentMonth, 1))}
+            aria-label="Previous month"
+          >
             <ChevronLeft className="h-4 w-4" />
           </Button>
-          <span className="text-base font-semibold min-w-[150px] text-center">
+          <span className="min-w-[9rem] flex-1 text-center text-sm font-semibold tabular-nums md:flex-none">
             {format(currentMonth, 'MMMM yyyy')}
           </span>
-          <Button variant="outline" size="sm" onClick={handleNextMonth}>
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-11 w-11 md:h-8 md:w-8"
+            onClick={() => setCurrentMonth(addMonths(currentMonth, 1))}
+            aria-label="Next month"
+          >
             <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
-      </div>
-      
-      {/* Target completion date and Latest date */}
-      {(targetCompletionDate || latestDate) && (
-        <div className="flex items-center gap-6 text-sm mb-4 pb-4 border-b">
-          {targetCompletionDate && (
-            <div className="flex items-center gap-2">
-              <span className="font-medium text-muted-foreground">Target completion date:</span>
-              <span className="font-semibold">{format(targetCompletionDate, 'MMM dd, yyyy')}</span>
-            </div>
-          )}
-          {latestDate && (
-            <div className="flex items-center gap-2">
-              <span className="font-medium text-muted-foreground">Latest date:</span>
-              <span className="font-semibold">{format(latestDate, 'MMM dd, yyyy')}</span>
-            </div>
-          )}
+        <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+          {targetDate ? (
+            <span>
+              <span className="text-muted-foreground">Goal:</span>{' '}
+              <span className="font-semibold">{format(parseCalendarDate(targetDate), 'MMM d, yyyy')}</span>
+            </span>
+          ) : null}
+          {latestDate ? (
+            <span>
+              <span className="text-muted-foreground">Latest acceptable:</span>{' '}
+              <span className="font-semibold">{format(parseCalendarDate(latestDate), 'MMM d, yyyy')}</span>
+            </span>
+          ) : null}
         </div>
-      )}
+      </div>
 
-      {/* Calendar grid */}
-      <div className="flex-1 overflow-y-auto">
-        <div className="grid grid-cols-7 gap-1">
-          {/* Weekday headers */}
-          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
-            <div key={day} className="text-center text-xs font-medium text-muted-foreground p-2 sticky top-0 bg-background z-10">
-              {day}
-            </div>
-          ))}
-
-          {/* Calendar days */}
-          {daysInMonth.map((day) => {
-            const tasksForDay = getTasksForDate(day);
-            const isToday = isSameDay(day, new Date());
-            const hasScheduledWork = tasksForDay.length > 0;
-
-            return (
-              <div
-                key={day.toISOString()}
-                className={`min-h-[100px] border rounded-lg p-2 ${
-                  isToday ? 'border-primary bg-primary/5' : 'border-border'
-                } ${hasScheduledWork ? 'bg-accent/30' : ''}`}
+      <div className="grid grid-cols-7 gap-1">
+        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
+          <div key={day} className="p-1 text-center text-xs font-medium text-muted-foreground">
+            {day}
+          </div>
+        ))}
+        {Array.from({ length: getDay(monthStart) }, (_, index) => (
+          <div key={`blank-${index}`} aria-hidden />
+        ))}
+        {days.map((day) => {
+          const key = format(day, 'yyyy-MM-dd');
+          const entries = entriesByDay[key];
+          const isToday = isSameDay(day, new Date());
+          return (
+            <div
+              key={key}
+              className={cn(
+                'rounded-md border',
+                isToday && 'border-primary ring-1 ring-primary/20',
+                entries && 'bg-accent/25'
+              )}
+            >
+              {/* Phone: the day opens its list below. Wider screens show the work in the cell. */}
+              <button
+                type="button"
+                disabled={!entries}
+                onClick={() => setSelectedDay(key)}
+                aria-pressed={selectedDay === key}
+                aria-label={
+                  entries
+                    ? `${format(day, 'MMMM d')}, ${entries.length} scheduled`
+                    : format(day, 'MMMM d')
+                }
+                className={cn(
+                  'flex h-12 w-full flex-col items-center justify-center rounded-md text-xs font-semibold tabular-nums md:hidden',
+                  !entries && 'font-normal text-muted-foreground',
+                  selectedDay === key && 'bg-primary text-primary-foreground'
+                )}
               >
-                <div className={`text-xs font-medium mb-1 ${isToday ? 'text-primary' : 'text-foreground'}`}>
-                  {format(day, 'd')}
-                </div>
-                
-                {/* Display tasks for this day */}
-                <div className="space-y-1">
-                  {tasksForDay.map(scheduledTask => {
-                    const task = getTaskDetails(scheduledTask.taskId);
-                    const workerName = getWorkerName(scheduledTask.workerId);
-                    
-                    return (
-                      <div
-                        key={`${scheduledTask.taskId}-${scheduledTask.startTime}`}
-                        className="text-[10px] p-1 rounded bg-primary/20 border border-primary/40"
-                      >
-                        <div className="font-medium truncate" title={task?.title || scheduledTask.taskId}>
-                          {task?.title || scheduledTask.taskId}
-                        </div>
-                        <div className="text-muted-foreground truncate">
-                          {format(new Date(scheduledTask.startTime), 'HH:mm')} - {format(new Date(scheduledTask.endTime), 'HH:mm')}
-                        </div>
-                        <div className="text-muted-foreground truncate">
-                          {workerName}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                {format(day, 'd')}
+                {entries ? <span className="text-[10px] font-normal">{entries.length}</span> : null}
+              </button>
+              <div className="hidden min-h-[100px] p-2 md:block">
+                <div className="mb-1 text-xs font-semibold tabular-nums">{format(day, 'd')}</div>
+                <div className="space-y-1">{entries?.map(renderEntry)}</div>
               </div>
-            );
-          })}
-        </div>
+            </div>
+          );
+        })}
       </div>
 
-      {/* Legend */}
-      <div className="mt-4 pt-4 border-t flex items-center gap-4 text-xs">
-        <div className="flex items-center gap-2">
-          <div className="w-4 h-4 border-2 border-primary bg-primary/5 rounded"></div>
-          <span>Today</span>
+      {selectedDay ? (
+        <div className="space-y-2 md:hidden">
+          <h3 className="text-sm font-semibold">
+            {format(parseCalendarDate(selectedDay), 'EEEE, MMMM d')}
+          </h3>
+          {entriesByDay[selectedDay].map(renderEntry)}
         </div>
-        <div className="flex items-center gap-2">
-          <div className="w-4 h-4 border border-border bg-accent/30 rounded"></div>
-          <span>Scheduled Work</span>
-        </div>
-      </div>
+      ) : null}
     </div>
   );
 }
-

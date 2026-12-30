@@ -270,9 +270,11 @@ export const UnplannedWorkWindow: React.FC<UnplannedWorkWindowProps> = ({
                           <GripVertical className="w-3 h-3 text-muted-foreground mt-1 flex-shrink-0" />
                           <div className="flex-1 min-w-0">
                             <h4 className="font-medium text-sm truncate">{phase.name}</h4>
-                            <p className="text-xs text-muted-foreground mb-2 line-clamp-2">
-                              {phase.description}
-                            </p>
+                            {phase.description ? (
+                              <p className="text-xs text-muted-foreground mb-2 line-clamp-2">
+                                {phase.description}
+                              </p>
+                            ) : null}
                             <div className="flex items-center gap-2 flex-wrap">
                               <Badge variant="outline" className="text-xs">
                                 from {phase.sourceProjectName}
@@ -483,9 +485,11 @@ export const UnplannedWorkWindow: React.FC<UnplannedWorkWindowProps> = ({
                                       </Badge>
                                     )}
                                   </h4>
-                                  <p className="text-xs text-muted-foreground mt-1 truncate">
-                                    {phase.description}
-                                  </p>
+                                  {phase.description ? (
+                                    <p className="text-xs text-muted-foreground mt-1 truncate">
+                                      {phase.description}
+                                    </p>
+                                  ) : null}
                                 </div>
                               </div>
                               <Button 

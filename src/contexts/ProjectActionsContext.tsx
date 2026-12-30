@@ -8,10 +8,9 @@ import { useProjectOwner } from '@/hooks/useProjectOwner';
 import { useProjectData } from './ProjectDataContext';
 import { useGuest } from './GuestContext';
 import { toast } from '@/components/ui/use-toast';
-import { isKickoffPhaseComplete, KICKOFF_UI_STEP_IDS } from '@/utils/projectUtils';
+import { KICKOFF_UI_STEP_IDS } from '@/utils/projectUtils';
 import { useOptimizedState } from '@/hooks/useOptimizedState';
 import { mergeQualityControlSettings, parseQualityControlSettingsColumn } from '@/utils/qualityControlSettings';
-import { parseCustomizationDecisions } from '@/utils/customizationDecisions';
 import {
   isAlreadyReportedError,
   reportAndThrowUserFacingError,
@@ -21,8 +20,6 @@ import {
   buildPlanningScopeBaseline,
   collectPlanningToolChangeSummaries,
   appendPlanningChangeEvents,
-  scheduleEventsUpdateFingerprint,
-  shoppingChecklistUpdateFingerprint,
 } from '@/utils/planningChangeTracking';
 import type { Json } from '@/integrations/supabase/types';
 import { getDefaultHomeIdForUser } from '@/utils/ensureDefaultHome';
@@ -482,6 +479,9 @@ async function applyRiskFocusSessionToRun(runId: string): Promise<void> {
   if (updErr) throw updErr;
 }
 
+/** A full run, or a change applied to the newest run. Use the function form after any await. */
+export type ProjectRunUpdate = ProjectRun | ((current: ProjectRun) => ProjectRun);
+
 interface ProjectActionsContextType {
   currentProject: Project | null;
   currentProjectRun: ProjectRun | null;
@@ -496,7 +496,7 @@ interface ProjectActionsContextType {
   ) => Promise<string | null>;
   addProjectRun: (projectRun: Omit<ProjectRun, 'id' | 'createdAt' | 'updatedAt'>, onSuccess?: (projectRunId: string) => void) => Promise<void>;
   updateProject: (project: Project) => Promise<void>;
-  updateProjectRun: (projectRun: ProjectRun) => Promise<void>;
+  updateProjectRun: (update: ProjectRunUpdate) => Promise<void>;
   deleteProject: (projectId: string) => Promise<void>;
   deleteProjectRun: (projectRunId: string) => Promise<void>;
   refreshProjectRunFromTemplate: (runId: string) => Promise<void>;
@@ -531,11 +531,16 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
   const { isGuest } = useGuest();
   
   const [currentProject, setCurrentProject] = useState<Project | null>(null);
-  const [currentProjectRun, setCurrentProjectRun] = useState<ProjectRun | null>(null);
+  const [currentProjectRun, setCurrentProjectRunState] = useState<ProjectRun | null>(null);
+  /** The newest run, readable straight away by callers that saved after waiting on something else. */
+  const latestRunRef = useRef<ProjectRun | null>(null);
+  const setCurrentProjectRun = useCallback((run: ProjectRun | null) => {
+    latestRunRef.current = run;
+    setCurrentProjectRunState(run);
+  }, []);
 
   // Refs to track update state and implement debouncing
-  const updateInProgressRef = useRef(false);
-  const updateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastUpdateRef = useRef<string>('');
 
   const addProject = useCallback(async (projectData: Omit<Project, 'id' | 'createdAt' | 'updatedAt'>): Promise<string | null> => {
@@ -1255,77 +1260,22 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
     }
   }, [user, isAdmin, projects, updateProjectsCache, currentProject, setCurrentProject]);
 
-  const updateProjectRun = useCallback(async (projectRun: ProjectRun) => {
+  const updateProjectRun = useCallback(async (update: ProjectRunUpdate) => {
     if (!user) return;
 
-    // Create a unique key for this update to detect duplicates
-    // Include budget_data, issue_reports, time_tracking, and initial budget fields to ensure these updates are never skipped
-    const budgetDataKey = projectRun.budget_data ? JSON.stringify(projectRun.budget_data) : 'null';
-    const issueReportsKey = projectRun.issue_reports ? JSON.stringify(projectRun.issue_reports) : 'null';
-    const timeTrackingKey = projectRun.time_tracking ? JSON.stringify(projectRun.time_tracking) : 'null';
-    const initialBudgetKey = (projectRun as any).initial_budget !== undefined ? String((projectRun as any).initial_budget) : 'undefined';
-    const initialTimelineKey = (projectRun as any).initial_timeline !== undefined ? String((projectRun as any).initial_timeline) : 'undefined';
-    const initialSizingKey = (projectRun as any).initial_sizing !== undefined ? String((projectRun as any).initial_sizing) : 'undefined';
-    const initialQualityGoalKey =
-      (projectRun as any).initial_quality_goal !== undefined
-        ? String((projectRun as any).initial_quality_goal)
-        : 'undefined';
+    const previousRun = latestRunRef.current;
+    if (typeof update === 'function' && !previousRun) {
+      throw new Error('Cannot update a project run before one is open.');
+    }
+    const projectRun = typeof update === 'function' ? update(previousRun as ProjectRun) : update;
 
-    // Include fields that can change independently (e.g. schedule_optimization_method)
-    const scheduleOptimizationMethodKey = JSON.stringify((projectRun as any).schedule_optimization_method);
-
-    const progressReportingStyleKey = JSON.stringify((projectRun as any).progress_reporting_style);
-    const shouldIncludeProgressReportingStyleKey =
-      progressReportingStyleKey !== JSON.stringify(currentProjectRun?.progress_reporting_style);
-
-    const qualityControlSettingsKey = JSON.stringify(
-      mergeQualityControlSettings((projectRun as any).quality_control_settings ?? null)
-    );
-
-    const instructionLevelPreferenceKey = JSON.stringify(
-      (projectRun as any).instruction_level_preference ?? null
-    );
-
-    // Full decisions blob (spaces, choices, planning tools, etc.) - not just selected_planning_tools.
-    // Keying only on tools caused Save and Close to be skipped after kickoff set the same tools list.
-    const customizationDecisionsKey = JSON.stringify(
-      parseCustomizationDecisions(projectRun.customization_decisions)
-    );
-    const homeIdKey = String((projectRun as any).home_id ?? '');
-
-    const updateKeyParts = [
-      projectRun.id,
-      projectRun.status,
-      projectRun.progress,
-      JSON.stringify(projectRun.completedSteps),
-      budgetDataKey,
-      issueReportsKey,
-      timeTrackingKey,
-      initialBudgetKey,
-      initialTimelineKey,
-      initialSizingKey,
-      initialQualityGoalKey,
-      scheduleOptimizationMethodKey,
-      qualityControlSettingsKey,
-      instructionLevelPreferenceKey,
-      customizationDecisionsKey,
-      homeIdKey,
-      scheduleEventsUpdateFingerprint(projectRun),
-      shoppingChecklistUpdateFingerprint(projectRun),
-      ...(shouldIncludeProgressReportingStyleKey ? [progressReportingStyleKey] : [])
-    ];
-
-    const updateKey = updateKeyParts.join('-');
-    
-    // Skip if this is the exact same update as the last one
+    // Every saved field counts here, so a change to any one of them is written.
+    const updateKey = JSON.stringify({ ...projectRun, updatedAt: undefined });
     if (lastUpdateRef.current === updateKey) {
+      await saveQueueRef.current;
       return;
     }
-
-    // Clear any pending updates
-    if (updateTimeoutRef.current) {
-      clearTimeout(updateTimeoutRef.current);
-    }
+    lastUpdateRef.current = updateKey;
 
     // IMMEDIATE optimistic cache update - no debounce for step completion
     // Ensure progress is always a number (handle null, undefined, or missing)
@@ -1350,98 +1300,13 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
     const updatedProjectRuns = projectRuns.map(run => run.id === projectRun.id ? updatedProjectRun : run);
     updateProjectRunsCache(updatedProjectRuns);
     
-    if (currentProjectRun?.id === projectRun.id) {
+    if (previousRun?.id === projectRun.id) {
       setCurrentProjectRun(updatedProjectRun);
     }
 
-    // CRITICAL: For budget_data, issue_reports, time_tracking, initial budget fields, and kickoff completion updates, save immediately
-    // These are user-initiated changes that must be persisted right away
-    const isBudgetDataUpdate = projectRun.budget_data !== undefined;
-    const isIssueReportsUpdate = projectRun.issue_reports !== undefined;
-    const isTimeTrackingUpdate = projectRun.time_tracking !== undefined;
-    const isInitialBudgetUpdate = (projectRun as any).initial_budget !== undefined;
-    const isInitialTimelineUpdate = (projectRun as any).initial_timeline !== undefined;
-    const isInitialSizingUpdate = (projectRun as any).initial_sizing !== undefined;
-    const isInitialQualityGoalUpdate = (projectRun as any).initial_quality_goal !== undefined;
-    // Check if this is a kickoff completion update (status changing to 'in-progress' with kickoff steps completed)
-    const incomingKickoffComplete = isKickoffPhaseComplete(projectRun.completedSteps || []);
-    const previousKickoffComplete = isKickoffPhaseComplete(currentProjectRun?.completedSteps || []);
-    const isKickoffCompletion =
-      projectRun.status === 'in-progress' &&
-      incomingKickoffComplete &&
-      (currentProjectRun?.status !== 'in-progress' || !previousKickoffComplete);
-    const qcIncoming = (projectRun as any).quality_control_settings;
-    const isQualityControlSettingsUpdate =
-      qcIncoming !== undefined &&
-      JSON.stringify(mergeQualityControlSettings(qcIncoming)) !==
-        JSON.stringify(mergeQualityControlSettings(currentProjectRun?.quality_control_settings ?? null));
-    const previousCustomizationDecisionsKey = JSON.stringify(
-      parseCustomizationDecisions(currentProjectRun?.customization_decisions)
-    );
-    const isCustomizationDecisionsChange =
-      customizationDecisionsKey !== previousCustomizationDecisionsKey;
-    const isHomeIdChange =
-      String((projectRun as any).home_id ?? '') !==
-      String((currentProjectRun as any)?.home_id ?? '');
-    const isInstructionLevelPreferenceUpdate =
-      (projectRun as any).instruction_level_preference !==
-      (currentProjectRun as any)?.instruction_level_preference;
-    const prevCompleted = currentProjectRun?.completedSteps || [];
-    const nextCompleted = projectRun.completedSteps || [];
-    const isKickoffStepProgressUpdate = (KICKOFF_UI_STEP_IDS as readonly string[]).some(
-      (id) => nextCompleted.includes(id) !== prevCompleted.includes(id)
-    );
-    const isStatusChange = projectRun.status !== currentProjectRun?.status;
-    const isShoppingChecklistChange =
-      shoppingChecklistUpdateFingerprint(projectRun) !==
-      shoppingChecklistUpdateFingerprint(currentProjectRun ?? projectRun);
-    const requiresImmediateSave =
-      isBudgetDataUpdate ||
-      isIssueReportsUpdate ||
-      isTimeTrackingUpdate ||
-      isInitialBudgetUpdate ||
-      isInitialTimelineUpdate ||
-      isInitialSizingUpdate ||
-      isInitialQualityGoalUpdate ||
-      isKickoffCompletion ||
-      isKickoffStepProgressUpdate ||
-      isQualityControlSettingsUpdate ||
-      isCustomizationDecisionsChange ||
-      isHomeIdChange ||
-      isInstructionLevelPreferenceUpdate ||
-      isStatusChange ||
-      isShoppingChecklistChange;
-    
-    // For immediate saves (budget, issues, time tracking), execute right away
-    // For other updates, debounce to avoid excessive database writes
+    // Saves run one at a time, in order, and callers wait for their own write.
+    // A re-read straight after a save therefore never returns the previous row.
     const saveToDatabase = async () => {
-      // Prevent concurrent updates — retry with latest cache merge, not a stale closed-over payload
-      if (updateInProgressRef.current) {
-        setTimeout(() => {
-          const latest =
-            projectRuns.find((r) => r.id === projectRun.id) ?? currentProjectRun;
-          if (!latest || latest.id !== projectRun.id) {
-            void updateProjectRun(projectRun);
-            return;
-          }
-          const mergedCompleted = [
-            ...new Set([
-              ...(latest.completedSteps || []),
-              ...(projectRun.completedSteps || []),
-            ]),
-          ];
-          void updateProjectRun({
-            ...latest,
-            ...projectRun,
-            completedSteps: mergedCompleted,
-          });
-        }, 100);
-        return;
-      }
-
-      updateInProgressRef.current = true;
-      lastUpdateRef.current = updateKey;
-
       try {
         // CRITICAL: Fetch current values from database to preserve settings that might be omitted
         // in certain update payloads (e.g. when changing schedule_optimization_method).
@@ -1528,7 +1393,7 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
         }
 
         const isPlanningCompletionTransition =
-          projectRun.planningCompletedAt != null && currentProjectRun?.planningCompletedAt == null;
+          projectRun.planningCompletedAt != null && previousRun?.planningCompletedAt == null;
 
         let planningBaselinePayload: ReturnType<typeof buildPlanningScopeBaseline> | null = null;
         if (projectRun.planningCompletedAt != null) {
@@ -1626,26 +1491,31 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
           const merged = { ...projectRun, planningScopeBaseline: planningBaselinePayload };
           const updatedRuns = projectRuns.map((r) => (r.id === projectRun.id ? merged : r));
           updateProjectRunsCache(updatedRuns);
-          if (currentProjectRun?.id === projectRun.id) {
-            setCurrentProjectRun(merged);
+          const openRun = latestRunRef.current;
+          if (openRun?.id === projectRun.id) {
+            setCurrentProjectRun({ ...openRun, planningScopeBaseline: planningBaselinePayload });
           }
         }
 
         const shouldLogPlanningChanges =
-          currentProjectRun?.planningCompletedAt != null && !isPlanningCompletionTransition;
+          previousRun?.planningCompletedAt != null && !isPlanningCompletionTransition;
         if (shouldLogPlanningChanges) {
-          const summaries = collectPlanningToolChangeSummaries(currentProjectRun, projectRun);
+          const summaries = collectPlanningToolChangeSummaries(previousRun, projectRun);
           if (summaries.length > 0) {
             await appendPlanningChangeEvents({
               projectRunId: projectRun.id,
               userId: user.id,
-              planningCompletedAt: currentProjectRun.planningCompletedAt,
+              planningCompletedAt: previousRun.planningCompletedAt,
               events: summaries,
             });
           }
         }
         
       } catch (error) {
+        // Let the same change be saved again after a failure.
+        if (lastUpdateRef.current === updateKey) {
+          lastUpdateRef.current = '';
+        }
         await reportUserFacingError({
           source: 'project_actions',
           operation: 'update_project_run',
@@ -1657,22 +1527,12 @@ export const ProjectActionsProvider: React.FC<ProjectActionsProviderProps> = ({ 
           notificationTitle: 'Project run update failed',
           toastPresenter: 'ui-toast',
         });
-      } finally {
-        updateInProgressRef.current = false;
       }
     };
-    
-    if (requiresImmediateSave) {
-      // Await so callers (e.g. Project Customizer Save and Close) finish before
-      // dispatching refetch events that would otherwise read stale DB rows.
-      await saveToDatabase();
-    } else {
-      // Debounce other updates
-      updateTimeoutRef.current = setTimeout(() => {
-        void saveToDatabase();
-      }, 300);
-    }
-  }, [isGuest, user, projectRuns, updateProjectRunsCache, currentProjectRun, setCurrentProjectRun]);
+
+    saveQueueRef.current = saveQueueRef.current.then(saveToDatabase);
+    await saveQueueRef.current;
+  }, [user, projectRuns, updateProjectRunsCache, setCurrentProjectRun]);
 
   const deleteProject = useCallback(async (projectId: string) => {
     if (!user || !isAdmin) {

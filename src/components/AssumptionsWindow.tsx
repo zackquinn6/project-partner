@@ -42,6 +42,7 @@ import {
   fetchRunAssumptions,
   operationIdsInPhases,
   registerRunAssumptionDecisions,
+  type AssumptionHandling,
   type AssumptionUserDecision,
   type RunAssumption,
 } from '@/utils/projectAssumptions';
@@ -49,6 +50,12 @@ import {
 type DraftRow = {
   statement: string;
   decision: AssumptionUserDecision | null;
+};
+
+const CANNOT_CONFIRM_NEXT_STEP: Record<AssumptionHandling, string> = {
+  checked: 'A step in the plan checks this.',
+  branched: 'The plan includes the work for when this is not true.',
+  accepted: 'The plan does not cover this. Get it checked before you start.',
 };
 
 function isReviewableAssumption(assumption: RunAssumption): boolean {
@@ -288,11 +295,11 @@ export function AssumptionsWindow({
               <div className="space-y-4">
                 {reviewableAssumptions.length > 0 ? (
                   <div className="rounded-md border">
-                      <Table wrapperClassName="overflow-visible">
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="h-9 px-3">Condition</TableHead>
-                            <TableHead className="h-9 w-[1%] whitespace-nowrap px-1.5 text-center">
+                      <Table wrapperClassName="overflow-visible" className="block md:table">
+                        <TableHeader className="block md:table-header-group">
+                          <TableRow className="flex items-center justify-between py-2 md:table-row">
+                            <TableHead className="flex h-9 items-center px-3 md:table-cell">Condition</TableHead>
+                            <TableHead className="h-9 whitespace-nowrap px-3 text-center md:w-[1%] md:px-1.5">
                               <Button
                                 type="button"
                                 size="sm"
@@ -303,10 +310,10 @@ export function AssumptionsWindow({
                                 Confirm All
                               </Button>
                             </TableHead>
-                            <TableHead className="h-9 w-[1%] px-3" aria-hidden />
+                            <TableHead className="hidden h-9 w-[1%] px-3 md:table-cell" aria-hidden />
                           </TableRow>
                         </TableHeader>
-                        <TableBody>
+                        <TableBody className="block md:table-row-group">
                           {reviewableAssumptions.map((assumption) => {
                             const draft =
                               drafts[assumption.id] ??
@@ -318,11 +325,16 @@ export function AssumptionsWindow({
                                 )
                               );
                             return (
-                              <TableRow key={assumption.id}>
-                                <TableCell className="px-3 py-2 align-middle text-sm leading-snug">
+                              <TableRow key={assumption.id} className="flex flex-wrap pb-2 md:table-row">
+                                <TableCell className="w-full px-3 py-2 align-middle text-sm leading-snug md:w-auto">
                                   {draft.statement}
+                                  {draft.decision === 'does_not_apply' ? (
+                                    <p className="mt-1 text-xs text-warning-soft">
+                                      {CANNOT_CONFIRM_NEXT_STEP[assumption.handling]}
+                                    </p>
+                                  ) : null}
                                 </TableCell>
-                                <TableCell className="px-1.5 py-2 align-middle text-center">
+                                <TableCell className="py-1 pl-3 pr-1.5 align-middle text-center md:px-1.5 md:py-2">
                                   <Button
                                     type="button"
                                     size="sm"
@@ -338,7 +350,7 @@ export function AssumptionsWindow({
                                     Agree
                                   </Button>
                                 </TableCell>
-                                <TableCell className="px-3 py-2 align-middle text-right">
+                                <TableCell className="px-1.5 py-1 align-middle text-right md:px-3 md:py-2">
                                   <Button
                                     type="button"
                                     size="sm"

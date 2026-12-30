@@ -272,7 +272,7 @@ export function ProjectVariationRiskFields({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <SlimNumberField
             id="concealed"
-            label="Concealed conditions (0-10)"
+            label="Chance of hidden damage (0 none, 10 certain)"
             min={0}
             max={10}
             value={run.concealed_conditions_likelihood}
@@ -280,7 +280,7 @@ export function ProjectVariationRiskFields({
           />
           <SlimNumberField
             id="inspection"
-            label="Inspection lag (days)"
+            label="Wait for an inspection (days)"
             min={0}
             value={run.inspection_lag_days}
             onChange={(v) => setRun((r) => ({ ...r, inspection_lag_days: v }))}
@@ -327,14 +327,14 @@ export function ProjectVariationRiskFields({
           />
           <SlimNumberField
             id="long-lead"
-            label="Long-lead items"
+            label="Items with a long delivery wait"
             min={0}
             value={run.long_lead_item_count}
             onChange={(v) => setRun((r) => ({ ...r, long_lead_item_count: v }))}
           />
           <SlimNumberField
             id="materials"
-            label="Material readiness (0-1)"
+            label="Share of materials on hand (0 none, 1 all)"
             min={0}
             max={1}
             step={0.1}
@@ -351,7 +351,7 @@ export function ProjectVariationRiskFields({
           />
           <SlimNumberField
             id="trade"
-            label="Trade lead (days)"
+            label="Wait for a hired pro (days)"
             min={0}
             value={run.trade_lead_time_days}
             onChange={(v) => setRun((r) => ({ ...r, trade_lead_time_days: v }))}

@@ -748,10 +748,10 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         setHomeName(defaultHome.name);
 
         if (runHomeId !== defaultHome.id) {
-          await updateProjectRun({
-            ...run,
+          await updateProjectRun((current) => ({
+            ...current,
             home_id: defaultHome.id,
-          });
+          }));
         }
       } catch (error) {
         console.error('Error loading project home:', error);
@@ -774,10 +774,10 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
 
     try {
       // Update project run with new home_id
-      await updateProjectRun({
-        ...currentProjectRun,
+      await updateProjectRun((current) => ({
+        ...current,
         home_id: homeId
-      });
+      }));
 
       // Update local state
       setSelectedHomeId(homeId);
@@ -1230,12 +1230,12 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
         (decision) => !Boolean(generalChoices[decision.id])
       ).length;
 
-      const updatedProjectRun = {
-        ...currentProjectRun,
+      await updateProjectRun((current) => ({
+        ...current,
         phases: orderedPhases,
         open_decision_count: openDecisionCount,
         customization_decisions: {
-          ...existingDecisions,
+          ...parseCustomizationDecisions(current.customization_decisions),
           ...customizationState,
           ...(fromPlanningWizard && customizerFullyComplete
             ? { planning_wizard_completed_tools: completedTools }
@@ -1247,9 +1247,7 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
               : {}),
         } as ProjectRun['customization_decisions'],
         updatedAt: new Date()
-      };
-
-      await updateProjectRun(updatedProjectRun);
+      }));
       
       // Dispatch refresh event for workflow navigation
       window.dispatchEvent(new CustomEvent('project-customizer-updated', {
@@ -1429,7 +1427,10 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
 
           <ScrollArea
             ref={scopeScrollAreaRef}
-            className={cn('flex-1 min-h-0', PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME)}
+            className={cn(
+              'flex-1 min-h-0 [&>[data-radix-scroll-area-viewport]>div]:!block',
+              PLANNING_TOOL_WINDOW_CONTENT_PADDING_CLASSNAME
+            )}
           >
             <Accordion
               type="single"
@@ -1831,7 +1832,9 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
                             <div key={index} className={`flex flex-col sm:flex-row sm:items-center justify-between ${isMobile ? 'p-4' : 'p-3'} bg-muted rounded-lg gap-3`}>
                               <div className="flex-1 min-w-0">
                                 <h4 className="font-medium text-sm">{phase.name}</h4>
-                                <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{phase.description}</p>
+                                {phase.description ? (
+                                  <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{phase.description}</p>
+                                ) : null}
                               </div>
                               <Badge variant="secondary" className="self-start sm:self-center">Planned</Badge>
                             </div>
@@ -1850,7 +1853,9 @@ export const ProjectCustomizer: React.FC<ProjectCustomizerProps> = ({
                             <div key={index} className={`flex flex-col sm:flex-row sm:items-center justify-between ${isMobile ? 'p-4' : 'p-3'} bg-muted rounded-lg gap-3`}>
                               <div className="flex-1 min-w-0">
                                 <h4 className="font-medium text-sm">{phase.name}</h4>
-                                <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{phase.description}</p>
+                                {phase.description ? (
+                                  <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{phase.description}</p>
+                                ) : null}
                               </div>
                               <Badge variant="secondary" className="bg-warning-soft/15 text-warning-soft self-start sm:self-center">
                                 Custom

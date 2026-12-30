@@ -334,55 +334,45 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
         (currentProjectRun as any).instruction_level_preference,
       );
 
-      const applyForm = (instructionLevel: InstructionLevelPreference) => {
-        setProjectForm({
-          customProjectName: currentProjectRun.customProjectName || currentProjectRun.name || '',
-          initialSizing: runSizing,
-          initialTimeline: runTimeline || defaultDateString,
-          initialBudget: runBudget,
-          initialQualityGoal: runQualityGoal ?? DEFAULT_QUALITY_GOAL,
-          instructionLevelPreference: instructionLevel,
-        });
-        setBudgetEditedByUser(Boolean(runBudget));
-      };
+      setProjectForm({
+        customProjectName: currentProjectRun.customProjectName || currentProjectRun.name || '',
+        initialSizing: runSizing,
+        // The saved value is a timestamp; the date field only accepts its date part.
+        initialTimeline: runTimeline ? String(runTimeline).slice(0, 10) : defaultDateString,
+        initialBudget: runBudget,
+        initialQualityGoal: runQualityGoal ?? DEFAULT_QUALITY_GOAL,
+        instructionLevelPreference: runInstructionLevel ?? DEFAULT_INSTRUCTION_LEVEL,
+      });
+      setBudgetEditedByUser(Boolean(runBudget));
 
-      if (runInstructionLevel) {
-        applyForm(runInstructionLevel);
-      } else if (user?.id) {
+      if (!runInstructionLevel && user?.id) {
         void supabase
           .from('user_profiles')
           .select('skill_level')
           .eq('user_id', user.id)
           .maybeSingle()
           .then(({ data }) => {
-            applyForm(
-              instructionLevelFromProfileSkill(data?.skill_level) ??
-                DEFAULT_INSTRUCTION_LEVEL,
-            );
+            const profileLevel = instructionLevelFromProfileSkill(data?.skill_level);
+            if (!profileLevel) return;
+            setProjectForm((prev) => ({ ...prev, instructionLevelPreference: profileLevel }));
           });
-      } else {
-        applyForm(DEFAULT_INSTRUCTION_LEVEL);
       }
 
       if (currentProjectRun.home_id) {
         setSelectedHomeId(currentProjectRun.home_id);
       }
-
     }
-  }, [
-    user,
-    currentProjectRun,
-    templateEconomicsLoaded,
-    templateTypicalProjectSize,
-    templateBudgetPerUnit,
-    templateBudgetPerTypicalSize,
-  ]);
+    // Load once per account and project. Later refreshes of the same run must not replace typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, currentProjectRun?.id]);
+
+  const goalsSaved =
+    Array.isArray(currentProjectRun?.completedSteps) &&
+    currentProjectRun.completedSteps.includes('kickoff-step-3');
 
   useEffect(() => {
     if (!currentProjectRun?.id) return;
     let cancelled = false;
-    const goalsSaved = Array.isArray(currentProjectRun.completedSteps)
-      && currentProjectRun.completedSteps.includes('kickoff-step-3');
     const homeId = selectedHomeId || currentProjectRun.home_id || null;
 
     void (async () => {
@@ -423,7 +413,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
     return () => {
       cancelled = true;
     };
-  }, [currentProjectRun?.id, currentProjectRun?.home_id, currentProjectRun?.completedSteps, selectedHomeId]);
+  }, [currentProjectRun?.id, currentProjectRun?.home_id, goalsSaved, selectedHomeId]);
 
   const applyTypicalProjectGoals = useCallback(() => {
     const todayStr = new Date().toISOString().split('T')[0];
@@ -492,18 +482,19 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
     }
   };
 
-  const handleSave = useCallback(async () => {
-    if (!currentProjectRun) return;
+  /** True when saved. False when a value is missing, after telling the homeowner which one. */
+  const handleSave = useCallback(async (): Promise<boolean> => {
+    if (!currentProjectRun) return false;
     
     // REQUIREMENT 4: Only require home selection if user has multiple homes
     if (homes.length > 1 && !selectedHomeId) {
       toast.error('Please select a home for this project');
-      return;
+      return false;
     }
 
     if (!projectForm.customProjectName.trim()) {
       toast.error('Please enter a project name');
-      return;
+      return false;
     }
 
     try {
@@ -514,7 +505,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
       const finalSizingValue = sizingValue === '' ? null : sizingValue;
       if (!finalSizingValue || !finalBudgetValue || !projectForm.initialTimeline?.trim()) {
         toast.error('Enter size, budget, and target date before continuing.');
-        return;
+        return false;
       }
       
       // REQUIREMENT 1 & 3: Every account has at least one home; use selection or first loaded row, else load from DB
@@ -533,7 +524,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
         if (pickHomeError) {
           console.error('Error resolving home:', pickHomeError);
           toast.error('Failed to load your home');
-          return;
+          return false;
         }
         homeId = row?.id ?? null;
         if (homeId) {
@@ -545,7 +536,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
       // REQUIREMENT 3: Don't proceed without a home
       if (!homeId) {
         toast.error('A home is required to start a project. Please create a home first.');
-        return;
+        return false;
       }
 
       // Update project run in database with new fields
@@ -576,7 +567,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
       const chosenRoomName = roomName.trim();
       if (!chosenRoomName) {
         toast.error('Name the room for this job before continuing.');
-        return;
+        return false;
       }
 
       let room1SpaceId: string | null = existingSpaces?.[0]?.id ?? null;
@@ -609,7 +600,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
 
       if (!room1SpaceId) {
         toast.error('Failed to save the room for this job. Please try again.');
-        return;
+        return false;
       }
 
       // STEP 3A: First save sizing to space-specific tables
@@ -778,6 +769,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
       
       // Update context (this won't trigger another database save since we already saved above)
       await updateProjectRun(contextUpdatedRun);
+      return true;
             
       // CRITICAL: Don't call onComplete() here - let the parent component (KickoffWorkflow) handle step completion
       // This prevents double-calling handleStepComplete and ensures proper sequencing
@@ -905,6 +897,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                   variant="outline"
                   size="sm"
                   className="h-10 shrink-0 gap-1.5 px-3"
+                  aria-label={homes.length === 0 ? 'Add home' : homes.length > 1 ? 'Manage homes' : 'Change home'}
                   onClick={() => setShowHomeManager(true)}
                 >
                   {homes.length === 0 ? (
@@ -976,6 +969,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                 </Button>
                 <Input
                   type="number"
+                  aria-label={scalingLabel ? `Size, ${scalingLabel}` : 'Size'}
                   value={projectForm.initialSizing}
                   onChange={(e) => {
                     const nextSize = e.target.value;
@@ -1053,6 +1047,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                 </Button>
                 <Input
                   type="date"
+                  aria-label="Target date"
                   value={projectForm.initialTimeline}
                   onChange={(e) => {
                     setProjectForm((prev) => ({ ...prev, initialTimeline: e.target.value }));
@@ -1107,6 +1102,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                     $
                   </span>
                   <Input
+                    aria-label="Budget in dollars"
                     value={projectForm.initialBudget}
                     onChange={(e) => {
                       setBudgetEditedByUser(true);
@@ -1136,6 +1132,9 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                   <Plus className="h-4 w-4" />
                 </Button>
               </div>
+              {!budgetEditedByUser && projectForm.initialBudget ? (
+                <p className="text-center text-xs text-muted-foreground">Estimate from typical costs</p>
+              ) : null}
             </div>
           </div>
 
@@ -1159,7 +1158,7 @@ export const ProjectProfileStep: React.FC<ProjectProfileStepProps> = ({ onComple
                     key={option.value}
                     htmlFor={`kickoff-quality-${option.value}`}
                     className={cn(
-                      'flex cursor-pointer items-center justify-center gap-2 rounded-md border px-2 py-2 text-sm font-medium transition-colors',
+                      'relative flex cursor-pointer items-center justify-center gap-2 rounded-md border px-2 py-2 text-sm font-medium transition-colors',
                       selected
                         ? 'border-primary bg-primary/10 text-primary'
                         : 'border-border bg-background text-muted-foreground hover:bg-muted/40'

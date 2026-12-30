@@ -191,14 +191,3 @@ export async function loadShoppingRollupForRun(run: ProjectRun): Promise<Shoppin
     preferences: readShoppingPreferences(run.shopping_checklist_data),
   });
 }
-
-export function shoppingPlanSeed(): NonNullable<ProjectRun['shopping_checklist_data']> {
-  return {
-    orderedItems: [],
-    materialLeadTimes: {},
-    materialRiskLevel: 'balanced',
-    qualityTierPreference: 'mid',
-    selectedAlternatives: {},
-    unitPrices: {},
-  };
-}
