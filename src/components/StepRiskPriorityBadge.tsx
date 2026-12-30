@@ -46,7 +46,11 @@ export const StepRiskPriorityBadge: React.FC<{
           </Badge>
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-80">
+      <PopoverContent
+        align="start"
+        collisionPadding={12}
+        className="w-80 max-h-[min(32rem,calc(100dvh-2rem))] overflow-y-auto p-3"
+      >
         <p className="text-sm font-semibold">{label.label}</p>
         <p className="mt-1 text-xs text-muted-foreground">{label.description}</p>
         <ul className="mt-3 space-y-2">

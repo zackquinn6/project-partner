@@ -9,6 +9,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { projectRunFromSupabaseRow } from '@/utils/projectRunFromSupabaseRow';
+import { filterPhasesForQualityGoal, parseQualityGoalColumn } from '@/utils/qualityGoal';
 
 type Mode = 'user' | 'admin';
 
@@ -89,13 +90,20 @@ export function NotesGallery({
     try {
       const { data: projectRun, error } = await supabase
         .from('project_runs')
-        .select('id, phases')
+        .select('id, phases, initial_quality_goal, completed_steps')
         .eq('id', projectRunId)
         .single();
 
       if (error) throw error;
 
-      const phases = projectRunFromSupabaseRow(projectRun)?.phases ?? [];
+      const run = projectRunFromSupabaseRow(projectRun);
+      if (!run) {
+        throw new Error('Project run could not be read for notes.');
+      }
+      const qualityGoal = parseQualityGoalColumn(run.initial_quality_goal);
+      const phases = qualityGoal
+        ? filterPhasesForQualityGoal(run.phases, qualityGoal, run.completedSteps)
+        : run.phases;
       const steps: StepOption[] = phases.flatMap((phase) =>
         phase.operations.flatMap((operation) =>
           operation.steps.map((step) => ({
