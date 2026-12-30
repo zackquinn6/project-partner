@@ -17,7 +17,14 @@ import type { GeneralProjectDecision } from '@/interfaces/Project';
 import type { GeneralProjectChoicesMap } from '@/utils/generalProjectDecisions';
 import { filterSectionRowsForMicroDecisions } from '@/utils/microDecisionVisibility';
 import { responsiveTouchTargets } from '@/utils/responsive';
-import { formatEstimatedFinishDate } from '@/utils/estimatedFinishDate';
+import {
+  formatEstimatedFinishDate,
+  formatGoalFinishDate,
+  formatPlanStatus,
+  goalFinishDateFromProjectRun,
+} from '@/utils/estimatedFinishDate';
+import { calendarDateKey, parseCalendarDate } from '@/utils/calendarDate';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { isStepCompleted } from '@/utils/projectUtils';
 import { isOutputInQualityScope } from '@/utils/qualityControlSettings';
 import type { Output } from '@/interfaces/Project';
@@ -144,6 +151,16 @@ export function MobileWorkflowView({
   const [isAppearanceOpen, setIsAppearanceOpen] = useState(false);
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['options', 'materials', 'tools', 'project-tools']));
   const stepRef = useRef<HTMLDivElement>(null);
+  const goalFinishDate = goalFinishDateFromProjectRun(projectRun);
+  const goalFinishLabel = formatGoalFinishDate(goalFinishDate);
+  const latestAcceptableLabel = projectRun?.latest_acceptable_date
+    ? formatGoalFinishDate(parseCalendarDate(projectRun.latest_acceptable_date))
+    : null;
+  const planStatus = formatPlanStatus(estimatedFinishDate, goalFinishDate);
+  const planFinishIsLate =
+    estimatedFinishDate != null &&
+    goalFinishDate != null &&
+    calendarDateKey(estimatedFinishDate) > calendarDateKey(goalFinishDate);
 
   // What is open when a step first appears follows its priority: a step that has to be right
   // the first time opens with its detail in front of the user, a covered step stays compact.
@@ -703,14 +720,55 @@ export function MobileWorkflowView({
               </CollapsibleTrigger>
               <CollapsibleContent>
                 <CardContent className="space-y-3 pt-0 p-3 sm:p-4">
-                  {estimatedFinishDate && (
-                    <p className="text-xs text-muted-foreground">
-                      Est. finish:{' '}
-                      <span className="font-medium text-foreground">
-                        {formatEstimatedFinishDate(estimatedFinishDate)}
-                      </span>
-                    </p>
-                  )}
+                  {estimatedFinishDate || goalFinishLabel || latestAcceptableLabel ? (
+                    <div className="space-y-1">
+                      {estimatedFinishDate ? (
+                        <p className="text-xs text-muted-foreground">
+                          Est. finish:{' '}
+                          <span className="font-medium text-foreground">
+                            {formatEstimatedFinishDate(estimatedFinishDate)}
+                          </span>
+                          {planStatus ? (
+                            <>
+                              {' | '}
+                              <span
+                                className={
+                                  planFinishIsLate
+                                    ? 'font-medium text-warning-soft'
+                                    : 'font-medium text-foreground'
+                                }
+                              >
+                                {planStatus}
+                              </span>
+                            </>
+                          ) : null}
+                        </p>
+                      ) : null}
+                      {goalFinishLabel || latestAcceptableLabel ? (
+                        <Accordion type="single" collapsible>
+                          <AccordionItem value="plan-dates" className="border-none">
+                            <AccordionTrigger className="py-1 px-0 text-[10px] font-medium text-muted-foreground hover:no-underline">
+                              Goal and latest
+                            </AccordionTrigger>
+                            <AccordionContent className="space-y-1 pb-1 pt-0">
+                              {goalFinishLabel ? (
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="text-muted-foreground">Goal finish</span>
+                                  <span className="font-medium text-foreground">{goalFinishLabel}</span>
+                                </div>
+                              ) : null}
+                              {latestAcceptableLabel ? (
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="text-muted-foreground">Latest acceptable</span>
+                                  <span className="font-medium text-foreground">{latestAcceptableLabel}</span>
+                                </div>
+                              ) : null}
+                            </AccordionContent>
+                          </AccordionItem>
+                        </Accordion>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div className="grid grid-cols-2 gap-2">
                     {onShowVideosClick ? (
                       <Button

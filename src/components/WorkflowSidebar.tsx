@@ -16,8 +16,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { ProgressReportingStyleDialog } from './ProgressReportingStyleDialog';
 import { ProjectRun } from '@/interfaces/ProjectRun';
 import { useProject } from '@/contexts/ProjectContext';
-import { formatEstimatedFinishDate, goalFinishDateFromProjectRun, formatGoalFinishDate } from '@/utils/estimatedFinishDate';
-import { parseCalendarDate } from '@/utils/calendarDate';
+import { formatEstimatedFinishDate, formatPlanStatus, goalFinishDateFromProjectRun, formatGoalFinishDate } from '@/utils/estimatedFinishDate';
+import { calendarDateKey, parseCalendarDate } from '@/utils/calendarDate';
 import { usePartnerAppSettings } from '@/hooks/usePartnerAppSettings';
 import { useUserRole } from '@/hooks/useUserRole';
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -446,10 +446,18 @@ export function WorkflowSidebar({
     () => goalFinishDateFromProjectRun(projectRun),
     [projectRun],
   );
-  const goalFinishLabel = formatGoalFinishDate(goalFinishDate) ?? 'N/A';
+  const goalFinishLabel = formatGoalFinishDate(goalFinishDate);
+  const latestAcceptableLabel = projectRun?.latest_acceptable_date
+    ? formatGoalFinishDate(parseCalendarDate(projectRun.latest_acceptable_date))
+    : null;
   const estFinishLabel = estimatedFinishDate
     ? formatEstimatedFinishDate(estimatedFinishDate)
-    : 'N/A';
+    : null;
+  const planStatus = formatPlanStatus(estimatedFinishDate, goalFinishDate);
+  const planFinishIsLate =
+    estimatedFinishDate != null &&
+    goalFinishDate != null &&
+    calendarDateKey(estimatedFinishDate) > calendarDateKey(goalFinishDate);
 
   const renderStepRows = (opSteps: any[]) => (
     <div className="space-y-1">
@@ -597,49 +605,68 @@ export function WorkflowSidebar({
                     <Progress value={progress} className="h-2" />
                   </div>
 
-                  {/* Kickoff goal + latest estimate (open Project Scheduler) */}
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-1.5 text-muted-foreground">
-                        <Calendar className="h-3 w-3" />
-                        <span>Goal Finish</span>
-                      </div>
+                    {estFinishLabel ? (
                       <button
                         type="button"
                         onClick={onViewScheduleClick}
-                        className="text-[10px] font-medium text-primary underline-offset-2 hover:underline"
+                        className="flex w-full items-start gap-1.5 text-left text-xs underline-offset-2 hover:underline"
                       >
-                        {goalFinishLabel}
+                        <Calendar className="mt-0.5 h-3 w-3 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0">
+                          <span className="block">
+                            <span className="text-muted-foreground">Est. finish: </span>
+                            <span className="font-medium text-primary">{estFinishLabel}</span>
+                          </span>
+                          {planStatus ? (
+                            <span
+                              className={
+                                planFinishIsLate
+                                  ? 'block font-medium text-warning-soft'
+                                  : 'block font-medium text-primary'
+                              }
+                            >
+                              {planStatus}
+                            </span>
+                          ) : null}
+                        </span>
                       </button>
-                    </div>
-                    {projectRun?.latest_acceptable_date ? (
-                      <div className="flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-1.5 text-muted-foreground">
-                          <Calendar className="h-3 w-3" />
-                          <span>Latest Acceptable</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={onViewScheduleClick}
-                          className="text-[10px] font-medium text-primary underline-offset-2 hover:underline"
-                        >
-                          {formatGoalFinishDate(parseCalendarDate(projectRun.latest_acceptable_date))}
-                        </button>
-                      </div>
                     ) : null}
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-1.5 text-muted-foreground">
-                        <Calendar className="h-3 w-3" />
-                        <span>Est. Finish</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={onViewScheduleClick}
-                        className="text-[10px] font-medium text-primary underline-offset-2 hover:underline"
-                      >
-                        {estFinishLabel}
-                      </button>
-                    </div>
+                    {goalFinishLabel || latestAcceptableLabel ? (
+                      <Accordion type="single" collapsible>
+                        <AccordionItem value="plan-dates" className="border-none">
+                          <AccordionTrigger className="py-1 px-0 text-[10px] font-medium text-muted-foreground hover:no-underline">
+                            Goal and latest
+                          </AccordionTrigger>
+                          <AccordionContent className="space-y-1 pb-1 pt-0">
+                            {goalFinishLabel ? (
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-muted-foreground">Goal finish</span>
+                                <button
+                                  type="button"
+                                  onClick={onViewScheduleClick}
+                                  className="text-[10px] font-medium text-primary underline-offset-2 hover:underline"
+                                >
+                                  {goalFinishLabel}
+                                </button>
+                              </div>
+                            ) : null}
+                            {latestAcceptableLabel ? (
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-muted-foreground">Latest acceptable</span>
+                                <button
+                                  type="button"
+                                  onClick={onViewScheduleClick}
+                                  className="text-[10px] font-medium text-primary underline-offset-2 hover:underline"
+                                >
+                                  {latestAcceptableLabel}
+                                </button>
+                              </div>
+                            ) : null}
+                          </AccordionContent>
+                        </AccordionItem>
+                      </Accordion>
+                    ) : null}
                   </div>
 
                   {/* Instruction Detail Level */}

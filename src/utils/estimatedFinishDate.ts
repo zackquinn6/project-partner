@@ -123,3 +123,28 @@ export function formatGoalFinishDate(date: Date | null | undefined): string | nu
   return format(date, 'MMM d, yyyy');
 }
 
+/** On-plan when the estimate is on or before the kickoff goal; otherwise how far past it. */
+export function formatPlanStatus(
+  estimatedFinish: Date | null | undefined,
+  goalFinish: Date | null | undefined,
+): string | null {
+  if (!estimatedFinish || Number.isNaN(estimatedFinish.getTime())) return null;
+  if (!goalFinish || Number.isNaN(goalFinish.getTime())) return null;
+  const estimatedDay = new Date(
+    estimatedFinish.getFullYear(),
+    estimatedFinish.getMonth(),
+    estimatedFinish.getDate(),
+  );
+  const goalDay = new Date(
+    goalFinish.getFullYear(),
+    goalFinish.getMonth(),
+    goalFinish.getDate(),
+  );
+  const diffDays = Math.round(
+    (estimatedDay.getTime() - goalDay.getTime()) / 86_400_000,
+  );
+  if (diffDays <= 0) return 'On-plan';
+  if (diffDays === 1) return 'Off-goal by 1 day';
+  return `Off-goal by ${diffDays} days`;
+}
+

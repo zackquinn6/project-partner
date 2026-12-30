@@ -4,7 +4,7 @@ import test from 'node:test';
 process.env.TZ = 'America/New_York';
 
 const { parseCalendarDate, calendarDateKey } = await import('../../src/utils/calendarDate');
-const { finishDateFromScheduleEventsBlob, goalFinishDateFromProjectRun } = await import(
+const { finishDateFromScheduleEventsBlob, formatPlanStatus, goalFinishDateFromProjectRun } = await import(
   '../../src/utils/estimatedFinishDate'
 );
 
@@ -21,6 +21,27 @@ test('goal finish comes from the kickoff date', () => {
   };
   assert.equal(calendarDateKey(goalFinishDateFromProjectRun(run as any)!), '2027-01-27');
   assert.equal(goalFinishDateFromProjectRun({} as any), null);
+});
+
+test('plan status compares local calendar days to the kickoff goal', () => {
+  assert.equal(
+    formatPlanStatus(new Date(2027, 0, 23), parseCalendarDate('2027-01-29')),
+    'On-plan',
+  );
+  assert.equal(
+    formatPlanStatus(new Date(2027, 0, 29), parseCalendarDate('2027-01-29')),
+    'On-plan',
+  );
+  assert.equal(
+    formatPlanStatus(new Date(2027, 0, 30), parseCalendarDate('2027-01-29')),
+    'Off-goal by 1 day',
+  );
+  assert.equal(
+    formatPlanStatus(new Date(2027, 1, 1), parseCalendarDate('2027-01-29')),
+    'Off-goal by 3 days',
+  );
+  assert.equal(formatPlanStatus(null, parseCalendarDate('2027-01-29')), null);
+  assert.equal(formatPlanStatus(new Date(2027, 0, 23), null), null);
 });
 
 test('schedule finish uses local days and exact saved end times', () => {
